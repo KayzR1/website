@@ -1,181 +1,38 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Kartavya Hirani</title>
-  <meta name="description" content="Kartavya Hirani studies at UNC Chapel Hill and builds software: Frank, a study assistant you text, and Ember, a fire simulator for a Moon base." />
-  <meta name="theme-color" content="#0b0b0a" />
+  <meta name="description" content="Kartavya Hirani studies at UNC Chapel Hill and builds software. Text me to see what I’ve built.">
+  <meta name="theme-color" content="#0b0b0a">
   <meta property="og:title" content="Kartavya Hirani" />
-  <meta property="og:description" content="A study assistant you text, a fire simulator for a Moon base, and the books and films that stuck." />
+  <meta property="og:description" content="Text me to see what I’ve built." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://kartavyahirani.com/" />
   <meta property="og:image" content="https://kartavyahirani.com/assets/share.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="canonical" href="https://kartavyahirani.com/" />
-  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600&amp;family=Geist+Mono:wght@400&amp;family=Tiro+Devanagari+Sanskrit&amp;display=swap" />
-  <link rel="stylesheet" href="style.css" />
-  <script>document.documentElement.classList.add('js','mo-js');setTimeout(function(){document.documentElement.classList.add('mo-safe')},2500)</script>
-  <link rel="modulepreload" href="assets/moments/moments.js" />
-  <link rel="modulepreload" href="assets/moments/lib.js" />
-  <link rel="modulepreload" href="assets/moments/pinned-chapters/moment.js" />
-  <script type="module" src="assets/moments/moments.js"></script>
-  <script type="module" src="script.js"></script>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600&amp;display=swap">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="chat.js"></script>
 </head>
 <body>
-  <a class="skip" href="#work">Skip to content</a>
-
-  <header class="nav">
-    <div class="wrap nav__bar">
-      <a class="nav__mark" href="#top" aria-label="Kartavya Hirani, back to top">KH</a>
-      <nav aria-label="Main">
-        <a class="ln" href="#work">Work</a>
-        <a class="ln" href="#shelf">Shelf</a>
-        <a class="ln" href="#notes">Notes</a>
-        <a class="ln" href="#contact">Contact</a>
-      </nav>
-    </div>
+  <header>
+    <span class="avatar" aria-hidden="true">KH</span>
+    <h1>Kartavya Hirani</h1>
   </header>
-
-  <main id="top">
-    <!-- The page's one effect: dot-terrain (dealt), a laser-scan of rolling land, calm under the words. -->
-    <section class="hero" aria-labelledby="hero-h">
-      <div class="hero__ground" data-fx="dot-terrain" data-fx-seed="1126"
-           data-fx-params='{"horizon":0.3,"calmX":0.28,"calmY":0.78,"calm":0.95,"speed":0.06,"spacing":13,"crest":0.9}'></div>
-      <div class="wrap hero__inner">
-        <h1 id="hero-h" class="enter" style="--i:0">Kartavya Hirani</h1>
-        <div class="hero__foot">
-          <p class="hero__lead enter" style="--i:1">I study at UNC Chapel Hill and build software on the side. Lately: a study assistant you text, and a fire simulator for a base on the Moon.</p>
-          <div class="btns enter" style="--i:2">
-            <a class="btn btn--solid" href="#work">See the work</a>
-            <a class="btn btn--ghost" href="https://github.com/KayzR1" target="_blank" rel="noopener">GitHub <span aria-hidden="true">↗</span></a>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Moment (dealt): pinned-chapters. The section holds while three chapters open one at a time. -->
-    <section class="section" id="work" style="--h: 2" data-moment="pinned-chapters" aria-labelledby="work-h">
-      <div class="wrap mo-pc__grid">
-        <div class="mo-pc__text">
-          <h2 id="work-h">What I’ve built</h2>
-          <ol class="mo-pc__steps">
-            <li class="mo-pc__step">
-              <h3>Frank: your Canvas, by text</h3>
-              <p>An iMessage assistant for UNC students. Ask what’s due or what you need on the final; it reads your Canvas, answers in a few lines and texts you before deadlines. <a class="ln ln--on" href="https://kayzr1.github.io/frankwebsite/" target="_blank" rel="noopener">Visit Frank ↗</a></p>
-              <figure class="mo-pc__visual"><img src="assets/frank.jpg" alt="Frank's website: the headline “Know where you stand in every class” beside a phone showing a morning brief by text" width="1440" height="1080" /></figure>
-            </li>
-            <li class="mo-pc__step">
-              <h3>Ember: fire safety for a Moon base</h3>
-              <p>Built with four teammates for NASA Space Apps 2026, on ISS combustion data. I wrote the Red and Blue agents that hunt for the hardest fire to detect, and the 3D habitat. <a class="ln ln--on" href="https://ember-murex-gamma.vercel.app/" target="_blank" rel="noopener">Open Ember ↗</a></p>
-              <figure class="mo-pc__visual"><img src="assets/ember.jpg" alt="Ember's mission setup panel next to a 3D Moon with a habitat on its surface" width="1440" height="1080" /></figure>
-            </li>
-            <li class="mo-pc__step">
-              <h3>Where it started: browser games</h3>
-              <p>A T-Rex runner, Angry Birds, a car race, a virtual pet. Seventy-odd small repos since 2020, most of them a weekend each. <a class="ln ln--on" href="https://github.com/KayzR1?tab=repositories" target="_blank" rel="noopener">All repos ↗</a></p>
-              <figure class="mo-pc__visual mo-pc__visual--lit" role="img" aria-label="A list of early repositories from 2020 and 2021: Trex-Game, Monkey-Go-Happy, Car-Racing-Game, AngryBirds3 and more">
-                <div class="repos" aria-hidden="true">
-                  <div class="repos__bar"><i></i><i></i><i></i><span>github.com/KayzR1</span></div>
-                  <ul>
-                    <li><span>Trex-Game</span><span>JavaScript</span><span>2020</span></li>
-                    <li><span>Monkey-Go-Happy</span><span>JavaScript</span><span>2020</span></li>
-                    <li><span>Car-sim-1</span><span>JavaScript</span><span>2020</span></li>
-                    <li><span>AngryBirds3</span><span>JavaScript</span><span>2021</span></li>
-                    <li><span>Wrecking-Ball</span><span>JavaScript</span><span>2021</span></li>
-                    <li><span>Kill-The-Monster</span><span>JavaScript</span><span>2021</span></li>
-                    <li><span>Car-Racing-Game</span><span>JavaScript</span><span>2021</span></li>
-                    <li><span>Newton-s-Cradle</span><span>JavaScript</span><span>2021</span></li>
-                    <li><span>Virtual-Pet</span><span>JavaScript</span><span>2021</span></li>
-                    <li><span>guessing-game</span><span>Python</span><span>2022</span></li>
-                  </ul>
-                </div>
-              </figure>
-            </li>
-          </ol>
-        </div>
-        <div class="mo-pc__visuals"></div>
-      </div>
-    </section>
-
-    <section class="section" id="shelf" aria-labelledby="shelf-h">
-      <div class="wrap">
-        <div class="head">
-          <h2 id="shelf-h">Books and films that stuck</h2>
-          <p class="head__note">Two of each, for now.</p>
-        </div>
-        <ul class="shelf">
-          <li>
-            <article class="cover cover--1984" aria-label="1984 by George Orwell, 1949">
-              <span class="cover__top"><span>Book</span><span>1949</span></span>
-              <span class="cover__big" aria-hidden="true">1984</span>
-              <span class="cover__by">George Orwell</span>
-            </article>
-          </li>
-          <li>
-            <article class="cover cover--gita" aria-label="Bhagavad Gita, attributed to Vyasa">
-              <span class="cover__top"><span>Book</span><span>Sanskrit</span></span>
-              <span class="cover__dev" lang="sa" aria-hidden="true">भगवद्गीता</span>
-              <span class="cover__title" aria-hidden="true">Bhagavad Gita</span>
-              <span class="cover__by">Vyasa</span>
-            </article>
-          </li>
-          <li>
-            <article class="cover cover--spidey" aria-label="Spider-Man: Brand New Day, directed by Destin Daniel Cretton, 2026">
-              <span class="cover__top"><span>Film</span><span>2026</span></span>
-              <span class="cover__title cover__title--film" aria-hidden="true">Spider-Man: Brand New Day</span>
-              <span class="cover__by">Dir. Destin Daniel Cretton</span>
-            </article>
-          </li>
-          <li>
-            <article class="cover cover--hunger" aria-label="The Hunger Games, directed by Gary Ross, 2012">
-              <span class="cover__top"><span>Film</span><span>2012</span></span>
-              <span class="cover__title cover__title--film" aria-hidden="true">The Hunger Games</span>
-              <span class="cover__by">Dir. Gary Ross</span>
-            </article>
-          </li>
-        </ul>
-      </div>
-    </section>
-
-    <section class="section" id="notes" aria-labelledby="notes-h">
-      <div class="wrap">
-        <div class="head">
-          <h2 id="notes-h">Notes</h2>
-          <p class="head__note">Reflections and half-finished ideas.</p>
-        </div>
-        <ol class="notes">
-          <li class="note">
-            <time class="note__date" datetime="2025-11">Nov 2025</time>
-            <h3>The value of curiosity</h3>
-            <p>Most people chase answers, but curiosity is about finding better questions. Sometimes the process of wondering is the point.</p>
-          </li>
-          <li class="note">
-            <time class="note__date" datetime="2025-10">Oct 2025</time>
-            <h3>Why I like building things</h3>
-            <p>Making something from scratch is a kind of clarity. It forces you to translate thought into form. That’s why I keep building.</p>
-          </li>
-        </ol>
-      </div>
-    </section>
-
-    <section class="close" id="contact" aria-labelledby="contact-h">
-      <div class="wrap">
-        <h2 id="contact-h">Making something? <span>Tell me about it.</span></h2>
-        <div class="btns">
-          <a class="btn btn--solid" href="https://github.com/KayzR1" target="_blank" rel="noopener">Find me on GitHub <span aria-hidden="true">↗</span></a>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="foot">
-    <div class="wrap foot__bar">
-      <span>© <span data-year>2026</span> Kartavya Hirani</span>
-      <span>Written by hand in HTML, CSS and a little JavaScript</span>
-    </div>
+  <main id="log" role="log" aria-label="Conversation" tabindex="0"></main>
+  <footer>
+    <div id="chips" role="group" aria-label="Suggested replies"></div>
+    <form id="form">
+      <input id="text" autocomplete="off" enterkeyhint="send" aria-label="Message" placeholder="type a message">
+      <button aria-label="Send">↑</button>
+    </form>
   </footer>
+  <noscript><p>This page needs JavaScript. See <a href="https://github.com/KayzR1">github.com/KayzR1</a> or email <a href="mailto:kartu.hirani@gmail.com">kartu.hirani@gmail.com</a>.</p></noscript>
 </body>
 </html>
