@@ -1,4 +1,4 @@
-:root { --bg:#0b0b0a; --surface:#1b1b18; --ink:#edebe6; --muted:#94928b; --line:rgba(237,235,230,.12); --accent:#ef6a32; color-scheme:dark; }
+:root { --bg:#fff; --surface:#ececf0; --ink:#111114; --muted:#6b6b72; --line:rgba(17,17,20,.12); --accent:#2563eb; color-scheme:light; }
 *, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
 body { height:100dvh; display:flex; flex-direction:column; max-width:720px; margin:0 auto; background:var(--bg); color:var(--ink); font:1.0625rem/1.45 "Familjen Grotesk",system-ui,sans-serif; }
 a { color:inherit; }
