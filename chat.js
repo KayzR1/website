@@ -7,7 +7,7 @@ export const nodes = {
   work: { label: 'what have you built', say: ['a few recent ones, plus where it all started'],
     next: ['skylane', 'frank', 'ember', 'heelsville', 'swiftvision', 'early'] },
   frank: { label: 'frank', say: ['frank is your Canvas, by text', "you ask what's due or what you need on the final, it answers in a few lines. it also texts you before deadlines",
-    card('Visit Frank ↗', 'https://kayzr1.github.io/frankwebsite/', 'assets/frank.jpg', "Frank's website beside a phone showing a morning brief by text")],
+    card('Visit Frank ↗', 'https://justtextfrank.com', 'assets/frank.jpg', "Frank's website beside a phone showing a morning brief by text")],
     next: ['frankWhy', 'skylane', 'work'] },
   frankWhy: { label: 'why did you make it', say: ['honestly, opening Canvas was so annoying. truly one of the most painful things', 'just to check a grade i had to go through the whole Onyen login', 'so i thought: how much better would it be if Canvas just texted me?'],
     next: ['ember', 'work'] },
