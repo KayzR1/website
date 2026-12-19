@@ -28,7 +28,7 @@ export const nodes = {
     card('All repos ↗', 'https://github.com/KayzR1?tab=repositories')],
     next: ['work', 'contact'] },
   contact: { label: 'how do i reach you', say: ["building something? please reach out, i'd love to hear about it",
-    card('kartu.hirani@gmail.com', 'mailto:kartu.hirani@gmail.com'), card('GitHub ↗', 'https://github.com/KayzR1')],
+    card('kartu.hirani@gmail.com', 'mailto:kartu.hirani@gmail.com'), card('(984) 837 6828', 'tel:+19848376828'), card('GitHub ↗', 'https://github.com/KayzR1')],
     next: ['work'] },
   unknown: { say: ["ha, i don't have an answer for that one. try one of these"], next: ['work', 'contact'] },
 };
@@ -66,7 +66,7 @@ if (typeof document !== 'undefined') {
   const bubble = (item) => {
     if (typeof item === 'string') return make('p', { className: 'msg', textContent: item });
     const a = make('a', { className: 'card', href: item.href });
-    if (!item.href.startsWith('mailto:')) Object.assign(a, { target: '_blank', rel: 'noopener' });
+    if (!/^(mailto|tel):/.test(item.href)) Object.assign(a, { target: '_blank', rel: 'noopener' });
     if (item.img) a.append(make('img', { src: item.img, alt: item.alt, width: 1440, height: 1080, onload: () => { log.scrollTop = log.scrollHeight; } }));
     a.append(make('span', { textContent: item.label }));
     return a;
