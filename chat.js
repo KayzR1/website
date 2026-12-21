@@ -28,7 +28,7 @@ export const nodes = {
     card('All repos ↗', 'https://github.com/KayzR1?tab=repositories')],
     next: ['work', 'contact'] },
   contact: { label: 'how do i reach you', say: ["building something? please reach out, i'd love to hear about it",
-    card('kartu.hirani@gmail.com', 'mailto:kartu.hirani@gmail.com'), card('(984) 837 6828', 'tel:+19848376828'), card('GitHub ↗', 'https://github.com/KayzR1')],
+    card('kartu.hirani@gmail.com', 'mailto:kartu.hirani@gmail.com'), card('(984) 837 6828', 'tel:+19848376828'), card('GitHub ↗', 'https://github.com/KayzR1'), card('LinkedIn ↗', 'https://www.linkedin.com/in/kartavya-hirani')],
     next: ['work'] },
   unknown: { say: ["ha, i don't have an answer for that one. try one of these"], next: ['work', 'contact'] },
 };
