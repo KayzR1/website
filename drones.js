@@ -12,7 +12,7 @@
   const syncRect = () => { const r = cv.getBoundingClientRect(); ox = r.left; oy = r.top; };
   const edgePoint = () => { const m = 60, k = Math.floor(rnd(0, 4)); return k === 0 ? [rnd(-m, VW + m), -m] : k === 1 ? [rnd(-m, VW + m), VH + m] : k === 2 ? [-m, rnd(-m, VH + m)] : [VW + m, rnd(-m, VH + m)]; };
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const small = innerWidth < 720, N = small ? 26 : 52, TRAIL = small ? 26 : 34;
+  const small = innerWidth < 720, N = small ? 36 : 80, TRAIL = small ? 60 : 90;
   // the words on the page: drones swerve around them
   const keepOut = [...document.querySelectorAll('header, .copy, footer')];
   let boxes = [];
@@ -138,7 +138,7 @@
       if (c < IN) { if (micro.length) micro = []; } else updateMicro(c);
       if (cap) cap.classList.toggle('on', c > IN + FLY - 1 && c < IN + FLY + HOLD + 1);
     }
-    const SPEED = 40 * S; SPEED_REF = SPEED;
+    const SPEED = 62 * S;
     for (const d of drones) {
       const [wx, wy] = wind(d.x, d.y), m = Math.hypot(wx, wy) || 1, k = Math.min(1.5, Math.max(.55, m / 1.8));
       let vx = wx / m * SPEED * k, vy = wy / m * SPEED * k;
@@ -156,7 +156,7 @@
       // turn smoothly toward the desired heading
       const ta = Math.atan2(vy, vx); let da = ta - d.a; da = Math.atan2(Math.sin(da), Math.cos(da));
       d.a += da * Math.min(1, dt * 3);
-      const sp = Math.hypot(vx, vy) * (.45 + .55 * (.5 + .5 * Math.sin(clock * .7 + d.ph))); // drift, then hover, then drift
+      const sp = Math.hypot(vx, vy)
       d.vx = Math.cos(d.a) * sp; d.vy = Math.sin(d.a) * sp;
       d.x += d.vx * dt; d.y += d.vy * dt;
       d.t.push(d.x, d.y); if (d.t.length > TRAIL * 2) d.t.splice(0, 2);
@@ -170,25 +170,24 @@
   function draw() {
     ctx.clearRect(0, 0, W, H);
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    const r = 8 * S;
+    const r = 5 * S;
     for (const d of drones) {
-      const fadeIn = Math.min(1, d.life / 1.2), e = edge(d.x, d.y) * fadeIn;
-      if (e <= .02) continue;
-      // a faint dotted breadcrumb of where it has been
-      const n = d.t.length / 2;
-      ctx.fillStyle = '#1a1916';
-      for (let k = n - 4; k >= 0; k -= 4) {
-        ctx.globalAlpha = (k / n) * .35 * e;
-        ctx.beginPath(); ctx.arc(d.t[k * 2], d.t[k * 2 + 1], .9, 0, 6.283); ctx.fill();
+      const fadeIn = Math.min(1, d.life / 1.2), n = d.t.length / 2;
+      for (let k = 1; k < n; k++) {
+        const x0 = d.t[(k - 1) * 2], y0 = d.t[(k - 1) * 2 + 1], x1 = d.t[k * 2], y1 = d.t[k * 2 + 1];
+        const al = (k / n) * .6 * edge(x1, y1) * fadeIn;
+        ctx.strokeStyle = `rgba(26,25,22,${al})`; ctx.lineWidth = .9;
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
       }
-      // a top-down quadcopter: an X frame with a rotor at each tip, leaning slightly into its motion
-      const lean = Math.max(-.35, Math.min(.35, d.vx / SPEED_REF * .3));
-      ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(Math.PI / 4 + lean);
-      ctx.globalAlpha = e; ctx.strokeStyle = '#1a1916'; ctx.lineWidth = 1.5; ctx.fillStyle = '#f4f1ea';
-      ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(r, 0); ctx.moveTo(0, -r); ctx.lineTo(0, r); ctx.stroke();
-      for (const [px, py] of [[r, 0], [-r, 0], [0, r], [0, -r]]) { ctx.beginPath(); ctx.arc(px, py, r * .3, 0, 6.283); ctx.fill(); ctx.lineWidth = 1; ctx.stroke(); ctx.lineWidth = 1.5; }
-      ctx.beginPath(); ctx.rect(-r * .2, -r * .2, r * .4, r * .4); ctx.fillStyle = '#1a1916'; ctx.fill();
-      ctx.restore(); ctx.globalAlpha = 1;
+      const e = edge(d.x, d.y) * fadeIn;
+      if (e <= .02) continue;
+      // an open chevron, like a marker on a flight tracker
+      ctx.globalAlpha = e; ctx.strokeStyle = '#1a1916'; ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(d.x + Math.cos(d.a + 2.5) * r * 1.5, d.y + Math.sin(d.a + 2.5) * r * 1.5);
+      ctx.lineTo(d.x + Math.cos(d.a) * r * .9, d.y + Math.sin(d.a) * r * .9);
+      ctx.lineTo(d.x + Math.cos(d.a - 2.5) * r * 1.5, d.y + Math.sin(d.a - 2.5) * r * 1.5);
+      ctx.stroke(); ctx.globalAlpha = 1;
     }
   }
 
