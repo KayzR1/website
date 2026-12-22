@@ -1,5 +1,5 @@
 // A sensor network riding the wind. Each node only knows the ones in range, so the patterns are nobody's plan.
-// Move your cursor over them and they swerve out of the way.
+// Your cursor is a node too. Click (or tap) to send a message that hops across the network.
 (() => {
   const cv = document.getElementById('sky');
   if (!cv) return;
@@ -124,8 +124,31 @@
     if (still) { ta = 1; initMicro(); micro.forEach((m) => { m.x = m.tx + ox; m.y = m.ty + oy; m.a = -Math.PI / 2; m.al = 1; }); draw(); drawMicro(); }
   }
 
+  // click (or tap) to broadcast: the message hops from node to node, only along links that exist
+  const HOP = .22, ACCENT = '47,95,208';
+  let msgId = 0, edges = [];
+  function broadcast(x, y) {
+    if (!drones.length) return;
+    msgId++; edges = edges.filter((e) => clock - e.t0 < HOP + 1.4);
+    const src = { x, y }, R = 115 * S;
+    let near = drones.filter((n) => Math.hypot(n.x - x, n.y - y) < R);
+    if (!near.length) { let best = null, bd = 1e9; for (const n of drones) { const q = Math.hypot(n.x - x, n.y - y); if (q < bd) { bd = q; best = n; } } near = [best]; }
+    src.rx = clock;
+    for (const n of near) send(src, n);
+  }
+  function send(from, to) { to.msg = msgId; to.rx = clock + HOP; to.fw = false; edges.push({ a: from, b: to, t0: clock }); }
+  function relay() {
+    const R2 = (115 * S) ** 2;
+    for (const n of drones) {
+      if (n.msg !== msgId || n.fw || clock < n.rx + .06) continue;
+      n.fw = true;
+      for (const m of drones) if (m.msg !== msgId) { const dx = m.x - n.x, dy = m.y - n.y; if (dx * dx + dy * dy < R2) send(n, m); }
+    }
+    edges = edges.filter((e) => clock - e.t0 < HOP + 1.4);
+  }
+
   function step(dt) {
-    clock += dt; syncRect(); syncBoxes();
+    clock += dt; syncRect(); syncBoxes(); relay();
     if (!still) {
       const c = clock % CYCLE, n = Math.floor(clock / CYCLE);
       if (c >= IN && cycleNo !== n) { cycleNo = n; initMicro(); }
@@ -143,10 +166,6 @@
     for (const d of drones) {
       const [wx, wy] = wind(d.x, d.y), m = Math.hypot(wx, wy) || 1, k = Math.min(1.5, Math.max(.55, m / 1.8));
       let vx = wx / m * SPEED * k, vy = wy / m * SPEED * k;
-      if (mouse) {
-        const dx = d.x - mouse.x, dy = d.y - mouse.y, dist = Math.hypot(dx, dy), R = 120 * S;
-        if (dist < R && dist > 1e-3) { const p = 1 - dist / R; vx += dx / dist * p * SPEED * 3.2; vy += dy / dist * p * SPEED * 3.2; }
-      }
       vx += d.sx * SPEED * 1.2; vy += d.sy * SPEED * 1.2;
       for (const b of boxes) { // keep clear of the text
         const pad = 44, l = d.x - (b.left - pad), r = b.right + pad - d.x, t = d.y - (b.top - pad), u = b.bottom + pad - d.y;
@@ -195,6 +214,33 @@
       ctx.globalAlpha = .85 * (1 - .4 * ta); ctx.fillStyle = '#1a1916';
       ctx.beginPath(); ctx.arc(n.x, n.y, 2.3 * S, 0, 6.283); ctx.fill();
     }
+    // your cursor is a node too: it links to whatever is in range
+    if (mouse) {
+      ctx.strokeStyle = '#1a1916'; ctx.lineWidth = .8;
+      for (const n of drones) {
+        const q = Math.hypot(n.x - mouse.x, n.y - mouse.y);
+        if (q > R) continue;
+        const p = 1 - q / R; ctx.globalAlpha = p * p * .6 * dim;
+        ctx.beginPath(); ctx.moveTo(mouse.x, mouse.y); ctx.lineTo(n.x, n.y); ctx.stroke();
+      }
+      ctx.globalAlpha = .9; ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.arc(mouse.x, mouse.y, 4 * S, 0, 6.283); ctx.stroke();
+    }
+    // a broadcast in flight: each hop draws itself along the link, and receivers light up
+    ctx.lineWidth = 1.3;
+    for (const e of edges) {
+      const age = clock - e.t0, k = Math.min(1, age / HOP), fade = 1 - Math.max(0, age - HOP) / 1.4;
+      if (fade <= 0) continue;
+      ctx.strokeStyle = `rgba(${ACCENT},${fade * .85})`; ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.moveTo(e.a.x, e.a.y); ctx.lineTo(e.a.x + (e.b.x - e.a.x) * k, e.a.y + (e.b.y - e.a.y) * k); ctx.stroke();
+    }
+    for (const n of drones) {
+      if (n.rx === undefined) continue;
+      const age = clock - n.rx; if (age < 0 || age > 1.6) continue;
+      const f = 1 - age / 1.6;
+      ctx.globalAlpha = f; ctx.fillStyle = `rgb(${ACCENT})`;
+      ctx.beginPath(); ctx.arc(n.x, n.y, 2.3 * S * (1 + 1.1 * f), 0, 6.283); ctx.fill();
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -206,6 +252,10 @@
 
   addEventListener('pointermove', (e) => { if (e.pointerType === 'touch') return; const r = cv.getBoundingClientRect(); mouse = { x: e.clientX - r.left, y: e.clientY - r.top }; });
   document.documentElement.addEventListener('pointerleave', () => { mouse = null; });
+  addEventListener('pointerdown', (e) => {
+    if (still || e.button > 0 || e.target.closest('a, button, input, textarea')) return;
+    const r = cv.getBoundingClientRect(); broadcast(e.clientX - r.left, e.clientY - r.top);
+  });
   addEventListener('resize', resize);
   resize();
   if (still) { for (let i = 0; i < 160; i++) step(.03); draw(); drawMicro(); return; }
