@@ -21,7 +21,7 @@
   const rnd = (a, b) => a + Math.random() * (b - a);
   const LINES = ['alea iacta est'], CREDIT = '— Julius Caesar', CYCLE = 24, IN = 4, FLY = 2.6, HOLD = 5, OUT = 2.2;
   const cap = null;
-  let targets = [], micro = [], cycleNo = -1, ta = 0, textPos = [];
+  let tstep = 2, targets = [], micro = [], cycleNo = -1, ta = 0, textPos = [];
   const ease = (t) => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
 
   // sample the quote's letter shapes into a few hundred points
@@ -49,10 +49,10 @@
       if (pts.length <= (small ? 1000 : 1500) || step > 12) break;
       step++;
     }
-    targets = pts;
+    targets = pts; tstep = step;
   }
   function initMicro() {
-    micro = targets.map(([tx, ty]) => { const [sx, sy] = edgePoint(); const a = rnd(0, 6.283); return { tx, ty, sx, sy, dx: Math.cos(a), dy: Math.sin(a), delay: rnd(0, .8), ph: rnd(0, 6.28), x: sx, y: sy, a: 0, al: 0 }; });
+    micro = targets.map(([tx, ty]) => { const [sx, sy] = edgePoint(); const a = rnd(0, 6.283); return { tx: tx + rnd(-.22, .22) * tstep, ty: ty + rnd(-.22, .22) * tstep, sx, sy, dx: Math.cos(a), dy: Math.sin(a), delay: rnd(0, .8), ph: rnd(0, 6.28), x: sx, y: sy, a: 0, al: 0 }; });
   }
   function updateMicro(c) {
     if (!micro.length) { ta = 0; return; }
@@ -61,9 +61,11 @@
     for (const m of micro) {
       const tx = m.tx + ox, ty = m.ty + oy;
       let e, al = 1, px = m.x, py = m.y;
-      if (c < IN + FLY) { e = ease((c - IN - m.delay * .6) / (FLY - .6)); m.x = m.sx + (tx - m.sx) * e; m.y = m.sy + (ty - m.sy) * e; al = Math.min(1, Math.max(0, (c - IN) / .5)); }
-      else if (c < IN + FLY + HOLD) { m.x = tx + Math.sin(clock * 1.7 + m.ph) * .7; m.y = ty + Math.cos(clock * 1.3 + m.ph) * .7; }
-      else { e = ease((c - IN - FLY - HOLD - m.delay * .4) / (OUT - .4)); m.x = tx + m.dx * far * e; m.y = ty + m.dy * far * e; al = 1 - Math.min(1, Math.max(0, (e - .55) * 2.2)); }
+      // every dot floats on its own slow loop the whole time, so arriving never looks like a snap into a grid
+      const fx = Math.sin(clock * 1.1 + m.ph) * .85 + Math.sin(clock * .53 + m.ph * 2.1) * .45, fy = Math.cos(clock * .9 + m.ph) * .85 + Math.cos(clock * .61 + m.ph * 1.7) * .45;
+      if (c < IN + FLY) { e = ease((c - IN - m.delay * .6) / (FLY - .6)); m.x = m.sx + (tx + fx - m.sx) * e; m.y = m.sy + (ty + fy - m.sy) * e; al = Math.min(1, Math.max(0, (c - IN) / .5)); }
+      else if (c < IN + FLY + HOLD) { m.x = tx + fx; m.y = ty + fy; }
+      else { e = ease((c - IN - FLY - HOLD - m.delay * .4) / (OUT - .4)); m.x = tx + fx + m.dx * far * e; m.y = ty + fy + m.dy * far * e; al = 1 - Math.min(1, Math.max(0, (e - .55) * 2.2)); }
       const vx = m.x - px, vy = m.y - py;
       m.a = (Math.abs(vx) + Math.abs(vy) > .15) ? Math.atan2(vy, vx) : -Math.PI / 2; m.al = al;
     }
@@ -132,7 +134,7 @@
     }
     const SPEED = 62 * S;
     // personal space: drones nudge away from close neighbours so the flock never bunches
-    const SEP = 70 * S;
+    const SEP = 42 * S;
     for (const d of drones) { d.sx = 0; d.sy = 0; }
     for (let i = 0; i < drones.length; i++) for (let j = i + 1; j < drones.length; j++) {
       const a = drones[i], b = drones[j], dx = a.x - b.x, dy = a.y - b.y, q = dx * dx + dy * dy;
@@ -145,7 +147,7 @@
         const dx = d.x - mouse.x, dy = d.y - mouse.y, dist = Math.hypot(dx, dy), R = 120 * S;
         if (dist < R && dist > 1e-3) { const p = 1 - dist / R; vx += dx / dist * p * SPEED * 3.2; vy += dy / dist * p * SPEED * 3.2; }
       }
-      vx += d.sx * SPEED * 2.2; vy += d.sy * SPEED * 2.2;
+      vx += d.sx * SPEED * 1.2; vy += d.sy * SPEED * 1.2;
       for (const b of boxes) { // keep clear of the text
         const pad = 44, l = d.x - (b.left - pad), r = b.right + pad - d.x, t = d.y - (b.top - pad), u = b.bottom + pad - d.y;
         if (l > 0 && r > 0 && t > 0 && u > 0) {
