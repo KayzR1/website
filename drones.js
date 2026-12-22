@@ -131,6 +131,13 @@
       if (cap) cap.classList.toggle('on', c > IN + FLY - 1 && c < IN + FLY + HOLD + 1);
     }
     const SPEED = 62 * S;
+    // personal space: drones nudge away from close neighbours so the flock never bunches
+    const SEP = 70 * S;
+    for (const d of drones) { d.sx = 0; d.sy = 0; }
+    for (let i = 0; i < drones.length; i++) for (let j = i + 1; j < drones.length; j++) {
+      const a = drones[i], b = drones[j], dx = a.x - b.x, dy = a.y - b.y, q = dx * dx + dy * dy;
+      if (q < SEP * SEP && q > 1e-4) { const dist = Math.sqrt(q), p = 1 - dist / SEP, f = p * p; a.sx += dx / dist * f; a.sy += dy / dist * f; b.sx -= dx / dist * f; b.sy -= dy / dist * f; }
+    }
     for (const d of drones) {
       const [wx, wy] = wind(d.x, d.y), m = Math.hypot(wx, wy) || 1, k = Math.min(1.5, Math.max(.55, m / 1.8));
       let vx = wx / m * SPEED * k, vy = wy / m * SPEED * k;
@@ -138,6 +145,7 @@
         const dx = d.x - mouse.x, dy = d.y - mouse.y, dist = Math.hypot(dx, dy), R = 120 * S;
         if (dist < R && dist > 1e-3) { const p = 1 - dist / R; vx += dx / dist * p * SPEED * 3.2; vy += dy / dist * p * SPEED * 3.2; }
       }
+      vx += d.sx * SPEED * 2.2; vy += d.sy * SPEED * 2.2;
       for (const b of boxes) { // keep clear of the text
         const pad = 44, l = d.x - (b.left - pad), r = b.right + pad - d.x, t = d.y - (b.top - pad), u = b.bottom + pad - d.y;
         if (l > 0 && r > 0 && t > 0 && u > 0) {
