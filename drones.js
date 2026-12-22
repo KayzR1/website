@@ -77,18 +77,10 @@
     sctx.fillStyle = '#1a1916';
     for (const m of micro) {
       if (m.al <= .02) continue;
-      sctx.globalAlpha = m.al * (1 - .72 * ta);
+      sctx.globalAlpha = m.al * (1 - .45 * ta);
       sctx.beginPath(); sctx.arc(m.x, m.y, r * .62, 0, 6.283); sctx.fill();
     }
     sctx.globalAlpha = 1;
-    if (ta > .01) { // the crisp letterforms resolve out of the swarm
-      sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
-      sctx.fillStyle = `rgba(26,25,22,${ta * .06})`;
-      for (const p of textPos) {
-        sctx.font = p.font; if ('letterSpacing' in sctx) sctx.letterSpacing = `${p.spacing}px`;
-        sctx.fillText(p.t, ox + p.x, oy + p.y);
-      }
-    }
   }
 
   const fontsReady = (document.fonts && document.fonts.load) ? document.fonts.load('500 40px "Inter Tight"').catch(() => {}) : Promise.resolve();
