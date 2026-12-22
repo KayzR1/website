@@ -54,3 +54,20 @@ footer span { color:var(--muted); }
   .home-page .copy { left:18px; right:18px; bottom:68px; max-width:none; }
   .home-page footer { left:18px; bottom:24px; }
 }
+
+/* phones: bigger tap targets, notches, landscape */
+@media (max-width:720px) {
+  .home-page header { top:calc(env(safe-area-inset-top) + 20px); left:calc(env(safe-area-inset-left) + 18px); }
+  .home-page nav { gap:0; }
+  .home-page nav a { padding:7px 0; }
+  .home-page .copy { left:calc(env(safe-area-inset-left) + 18px); right:calc(env(safe-area-inset-right) + 18px); bottom:calc(env(safe-area-inset-bottom) + 72px); }
+  .home-page footer { left:calc(env(safe-area-inset-left) + 18px); bottom:calc(env(safe-area-inset-bottom) + 24px); gap:18px; }
+  footer a { padding:6px 0; }
+  nav a { padding-top:6px; padding-bottom:6px; }
+}
+@media (max-height:520px) and (orientation:landscape) {
+  .home-page header { flex-direction:row; align-items:baseline; gap:24px; top:14px; }
+  .home-page nav { flex-direction:row; gap:20px; }
+  .home-page .copy { bottom:56px; max-width:22rem; font-size:1rem; }
+  .home-page footer { bottom:18px; }
+}
