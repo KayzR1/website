@@ -19,7 +19,7 @@ main { flex:1; }
 .copy p { font-size:1.05rem; }
 .copy .lede { font-size:1.7rem; line-height:1.2; font-weight:500; letter-spacing:-.025em; margin-bottom:.7em; }
 .sky { margin:0; }
-.sky img { display:block; width:100%; height:auto; aspect-ratio:1/1; }
+.sky img { display:block; width:100%; height:auto; }
 .sky figcaption { text-align:center; font-size:.8rem; color:var(--muted); margin-top:8px; font-variant-numeric:tabular-nums; }
 .page { max-width:640px; padding:24px 0 40px; }
 h1 { font-size:1.9rem; font-weight:500; letter-spacing:-.02em; margin-bottom:20px; }
