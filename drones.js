@@ -78,7 +78,7 @@
     for (const m of micro) {
       if (m.al <= .02) continue;
       sctx.globalAlpha = m.al * (1 - .45 * ta);
-      sctx.beginPath(); sctx.arc(m.x, m.y, r * .62, 0, 6.283); sctx.fill();
+      sctx.beginPath(); sctx.arc(m.x, m.y, r * .78, 0, 6.283); sctx.fill();
     }
     sctx.globalAlpha = 1;
   }
