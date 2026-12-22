@@ -3,7 +3,7 @@
 Personal site for kartavyahirani.com. Plain HTML, CSS and JavaScript, no build step. Vercel deploys `main`.
 
 - `index.html`, `projects.html`, `notes.html`: the pages. All text is real HTML so search engines can read it.
-- `drones.js`: the canvas on the home page, drawn over `assets/crest.svg` (the drone crest). Each drone senses only its neighbours (with noise), flies to its own goal and avoids the others. No central controller.
+- `assets/lorenz.svg`: the home page drawing, the Lorenz attractor traced as one thin line (generated from its equations, σ=10, ρ=28, β=8/3).
 - `style.css`: the whole look.
 - `books.html`, `movies.html`, `thoughts.html`: redirects for old links.
 - `sitemap.xml`, `robots.txt`: for search engines.
