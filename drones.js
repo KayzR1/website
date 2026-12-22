@@ -12,7 +12,7 @@
   const syncRect = () => { const r = cv.getBoundingClientRect(); ox = r.left; oy = r.top; };
   const edgePoint = () => { const m = 60, k = Math.floor(rnd(0, 4)); return k === 0 ? [rnd(-m, VW + m), -m] : k === 1 ? [rnd(-m, VW + m), VH + m] : k === 2 ? [-m, rnd(-m, VH + m)] : [VW + m, rnd(-m, VH + m)]; };
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const small = innerWidth < 720, N = small ? 36 : 80, TRAIL = 2;
+  const small = innerWidth < 720, N = small ? 44 : 105, TRAIL = 2;
   // the words on the page: drones swerve around them
   const keepOut = [...document.querySelectorAll('header, .copy, footer')];
   let boxes = [];
@@ -126,19 +126,20 @@
 
   // click (or tap) to broadcast: the message hops from node to node, only along links that exist
   const HOP = .22, ACCENT = '47,95,208';
-  let msgId = 0, edges = [];
+  let msgId = 0, edges = [], clicks = [];
   function broadcast(x, y) {
     if (!drones.length) return;
-    msgId++; edges = edges.filter((e) => clock - e.t0 < HOP + 1.4);
+    msgId++; edges = edges.filter((e) => clock - e.t0 < HOP + 1.4); clicks.push({ x, y, t0: clock });
     const src = { x, y }, R = 115 * S;
-    let near = drones.filter((n) => Math.hypot(n.x - x, n.y - y) < R);
+    let near = drones.filter((n) => Math.hypot(n.x - x, n.y - y) < R * 1.3);
     if (!near.length) { let best = null, bd = 1e9; for (const n of drones) { const q = Math.hypot(n.x - x, n.y - y); if (q < bd) { bd = q; best = n; } } near = [best]; }
     src.rx = clock;
     for (const n of near) send(src, n);
   }
   function send(from, to) { to.msg = msgId; to.rx = clock + HOP; to.fw = false; edges.push({ a: from, b: to, t0: clock }); }
   function relay() {
-    const R2 = (115 * S) ** 2;
+    const R2 = (150 * S) ** 2; // messages hop a little farther than the faint links
+    clicks = clicks.filter((c) => clock - c.t0 < 1);
     for (const n of drones) {
       if (n.msg !== msgId || n.fw || clock < n.rx + .06) continue;
       n.fw = true;
@@ -219,12 +220,17 @@
       ctx.strokeStyle = '#1a1916'; ctx.lineWidth = .8;
       for (const n of drones) {
         const q = Math.hypot(n.x - mouse.x, n.y - mouse.y);
-        if (q > R) continue;
-        const p = 1 - q / R; ctx.globalAlpha = p * p * .6 * dim;
+        if (q > R * 1.6) continue;
+        const p = 1 - q / (R * 1.6); ctx.globalAlpha = p * .7 * dim;
         ctx.beginPath(); ctx.moveTo(mouse.x, mouse.y); ctx.lineTo(n.x, n.y); ctx.stroke();
       }
       ctx.globalAlpha = .9; ctx.lineWidth = 1.1;
       ctx.beginPath(); ctx.arc(mouse.x, mouse.y, 4 * S, 0, 6.283); ctx.stroke();
+    }
+    for (const c of clicks) { // a ripple where you clicked, so it always responds
+      const k = (clock - c.t0), f = 1 - k;
+      ctx.strokeStyle = `rgba(${ACCENT},${f * .8})`; ctx.lineWidth = 1.4; ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.arc(c.x, c.y, 6 + k * 46 * S, 0, 6.283); ctx.stroke();
     }
     // a broadcast in flight: each hop draws itself along the link, and receivers light up
     ctx.lineWidth = 1.3;
