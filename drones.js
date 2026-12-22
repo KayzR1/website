@@ -10,10 +10,11 @@
   const pairs = new Set(); let conflicts = 0, shown = 0;
   let W = 0, H = 0, dpr = 1, mouse = null, raf = 0, last = 0;
   const rnd = (a, b) => a + Math.random() * (b - a);
-  const goal = () => ({ x: rnd(.08, .92), y: rnd(.08, .92) });
+  const HUB = { x: .5, y: .5, r: .2 }; // the crest in the middle is an obstacle
+  const goal = () => { for (;;) { const g = { x: rnd(.06, .94), y: rnd(.06, .94) }; if (Math.hypot(g.x - HUB.x, g.y - HUB.y) > HUB.r + .06) return g; } };
   const drones = Array.from({ length: N }, (_, i) => {
     const a = rnd(0, 6.283);
-    return { x: rnd(.1, .9), y: rnd(.1, .9), vx: Math.cos(a) * SPEED, vy: Math.sin(a) * SPEED, g: goal(), trail: [], hero: i === 0 };
+    return { x: rnd(.06, .94), y: rnd(.04, .2) + (i % 2) * .72, vx: Math.cos(a) * SPEED, vy: Math.sin(a) * SPEED, g: goal(), trail: [], hero: i === 0 };
   });
 
   function resize() {
@@ -42,6 +43,8 @@
           ax += -dy / dist * push * SPEED * 2; ay += dx / dist * push * SPEED * 2;
         }
       }
+      { const dx = d.x - HUB.x, dy = d.y - HUB.y, dist = Math.hypot(dx, dy) || 1e-4;
+        if (dist < HUB.r + .05) { const p = (HUB.r + .05 - dist) / .05; ax += dx / dist * Math.min(p, 1.5) * SPEED * 6 - dy / dist * SPEED * 2; ay += dy / dist * Math.min(p, 1.5) * SPEED * 6 + dx / dist * SPEED * 2; } }
       if (mouse) {
         const dx = mouse.x - d.x, dy = mouse.y - d.y, dist = Math.hypot(dx, dy);
         if (dist < .2 && dist > 1e-4) { const p = (.2 - dist) / .2; ax -= dx / dist * p * SPEED * 9; ay -= dy / dist * p * SPEED * 9; }
@@ -72,7 +75,7 @@
 
   function draw() {
     ctx.clearRect(0, 0, W, H);
-    ctx.lineWidth = 1; ctx.lineJoin = 'round';
+    ctx.lineWidth = 1.2; ctx.lineJoin = 'round';
     for (const d of drones) {
       const col = d.hero ? '#2f5fd0' : '#1f1d1a';
       ctx.strokeStyle = col;

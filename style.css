@@ -8,8 +8,6 @@ a:hover { color:var(--accent); }
 :focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 header { display:flex; justify-content:space-between; align-items:baseline; gap:16px; padding:28px 0; }
 .name { display:inline-flex; align-items:center; gap:10px; font-size:1.25rem; font-weight:600; text-decoration:none; letter-spacing:-.02em; }
-.name::before { content:""; width:13px; height:13px; background:var(--accent); clip-path:polygon(100% 50%,10% 12%,10% 88%); transition:transform .5s cubic-bezier(.34,1.56,.64,1); }
-.name:hover::before { transform:rotate(360deg); }
 .name:hover { color:inherit; }
 nav { display:flex; gap:22px; font-size:.95rem; }
 nav a { text-decoration:none; padding-bottom:2px; }
@@ -20,8 +18,9 @@ main { flex:1; }
 .copy p + p { margin-top:1em; }
 .copy p { font-size:1.05rem; }
 .copy .lede { font-size:1.7rem; line-height:1.2; font-weight:500; letter-spacing:-.025em; margin-bottom:.7em; }
-.sky { margin:0; }
-#sky { width:100%; aspect-ratio:1/1; display:block; touch-action:pan-y; cursor:crosshair; }
+.sky { position:relative; margin:0; }
+.crest { position:absolute; left:0; top:0; width:100%; aspect-ratio:1/1; height:auto; opacity:.85; pointer-events:none; }
+#sky { position:relative; width:100%; aspect-ratio:1/1; display:block; touch-action:pan-y; cursor:crosshair; }
 #stat { text-align:center; font-size:.85rem; color:var(--muted); font-variant-numeric:tabular-nums; margin-top:6px; min-height:1.4em; }
 .page { max-width:640px; padding:24px 0 40px; }
 h1 { font-size:1.9rem; font-weight:500; letter-spacing:-.02em; margin-bottom:20px; }
@@ -30,8 +29,6 @@ h1 { font-size:1.9rem; font-weight:500; letter-spacing:-.02em; margin-bottom:20p
 .list li { padding:18px 0; border-top:1px solid var(--line); }
 .list li:last-child { border-bottom:1px solid var(--line); }
 .list a { font-weight:500; font-size:1.1rem; }
-.shot { display:block; margin-bottom:12px; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
-.shot img { display:block; width:100%; height:auto; }
 .list p { margin-top:4px; color:#3a3732; }
 .more { margin-top:20px; color:var(--muted); }
 .note { padding:18px 0; border-top:1px solid var(--line); }
