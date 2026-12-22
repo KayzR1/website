@@ -9,4 +9,3 @@ Personal site for kartavyahirani.com. Plain HTML, CSS and JavaScript, no build s
 - `books.html`, `movies.html`, `thoughts.html`: redirects for old links.
 - `sitemap.xml`, `robots.txt`: for search engines.
 
-`script.js`, `assets/fx/`, `assets/moments/` and `assets/og-type-sm.gif` belong to older versions and are unused.

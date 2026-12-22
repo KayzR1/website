@@ -17,16 +17,13 @@ main { flex:1; }
 h1, h2 { font:inherit; }
 .page h1 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 p + p { margin-top:.5em; }
-.page { max-width:600px; padding:6vh 0 40px; }
+.page { max-width:760px; padding:6vh 0 40px; }
 .list { list-style:none; }
-.list li { margin-bottom:2.2em; }
-.list h2 { display:inline; }
-.list p { margin-top:.35em; }
+.list li, .note { display:grid; grid-template-columns:9.5rem minmax(0,1fr); gap:0 24px; margin-bottom:2.2em; }
+.meta { color:var(--muted); }
+.page h2 { display:block; }
+.list p, .note p { margin-top:.3em; }
 .more { margin-top:2em; }
-.note { margin-bottom:2.4em; }
-.note h2 { display:inline; }
-.note time { display:inline; margin-left:.8em; color:var(--muted); }
-.note p { margin-top:.55em; }
 footer { display:flex; flex-wrap:wrap; gap:14px; padding:0 0 40px; }
 footer span { color:var(--muted); }
 @media (max-width:720px) {
@@ -35,6 +32,7 @@ footer span { color:var(--muted); }
   .name { font-size:1.6rem; }
   nav { gap:20px; }
   .page { padding-top:6vh; }
+  .list li, .note { grid-template-columns:1fr; gap:.15em; }
   
   
 }
