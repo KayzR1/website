@@ -5,24 +5,31 @@
   if (!cv) return;
   document.documentElement.classList.add('js');
   const ctx = cv.getContext('2d');
+  // the swarm gets its own full-screen canvas, so it can fly in from the edges of the whole window
+  const sw = document.createElement('canvas'); sw.id = 'swarm'; sw.setAttribute('aria-hidden', 'true'); document.body.append(sw);
+  const sctx = sw.getContext('2d');
+  let VW = 0, VH = 0, ox = 0, oy = 0;
+  const syncRect = () => { const r = cv.getBoundingClientRect(); ox = r.left; oy = r.top; };
+  const edgePoint = () => { const m = 60, k = Math.floor(rnd(0, 4)); return k === 0 ? [rnd(-m, VW + m), -m] : k === 1 ? [rnd(-m, VW + m), VH + m] : k === 2 ? [-m, rnd(-m, VH + m)] : [VW + m, rnd(-m, VH + m)]; };
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const N = 70, TRAIL = 90;
   let W = 0, H = 0, dpr = 1, mouse = null, raf = 0, last = 0, S = 1, clock = 0, drones = [];
   const rnd = (a, b) => a + Math.random() * (b - a);
   const LINES = ['कर्मण्येवा', 'धिकारस्ते'], CYCLE = 24, IN = 4, FLY = 2.6, HOLD = 5, OUT = 2.2;
   const cap = document.getElementById('quote');
-  let targets = [], micro = [], cycleNo = -1;
+  let targets = [], micro = [], cycleNo = -1, ta = 0, textFont = '', textPos = [];
   const ease = (t) => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
 
   // sample the quote's letter shapes into a few hundred points
   function buildTargets() {
     const off = document.createElement('canvas'); off.width = Math.max(1, Math.round(W)); off.height = Math.max(1, Math.round(H));
     const o = off.getContext('2d'), fam = '"Noto Sans Devanagari","Kohinoor Devanagari","Devanagari Sangam MN","Nirmala UI",sans-serif';
-    o.font = `600 100px ${fam}`;
+    o.font = `500 100px ${fam}`;
     const widest = Math.max(...LINES.map((l) => o.measureText(l).width));
     const fs = Math.min(100 * (W * .8) / Math.max(1, widest), H * .3);
-    o.font = `600 ${fs}px ${fam}`; o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillStyle = '#000';
-    LINES.forEach((l, i) => o.fillText(l, off.width / 2, off.height / 2 + (i - .5) * fs * 1.3));
+    o.font = `500 ${fs}px ${fam}`; o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillStyle = '#000';
+    textFont = o.font; textPos = LINES.map((l, i) => [l, off.width / 2, off.height / 2 + (i - .5) * fs * 1.3]);
+    textPos.forEach(([l, x, y]) => o.fillText(l, x, y));
     const data = o.getImageData(0, 0, off.width, off.height).data;
     let step = 3, pts;
     for (;;) {
@@ -34,32 +41,44 @@
     targets = pts;
   }
   function initMicro() {
-    micro = targets.map(([tx, ty]) => ({ tx, ty, sx: rnd(-.1, 1.1) * W, sy: rnd(-.1, 1.1) * H, dx: rnd(-1, 1), dy: rnd(-1, 1), delay: rnd(0, .8), ph: rnd(0, 6.28), x: 0, y: 0, a: 0, al: 0 }));
+    micro = targets.map(([tx, ty]) => { const [sx, sy] = edgePoint(); const a = rnd(0, 6.283); return { tx, ty, sx, sy, dx: Math.cos(a), dy: Math.sin(a), delay: rnd(0, .8), ph: rnd(0, 6.28), x: sx, y: sy, a: 0, al: 0 }; });
   }
   function updateMicro(c) {
-    if (!micro.length) return;
+    if (!micro.length) { ta = 0; return; }
+    ta = ease((c - (IN + FLY - .5)) / .9) * (1 - ease((c - (IN + FLY + HOLD)) / .8));
+    const far = Math.max(VW, VH);
     for (const m of micro) {
+      const tx = m.tx + ox, ty = m.ty + oy;
       let e, al = 1, px = m.x, py = m.y;
-      if (c < IN + FLY) { e = ease((c - IN - m.delay * .6) / (FLY - .6)); m.x = m.sx + (m.tx - m.sx) * e; m.y = m.sy + (m.ty - m.sy) * e; al = Math.min(1, Math.max(0, (c - IN) / .8)); }
-      else if (c < IN + FLY + HOLD) { m.x = m.tx + Math.sin(clock * 1.7 + m.ph) * .7; m.y = m.ty + Math.cos(clock * 1.3 + m.ph) * .7; }
-      else { e = ease((c - IN - FLY - HOLD - m.delay * .4) / (OUT - .4)); m.x = m.tx + m.dx * 140 * S * e; m.y = m.ty + m.dy * 140 * S * e; al = 1 - Math.min(1, e); }
+      if (c < IN + FLY) { e = ease((c - IN - m.delay * .6) / (FLY - .6)); m.x = m.sx + (tx - m.sx) * e; m.y = m.sy + (ty - m.sy) * e; al = Math.min(1, Math.max(0, (c - IN) / .5)); }
+      else if (c < IN + FLY + HOLD) { m.x = tx + Math.sin(clock * 1.7 + m.ph) * .7; m.y = ty + Math.cos(clock * 1.3 + m.ph) * .7; }
+      else { e = ease((c - IN - FLY - HOLD - m.delay * .4) / (OUT - .4)); m.x = tx + m.dx * far * e; m.y = ty + m.dy * far * e; al = 1 - Math.min(1, Math.max(0, (e - .55) * 2.2)); }
       const vx = m.x - px, vy = m.y - py;
       m.a = (Math.abs(vx) + Math.abs(vy) > .15) ? Math.atan2(vy, vx) : -Math.PI / 2; m.al = al;
     }
   }
   function drawMicro() {
-    const r = 2.2 * S;
-    ctx.fillStyle = '#1a1916';
+    sctx.clearRect(0, 0, VW, VH);
+    if (ta > .01) { // soft veil over the wandering drones, so the letters read cleanly
+      sctx.fillStyle = `rgba(244,241,234,${.62 * ta})`; sctx.fillRect(ox, oy, W, H);
+    }
+    const r = 1.9 * S;
+    sctx.fillStyle = '#1a1916';
     for (const m of micro) {
       if (m.al <= .02) continue;
-      ctx.globalAlpha = m.al * .92;
-      ctx.beginPath();
-      ctx.moveTo(m.x + Math.cos(m.a) * r * 1.6, m.y + Math.sin(m.a) * r * 1.6);
-      ctx.lineTo(m.x + Math.cos(m.a + 2.5) * r, m.y + Math.sin(m.a + 2.5) * r);
-      ctx.lineTo(m.x + Math.cos(m.a - 2.5) * r, m.y + Math.sin(m.a - 2.5) * r);
-      ctx.closePath(); ctx.fill();
+      sctx.globalAlpha = m.al * (1 - .55 * ta);
+      sctx.beginPath();
+      sctx.moveTo(m.x + Math.cos(m.a) * r * 1.6, m.y + Math.sin(m.a) * r * 1.6);
+      sctx.lineTo(m.x + Math.cos(m.a + 2.5) * r, m.y + Math.sin(m.a + 2.5) * r);
+      sctx.lineTo(m.x + Math.cos(m.a - 2.5) * r, m.y + Math.sin(m.a - 2.5) * r);
+      sctx.closePath(); sctx.fill();
     }
-    ctx.globalAlpha = 1;
+    sctx.globalAlpha = 1;
+    if (ta > .01) { // the crisp letterforms resolve out of the swarm
+      sctx.font = textFont; sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
+      sctx.fillStyle = `rgba(26,25,22,${ta * .92})`;
+      textPos.forEach(([l, x, y]) => sctx.fillText(l, ox + x, oy + y));
+    }
   }
 
   const spawn = (d, anywhere) => {
@@ -85,13 +104,14 @@
     cv.width = W * dpr; cv.height = H * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (first) drones = Array.from({ length: N }, () => spawn({}, true));
-    buildTargets();
+    VW = innerWidth; VH = innerHeight; sw.width = VW * dpr; sw.height = VH * dpr; sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    syncRect(); buildTargets();
     if (!still) { cycleNo = -1; micro = []; }
-    if (still) { initMicro(); micro.forEach((m) => { m.x = m.tx; m.y = m.ty; m.a = -Math.PI / 2; m.al = 1; }); draw(); drawMicro(); }
+    if (still) { ta = 1; initMicro(); micro.forEach((m) => { m.x = m.tx + ox; m.y = m.ty + oy; m.a = -Math.PI / 2; m.al = 1; }); draw(); drawMicro(); }
   }
 
   function step(dt) {
-    clock += dt;
+    clock += dt; syncRect();
     if (!still) {
       const c = clock % CYCLE, n = Math.floor(clock / CYCLE);
       if (c >= IN && cycleNo !== n) { cycleNo = n; initMicro(); }
