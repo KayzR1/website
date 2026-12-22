@@ -15,7 +15,7 @@
   const N = 70, TRAIL = 90;
   let W = 0, H = 0, dpr = 1, mouse = null, raf = 0, last = 0, S = 1, clock = 0, drones = [];
   const rnd = (a, b) => a + Math.random() * (b - a);
-  const LINES = ['ALEA', 'IACTA', 'EST'], CYCLE = 24, IN = 4, FLY = 2.6, HOLD = 5, OUT = 2.2;
+  const LINES = ['alea iacta est'], CYCLE = 24, IN = 4, FLY = 2.6, HOLD = 5, OUT = 2.2;
   const cap = document.getElementById('quote');
   let targets = [], micro = [], cycleNo = -1, ta = 0, textFont = '', textSpacing = 0, textPos = [];
   const ease = (t) => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
@@ -24,14 +24,14 @@
   function buildTargets() {
     const off = document.createElement('canvas'); off.width = Math.max(1, Math.round(W)); off.height = Math.max(1, Math.round(H));
     const o = off.getContext('2d'), fam = '"Inter Tight","Helvetica Neue",Helvetica,Arial,sans-serif';
-    o.font = `500 100px ${fam}`; if ('letterSpacing' in o) o.letterSpacing = '12px';
+    o.font = `500 100px ${fam}`; if ('letterSpacing' in o) o.letterSpacing = '1px';
     const widest = Math.max(...LINES.map((l) => o.measureText(l).width));
-    const fs = Math.min(100 * (W * .78) / Math.max(1, widest), H * .15);
-    o.font = `500 ${fs}px ${fam}`; if ('letterSpacing' in o) o.letterSpacing = `${fs * .12}px`; o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillStyle = '#000';
-    textFont = o.font; textSpacing = fs * .12; textPos = LINES.map((l, i) => [l, off.width / 2, off.height / 2 + (i - 1) * fs * 1.22]);
+    const fs = Math.min(100 * (W * .72) / Math.max(1, widest), H * .11);
+    o.font = `500 ${fs}px ${fam}`; if ('letterSpacing' in o) o.letterSpacing = `${fs * .02}px`; o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillStyle = '#000';
+    textFont = o.font; textSpacing = fs * .02; textPos = LINES.map((l, i) => [l, off.width / 2, off.height / 2 + (i - (LINES.length - 1) / 2) * fs * 1.3]);
     textPos.forEach(([l, x, y]) => o.fillText(l, x, y));
     const data = o.getImageData(0, 0, off.width, off.height).data;
-    let step = 3, pts;
+    let step = 2, pts;
     for (;;) {
       pts = [];
       for (let y = 0; y < off.height; y += step) for (let x = 0; x < off.width; x += step) if (data[(y * off.width + x) * 4 + 3] > 140) pts.push([x, y]);
