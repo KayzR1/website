@@ -27,7 +27,6 @@ p + p { margin-top:.5em; }
 .more { margin-top:2em; }
 .note { margin-bottom:1.8em; }
 .note time { display:block; color:var(--muted); }
-.sub { display:none; }
 footer { display:flex; flex-wrap:wrap; gap:14px; padding:0 0 40px; }
 footer span { color:var(--muted); }
 @media (max-width:720px) {
