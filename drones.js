@@ -15,7 +15,7 @@
   const N = 70, TRAIL = 90;
   let W = 0, H = 0, dpr = 1, mouse = null, raf = 0, last = 0, S = 1, clock = 0, drones = [];
   const rnd = (a, b) => a + Math.random() * (b - a);
-  const LINES = ['SINE DUCE', 'VOLAMUS'], CYCLE = 24, IN = 4, FLY = 2.6, HOLD = 5, OUT = 2.2;
+  const LINES = ['ALEA', 'IACTA', 'EST'], CYCLE = 24, IN = 4, FLY = 2.6, HOLD = 5, OUT = 2.2;
   const cap = document.getElementById('quote');
   let targets = [], micro = [], cycleNo = -1, ta = 0, textFont = '', textSpacing = 0, textPos = [];
   const ease = (t) => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
@@ -26,9 +26,9 @@
     const o = off.getContext('2d'), fam = '"Inter Tight","Helvetica Neue",Helvetica,Arial,sans-serif';
     o.font = `500 100px ${fam}`; if ('letterSpacing' in o) o.letterSpacing = '12px';
     const widest = Math.max(...LINES.map((l) => o.measureText(l).width));
-    const fs = Math.min(100 * (W * .78) / Math.max(1, widest), H * .19);
+    const fs = Math.min(100 * (W * .78) / Math.max(1, widest), H * .15);
     o.font = `500 ${fs}px ${fam}`; if ('letterSpacing' in o) o.letterSpacing = `${fs * .12}px`; o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillStyle = '#000';
-    textFont = o.font; textSpacing = fs * .12; textPos = LINES.map((l, i) => [l, off.width / 2, off.height / 2 + (i - .5) * fs * 1.3]);
+    textFont = o.font; textSpacing = fs * .12; textPos = LINES.map((l, i) => [l, off.width / 2, off.height / 2 + (i - 1) * fs * 1.22]);
     textPos.forEach(([l, x, y]) => o.fillText(l, x, y));
     const data = o.getImageData(0, 0, off.width, off.height).data;
     let step = 3, pts;
@@ -60,13 +60,13 @@
   function drawMicro() {
     sctx.clearRect(0, 0, VW, VH);
     if (ta > .01) { // soft veil over the wandering drones, so the letters read cleanly
-      sctx.fillStyle = `rgba(244,241,234,${.62 * ta})`; sctx.fillRect(ox, oy, W, H);
+      
     }
     const r = 1.9 * S;
     sctx.fillStyle = '#1a1916';
     for (const m of micro) {
       if (m.al <= .02) continue;
-      sctx.globalAlpha = m.al * (1 - .96 * ta);
+      sctx.globalAlpha = m.al * (1 - .45 * ta);
       sctx.beginPath();
       sctx.moveTo(m.x + Math.cos(m.a) * r * 1.6, m.y + Math.sin(m.a) * r * 1.6);
       sctx.lineTo(m.x + Math.cos(m.a + 2.5) * r, m.y + Math.sin(m.a + 2.5) * r);
@@ -76,7 +76,7 @@
     sctx.globalAlpha = 1;
     if (ta > .01) { // the crisp letterforms resolve out of the swarm
       sctx.font = textFont; if ('letterSpacing' in sctx) sctx.letterSpacing = `${textSpacing}px`; sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
-      sctx.fillStyle = `rgba(26,25,22,${ta * .78})`;
+      sctx.fillStyle = `rgba(26,25,22,${ta * .16})`;
       textPos.forEach(([l, x, y]) => sctx.fillText(l, ox + x, oy + y));
     }
   }
