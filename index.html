@@ -2,49 +2,43 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Kartavya Hirani</title>
-  <meta name="description" content="Kartavya Hirani is an Applied Math and CS student at UNC Chapel Hill who builds simulations, agents and tools: Skylane, Frank, Ember, Heelsville and swiftVision.">
+  <meta name="description" content="Kartavya Hirani is a student at UNC Chapel Hill building drones, agents and tools that think for themselves: Skylane, Frank, Ember, Heelsville and swiftVision.">
   <meta name="theme-color" content="#ffffff">
-  <meta property="og:title" content="Kartavya Hirani" />
-  <meta property="og:description" content="Text me to see what I’ve built." />
-  <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://kartavyahirani.com/" />
-  <meta property="og:site_name" content="Kartavya Hirani" />
-  <meta property="og:image" content="https://kartavyahirani.com/assets/og-type-sm.gif" />
-  <meta property="og:image:secure_url" content="https://kartavyahirani.com/assets/og-type-sm.gif" />
-  <meta property="og:image:type" content="image/gif" />
-  <meta property="og:image:width" content="800" />
-  <meta property="og:image:height" content="600" />
-  <meta property="og:image:alt" content="kartavya hirani, deleted and typed back out letter by letter with a blinking blue cursor, on black" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Kartavya Hirani" />
-  <meta name="twitter:description" content="Text me to see what I’ve built." />
-  <meta name="twitter:image" content="https://kartavyahirani.com/assets/og-type-sm.gif" />
-  <link rel="canonical" href="https://kartavyahirani.com/" />
-  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta property="og:title" content="Kartavya Hirani">
+  <meta property="og:description" content="Kartavya Hirani is a student at UNC Chapel Hill building drones, agents and tools that think for themselves: Skylane, Frank, Ember, Heelsville and swiftVision.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://kartavyahirani.com/">
+  <meta property="og:site_name" content="Kartavya Hirani">
+  <meta property="og:image" content="https://kartavyahirani.com/assets/og-type-sm.gif">
+  <meta property="og:image:alt" content="kartavya hirani, typed out letter by letter with a blinking blue cursor, on black">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://kartavyahirani.com/assets/og-type-sm.gif">
+  <link rel="canonical" href="https://kartavyahirani.com/">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600&amp;display=swap">
-  <link rel="stylesheet" href="style.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"Person","name":"Kartavya Hirani","url":"https://kartavyahirani.com/","description":"Applied Math and CS student at UNC Chapel Hill who builds simulations, agents and tools.","alumniOf":"University of North Carolina at Chapel Hill","sameAs":["https://github.com/KayzR1","https://www.linkedin.com/in/kartavya-hirani"]}</script>
-  <script type="module" src="chat.js"></script>
+  <link rel="stylesheet" href="/style.css">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"Person","name":"Kartavya Hirani","url":"https://kartavyahirani.com/","description":"Student at UNC Chapel Hill building drones, agents and tools that think for themselves.","alumniOf":"University of North Carolina at Chapel Hill","sameAs":["https://github.com/KayzR1","https://www.linkedin.com/in/kartavya-hirani"]}</script>
+  <script src="/drones.js" defer></script>
 </head>
 <body>
   <header>
-    <span class="avatar" aria-hidden="true">KH</span>
-    <h1>Kartavya Hirani</h1>
-    <nav aria-label="Profiles"><a href="about.html">About</a> · <a href="https://github.com/KayzR1">GitHub</a> · <a href="https://www.linkedin.com/in/kartavya-hirani">LinkedIn</a></nav>
+    <a class="name" href="/">Kartavya Hirani</a>
+    <nav aria-label="Main"><a href="/" aria-current="page">Home</a><a href="/projects.html">Projects</a><a href="/notes.html">Notes</a><a href="https://www.linkedin.com/in/kartavya-hirani">LinkedIn</a></nav>
   </header>
-  <main id="log" role="log" aria-label="Conversation" tabindex="0"></main>
+  <main class="home">
+    <div class="copy">
+      <p>I’m Kartavya, a student at UNC Chapel Hill. I like building things that think for themselves: a fleet of drones that clears its own airspace with nobody in charge, an assistant that lives in your texts, an AI that hunts for the fire a Moon base can’t see.</p>
+      <p>Right now it’s <a href="https://justtextfrank.com">Frank</a> and <a href="https://github.com/KayzR1/skylane">Skylane</a>. The rest are on the <a href="/projects.html">projects</a> page. If you’re building something, say hi.</p>
+    </div>
+    <canvas id="sky" aria-label="Drones flying toward their goals and steering around each other, with no controller. Move your cursor to get in their way." role="img"></canvas>
+  </main>
   <footer>
-    <div id="chips" role="group" aria-label="Suggested replies"></div>
-    <form id="form">
-      <input id="text" autocomplete="off" enterkeyhint="send" aria-label="Message" placeholder="type a message">
-      <button aria-label="Send">↑</button>
-    </form>
+    <a href="https://github.com/KayzR1">github</a><span>|</span><a href="https://www.linkedin.com/in/kartavya-hirani">linkedin</a><span>|</span><a href="tel:+19848376828">(984) 837 6828</a>
   </footer>
-  <noscript><p>Kartavya Hirani is an Applied Math and CS student at UNC Chapel Hill who builds simulations, agents and tools. <a href="about.html">About</a>. See <a href="https://github.com/KayzR1">github.com/KayzR1</a> or email <a href="mailto:kartu.hirani@gmail.com">kartu.hirani@gmail.com</a>.</p></noscript>
 </body>
 </html>
