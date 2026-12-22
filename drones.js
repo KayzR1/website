@@ -10,7 +10,7 @@
   const pairs = new Set(); let conflicts = 0, shown = 0;
   let W = 0, H = 0, dpr = 1, mouse = null, raf = 0, last = 0;
   const rnd = (a, b) => a + Math.random() * (b - a);
-  const HUB = { x: .5, y: .5, r: .2 }; // the crest in the middle is an obstacle
+  const HUB = { x: .5, y: .5, r: .27 }; // the crest in the middle is an obstacle
   const goal = () => { for (;;) { const g = { x: rnd(.06, .94), y: rnd(.06, .94) }; if (Math.hypot(g.x - HUB.x, g.y - HUB.y) > HUB.r + .06) return g; } };
   const drones = Array.from({ length: N }, (_, i) => {
     const a = rnd(0, 6.283);
@@ -53,6 +53,8 @@
       const s = Math.hypot(d.vx, d.vy), max = SPEED * 1.4;
       if (s > max) { d.vx *= max / s; d.vy *= max / s; }
       d.x += d.vx * dt; d.y += d.vy * dt;
+      { const dx = d.x - HUB.x, dy = d.y - HUB.y, dist = Math.hypot(dx, dy) || 1e-4;
+        if (dist < HUB.r) { d.x = HUB.x + dx / dist * HUB.r; d.y = HUB.y + dy / dist * HUB.r; } }
       d.x = Math.min(.98, Math.max(.02, d.x)); d.y = Math.min(.98, Math.max(.02, d.y));
       d.trail.push([d.x, d.y]);
       if (d.trail.length > 28) d.trail.shift();

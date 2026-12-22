@@ -7,7 +7,7 @@ a { color:inherit; text-decoration:underline; text-underline-offset:3px; text-de
 a:hover { color:var(--accent); }
 :focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 header { display:flex; justify-content:space-between; align-items:baseline; gap:16px; padding:28px 0; }
-.name { display:inline-flex; align-items:center; gap:10px; font-size:1.25rem; font-weight:600; text-decoration:none; letter-spacing:-.02em; }
+.name { font-size:1.25rem; font-weight:600; text-decoration:none; letter-spacing:-.02em; }
 .name:hover { color:inherit; }
 nav { display:flex; gap:22px; font-size:.95rem; }
 nav a { text-decoration:none; padding-bottom:2px; }
@@ -19,7 +19,7 @@ main { flex:1; }
 .copy p { font-size:1.05rem; }
 .copy .lede { font-size:1.7rem; line-height:1.2; font-weight:500; letter-spacing:-.025em; margin-bottom:.7em; }
 .sky { position:relative; margin:0; }
-.crest { position:absolute; left:0; top:0; width:100%; aspect-ratio:1/1; height:auto; opacity:.85; pointer-events:none; }
+.crest { position:absolute; left:26%; top:26%; width:48%; height:auto; aspect-ratio:1/1; opacity:.9; pointer-events:none; }
 #sky { position:relative; width:100%; aspect-ratio:1/1; display:block; touch-action:pan-y; cursor:crosshair; }
 #stat { text-align:center; font-size:.85rem; color:var(--muted); font-variant-numeric:tabular-nums; margin-top:6px; min-height:1.4em; }
 .page { max-width:640px; padding:24px 0 40px; }
