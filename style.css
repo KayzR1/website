@@ -15,18 +15,21 @@ nav a { text-decoration:none; padding-bottom:2px; }
 nav a[aria-current] { text-decoration:underline; }
 main { flex:1; }
 h1, h2 { font:inherit; }
+.page h1 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 p + p { margin-top:.5em; }
 .home { display:grid; grid-template-columns:minmax(0,5fr) minmax(0,6fr); gap:40px; align-items:center; padding:2vh 0 4vh; }
 .sky { margin:0; }
 #sky { width:100%; height:min(62vh,520px); display:block; cursor:crosshair; touch-action:pan-y; }
-.page { max-width:640px; padding:12vh 0 40px; }
+.page { max-width:600px; padding:6vh 0 40px; }
 .list { list-style:none; }
-.list li { margin-bottom:1.6em; }
+.list li { margin-bottom:2.2em; }
 .list h2 { display:inline; }
-.list p { color:var(--ink); }
+.list p { margin-top:.35em; }
 .more { margin-top:2em; }
-.note { margin-bottom:1.8em; }
-.note time { display:block; color:var(--muted); }
+.note { margin-bottom:2.4em; }
+.note h2 { display:inline; }
+.note time { display:inline; margin-left:.8em; color:var(--muted); }
+.note p { margin-top:.55em; }
 footer { display:flex; flex-wrap:wrap; gap:14px; padding:0 0 40px; }
 footer span { color:var(--muted); }
 @media (max-width:720px) {
