@@ -66,7 +66,7 @@
     sctx.fillStyle = '#1a1916';
     for (const m of micro) {
       if (m.al <= .02) continue;
-      sctx.globalAlpha = m.al * (1 - .45 * ta);
+      sctx.globalAlpha = m.al * (1 - .72 * ta);
       sctx.beginPath();
       sctx.moveTo(m.x + Math.cos(m.a) * r * 1.6, m.y + Math.sin(m.a) * r * 1.6);
       sctx.lineTo(m.x + Math.cos(m.a + 2.5) * r, m.y + Math.sin(m.a + 2.5) * r);
@@ -76,7 +76,7 @@
     sctx.globalAlpha = 1;
     if (ta > .01) { // the crisp letterforms resolve out of the swarm
       sctx.font = textFont; if ('letterSpacing' in sctx) sctx.letterSpacing = `${textSpacing}px`; sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
-      sctx.fillStyle = `rgba(26,25,22,${ta * .16})`;
+      sctx.fillStyle = `rgba(26,25,22,${ta * .06})`;
       textPos.forEach(([l, x, y]) => sctx.fillText(l, ox + x, oy + y));
     }
   }
