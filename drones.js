@@ -1,4 +1,4 @@
-// Drones riding the wind. Each one only knows the air around it, so the patterns are nobody's plan.
+// A sensor network riding the wind. Each node only knows the ones in range, so the patterns are nobody's plan.
 // Move your cursor over them and they swerve out of the way.
 (() => {
   const cv = document.getElementById('sky');
@@ -12,7 +12,7 @@
   const syncRect = () => { const r = cv.getBoundingClientRect(); ox = r.left; oy = r.top; };
   const edgePoint = () => { const m = 60, k = Math.floor(rnd(0, 4)); return k === 0 ? [rnd(-m, VW + m), -m] : k === 1 ? [rnd(-m, VW + m), VH + m] : k === 2 ? [-m, rnd(-m, VH + m)] : [VW + m, rnd(-m, VH + m)]; };
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const small = innerWidth < 720, N = small ? 36 : 80, TRAIL = small ? 60 : 90;
+  const small = innerWidth < 720, N = small ? 36 : 80, TRAIL = 2;
   // the words on the page: drones swerve around them
   const keepOut = [...document.querySelectorAll('header, .copy, footer')];
   let boxes = [];
@@ -87,7 +87,7 @@
 
   const fontsReady = (document.fonts && document.fonts.load) ? document.fonts.load('500 40px "Inter Tight"').catch(() => {}) : Promise.resolve();
   const spawn = (d, anywhere) => {
-    d.x = rnd(0, W); d.y = rnd(0, H); d.t = []; d.life = 0; d.a = 0; d.vx = 0; d.vy = 0; d.ph = rnd(0, 6.283);
+    d.x = rnd(0, W); d.y = rnd(0, H); d.t = []; d.life = 0; d.a = 0; d.vx = 0; d.vy = 0; d.ph = rnd(0, 6.283); d.ping = -rnd(0, 45);
     if (!anywhere) { d.life = 0; }
     return d;
   };
@@ -132,7 +132,7 @@
       if (c < IN) { if (micro.length) micro = []; } else updateMicro(c);
       if (cap) cap.classList.toggle('on', c > IN + FLY - 1 && c < IN + FLY + HOLD + 1);
     }
-    const SPEED = 62 * S;
+    const SPEED = 42 * S;
     // personal space: drones nudge away from close neighbours so the flock never bunches
     const SEP = 42 * S;
     for (const d of drones) { d.sx = 0; d.sy = 0; }
@@ -162,7 +162,7 @@
       d.vx = Math.cos(d.a) * sp; d.vy = Math.sin(d.a) * sp;
       d.x += d.vx * dt; d.y += d.vy * dt;
       d.t.push(d.x, d.y); if (d.t.length > TRAIL * 2) d.t.splice(0, 2);
-      d.life += dt;
+      d.life += dt; d.ping += dt; if (d.ping > 1.8) d.ping = -rnd(25, 55);
       const M = 36; // leave one side of the screen, come back in on the other, like the wind is a loop
       if (d.x < -M) { d.x += W + 2 * M; d.t = []; } else if (d.x > W + M) { d.x -= W + 2 * M; d.t = []; }
       if (d.y < -M) { d.y += H + 2 * M; d.t = []; } else if (d.y > H + M) { d.y -= H + 2 * M; d.t = []; }
@@ -171,27 +171,31 @@
 
   const edge = (x, y) => Math.max(0, Math.min(1, Math.min(x, W - x, y, H - y) / (46 * S)));
 
+  // a sensor network: each node only sees the ones in range, and a faint link shows who can see whom
   function draw() {
     ctx.clearRect(0, 0, W, H);
-    ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
-    const r = 5 * S;
-    for (const d of drones) {
-      const n = d.t.length / 2;
-      // the trail is a dashed flight path that fades behind it
-      ctx.lineWidth = 1;
-      for (let k = 1; k < n; k++) {
-        if (Math.floor(k / 5) % 2) continue;
-        ctx.strokeStyle = `rgba(26,25,22,${(k / n) * .55})`;
-        ctx.beginPath(); ctx.moveTo(d.t[(k - 1) * 2], d.t[(k - 1) * 2 + 1]); ctx.lineTo(d.t[k * 2], d.t[k * 2 + 1]); ctx.stroke();
-      }
-      // an open chevron, like a marker on a flight tracker
-      ctx.strokeStyle = '#1a1916'; ctx.lineWidth = 1.3; ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(d.x + Math.cos(d.a + 2.5) * r * 1.5, d.y + Math.sin(d.a + 2.5) * r * 1.5);
-      ctx.lineTo(d.x + Math.cos(d.a) * r * .9, d.y + Math.sin(d.a) * r * .9);
-      ctx.lineTo(d.x + Math.cos(d.a - 2.5) * r * 1.5, d.y + Math.sin(d.a - 2.5) * r * 1.5);
-      ctx.stroke(); ctx.lineCap = 'butt';
+    const R = 115 * S, R2 = R * R, dim = 1 - .6 * ta; // the network steps back while the quote is up
+    ctx.lineWidth = .8; ctx.strokeStyle = '#1a1916';
+    const inBox = (x, y) => boxes.some((b) => x > b.left - 8 && x < b.right + 8 && y > b.top - 8 && y < b.bottom + 8);
+    for (let i = 0; i < drones.length; i++) for (let j = i + 1; j < drones.length; j++) {
+      const a = drones[i], c = drones[j], dx = a.x - c.x, dy = a.y - c.y, q = dx * dx + dy * dy;
+      if (q > R2) continue;
+      if (inBox((a.x + c.x) / 2, (a.y + c.y) / 2)) continue;
+      const p = 1 - Math.sqrt(q) / R;
+      ctx.globalAlpha = p * p * .5 * dim;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(c.x, c.y); ctx.stroke();
     }
+    for (const n of drones) {
+      // now and then a node pings, and its sensor range shows as a ring
+      if (n.ping > 0 && n.ping < 1.8) {
+        const e = n.ping / 1.8;
+        ctx.globalAlpha = (1 - e) * .28 * dim; ctx.lineWidth = .8;
+        ctx.beginPath(); ctx.arc(n.x, n.y, R * (.15 + .85 * e), 0, 6.283); ctx.stroke();
+      }
+      ctx.globalAlpha = .85 * (1 - .4 * ta); ctx.fillStyle = '#1a1916';
+      ctx.beginPath(); ctx.arc(n.x, n.y, 2.3 * S, 0, 6.283); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   function frame(t) {

@@ -3,7 +3,7 @@
 Personal site for kartavyahirani.com. Plain HTML, CSS and JavaScript, no build step. Vercel deploys `main`.
 
 - `index.html`, `projects.html`, `notes.html`: the pages. All text is real HTML so search engines can read it.
-- `drones.js`: the canvas on the home page. Drones ride a swirling wind; every 24 s a swarm of tiny drones gathers to spell a faint Latin line in the background, "Alea iacta est" (the die is cast).
+- `drones.js`: a sensor network riding the wind (nodes link when in range, and now and then one pings its range). Drones ride a swirling wind; every 24 s a swarm of tiny drones gathers to spell a faint Latin line in the background, "Alea iacta est" (the die is cast).
 - `style.css`: the whole look.
 - No favicon, touch icon or link-preview tags on purpose: shared links show as plain links.
 - `books.html`, `movies.html`, `thoughts.html`: redirects for old links.
