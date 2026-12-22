@@ -1,10 +1,12 @@
 # website
 
-Personal site for kartavyahirani.com: a text thread you can tap or type into. Plain HTML, CSS and JavaScript, no build step. Vercel deploys `main`.
+Personal site for kartavyahirani.com. Plain HTML, CSS and JavaScript, no build step. Vercel deploys `main`.
 
-- `chat.js`: every message and button, plus the keyword matching. Edit wording here.
-- `style.css`, `index.html`: the look and the page shell.
-- `chat.test.mjs`: run `node chat.test.mjs` after editing replies.
-- `projects.html`, `books.html`, `movies.html`, `thoughts.html`: redirects for old links.
+- `index.html`, `projects.html`, `notes.html`: the pages. All text is real HTML so search engines can read it.
+- `drones.js`: the canvas on the home page. Each drone senses only its neighbours (with noise), flies to its own goal and avoids the others. No central controller.
+- `style.css`: the whole look.
+- `assets/share.png`: the link-preview image (1200x630).
+- `books.html`, `movies.html`, `thoughts.html`: redirects for old links.
+- `sitemap.xml`, `robots.txt`: for search engines.
 
-The previous one-page site is at commit `1b5f293`; `script.js`, `assets/fx/` and `assets/moments/` belong to it and are unused now.
+`script.js`, `assets/fx/`, `assets/moments/` and `assets/og-type-sm.gif` belong to older versions and are unused.

@@ -6,6 +6,8 @@
   const ctx = cv.getContext('2d');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const N = 22, SENSE = 0.17, SEP = 0.075, SPEED = 0.07; // in canvas-width units
+  const stat = document.getElementById('stat');
+  const pairs = new Set(); let conflicts = 0, shown = 0;
   let W = 0, H = 0, dpr = 1, mouse = null, raf = 0, last = 0;
   const rnd = (a, b) => a + Math.random() * (b - a);
   const goal = () => ({ x: rnd(.08, .92), y: rnd(.08, .92) });
@@ -54,11 +56,25 @@
     }
   }
 
+  function tally() {
+    for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) {
+      const a = drones[i], b = drones[j], key = i * N + j, near = Math.hypot(a.x - b.x, a.y - b.y) < .028;
+      if (near && !pairs.has(key)) { pairs.add(key); conflicts++; } else if (!near && pairs.has(key) && Math.hypot(a.x - b.x, a.y - b.y) > .045) pairs.delete(key);
+    }
+  }
+
+  function readout(t) {
+    if (!stat || t - shown < 400) return; shown = t;
+    const h = drones.find((d) => d.hero);
+    const seen = drones.filter((o) => o !== h && Math.hypot(o.x - h.x, o.y - h.y) < SENSE).length;
+    stat.textContent = `${N} aircraft · 0 controllers · ${conflicts} close call${conflicts === 1 ? '' : 's'} · this one sees ${seen}`;
+  }
+
   function draw() {
     ctx.clearRect(0, 0, W, H);
     ctx.lineWidth = 1; ctx.lineJoin = 'round';
     for (const d of drones) {
-      const col = d.hero ? '#2563eb' : '#0a0a0a';
+      const col = d.hero ? '#2f5fd0' : '#1f1d1a';
       ctx.strokeStyle = col;
       if (d.trail.length > 1) {
         ctx.globalAlpha = .4; ctx.beginPath();
@@ -84,15 +100,21 @@
 
   function frame(t) {
     const dt = Math.min(.05, (t - last) / 1000 || 0); last = t;
-    step(dt); draw();
+    step(dt); tally(); draw(); readout(t);
     raf = requestAnimationFrame(frame);
   }
 
   cv.addEventListener('pointermove', (e) => { const r = cv.getBoundingClientRect(); mouse = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; });
   cv.addEventListener('pointerleave', () => { mouse = null; });
+  cv.addEventListener('pointerdown', (e) => {
+    const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    let best = null, bd = .09;
+    for (const d of drones) { const k = Math.hypot(d.x - x, d.y - y); if (k < bd) { bd = k; best = d; } }
+    if (best) { drones.forEach((d) => { d.hero = d === best; }); shown = 0; if (still) draw(); }
+  });
   addEventListener('resize', resize);
   resize();
-  if (still) { for (let i = 0; i < 400; i++) step(.05); draw(); return; }
+  if (still) { for (let i = 0; i < 400; i++) step(.05); draw(); if (stat) stat.textContent = `${N} aircraft · 0 controllers`; return; }
   document.addEventListener('visibilitychange', () => { cancelAnimationFrame(raf); if (!document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); } });
   raf = requestAnimationFrame(frame);
 })();
