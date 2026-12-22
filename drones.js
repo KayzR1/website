@@ -12,11 +12,15 @@
   const syncRect = () => { const r = cv.getBoundingClientRect(); ox = r.left; oy = r.top; };
   const edgePoint = () => { const m = 60, k = Math.floor(rnd(0, 4)); return k === 0 ? [rnd(-m, VW + m), -m] : k === 1 ? [rnd(-m, VW + m), VH + m] : k === 2 ? [-m, rnd(-m, VH + m)] : [VW + m, rnd(-m, VH + m)]; };
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const small = innerWidth < 720, N = small ? 40 : 70, TRAIL = small ? 60 : 90;
+  const small = innerWidth < 720, N = small ? 36 : 80, TRAIL = small ? 60 : 90;
+  // the words on the page: drones swerve around them
+  const keepOut = [...document.querySelectorAll('header, .copy, footer')];
+  let boxes = [];
+  const syncBoxes = () => { boxes = keepOut.map((e) => e.getBoundingClientRect()).filter((r) => r.width); };
   let W = 0, H = 0, dpr = 1, mouse = null, raf = 0, last = 0, S = 1, clock = 0, drones = [];
   const rnd = (a, b) => a + Math.random() * (b - a);
   const LINES = ['alea iacta est'], CREDIT = '— Julius Caesar', CYCLE = 24, IN = 4, FLY = 2.6, HOLD = 5, OUT = 2.2;
-  const cap = document.getElementById('quote');
+  const cap = null;
   let targets = [], micro = [], cycleNo = -1, ta = 0, textPos = [];
   const ease = (t) => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
 
@@ -25,7 +29,7 @@
     const off = document.createElement('canvas'); off.width = Math.max(1, Math.round(W)); off.height = Math.max(1, Math.round(H));
     const o = off.getContext('2d'), fam = '"Inter Tight","Helvetica Neue",Helvetica,Arial,sans-serif';
     o.font = `500 100px ${fam}`;
-    const fs = Math.min(100 * (W * .72) / Math.max(1, o.measureText(LINES[0]).width), H * .11);
+    const fs = Math.min(100 * (W * .6) / Math.max(1, o.measureText(LINES[0]).width), H * .08);
     // the quote, with its author a little smaller underneath
     textPos = [
       { t: LINES[0], x: off.width / 2, y: off.height / 2 - fs * .4, size: fs },
@@ -116,7 +120,7 @@
       if (innerHeight !== VH) { VH = innerHeight; sw.height = VH * dpr; sctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
       syncRect(); return;
     }
-    W = r.width; H = r.height; S = Math.min(W, H) / 480;
+    W = r.width; H = r.height; S = Math.min(1.15, Math.min(W, H) / 480);
     cv.width = W * dpr; cv.height = H * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (first) drones = Array.from({ length: N }, () => spawn({}, true));
@@ -131,7 +135,7 @@
   }
 
   function step(dt) {
-    clock += dt; syncRect();
+    clock += dt; syncRect(); syncBoxes();
     if (!still) {
       const c = clock % CYCLE, n = Math.floor(clock / CYCLE);
       if (c >= IN && cycleNo !== n) { cycleNo = n; initMicro(); }
@@ -145,6 +149,13 @@
       if (mouse) {
         const dx = d.x - mouse.x, dy = d.y - mouse.y, dist = Math.hypot(dx, dy), R = 120 * S;
         if (dist < R && dist > 1e-3) { const p = 1 - dist / R; vx += dx / dist * p * SPEED * 3.2; vy += dy / dist * p * SPEED * 3.2; }
+      }
+      for (const b of boxes) { // keep clear of the text
+        const pad = 44, l = d.x - (b.left - pad), r = b.right + pad - d.x, t = d.y - (b.top - pad), u = b.bottom + pad - d.y;
+        if (l > 0 && r > 0 && t > 0 && u > 0) {
+          const m = Math.min(l, r, t, u), P = SPEED * 2.6;
+          if (m === l) vx -= P; else if (m === r) vx += P; else if (m === t) vy -= P; else vy += P;
+        }
       }
       // turn smoothly toward the desired heading
       const ta = Math.atan2(vy, vx); let da = ta - d.a; da = Math.atan2(Math.sin(da), Math.cos(da));
@@ -190,8 +201,8 @@
     raf = requestAnimationFrame(frame);
   }
 
-  cv.addEventListener('pointermove', (e) => { const r = cv.getBoundingClientRect(); mouse = { x: e.clientX - r.left, y: e.clientY - r.top }; });
-  cv.addEventListener('pointerleave', () => { mouse = null; });
+  addEventListener('pointermove', (e) => { if (e.pointerType === 'touch') return; const r = cv.getBoundingClientRect(); mouse = { x: e.clientX - r.left, y: e.clientY - r.top }; });
+  document.documentElement.addEventListener('pointerleave', () => { mouse = null; });
   addEventListener('resize', resize);
   resize();
   if (still) { for (let i = 0; i < 160; i++) step(.03); draw(); drawMicro(); return; }

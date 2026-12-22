@@ -17,9 +17,6 @@ main { flex:1; }
 h1, h2 { font:inherit; }
 .page h1 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 p + p { margin-top:.5em; }
-.home { display:grid; grid-template-columns:minmax(0,5fr) minmax(0,6fr); gap:40px; align-items:center; padding:2vh 0 4vh; }
-.sky { margin:0; }
-#sky { width:100%; height:min(62vh,520px); display:block; cursor:crosshair; touch-action:pan-y; }
 .page { max-width:600px; padding:6vh 0 40px; }
 .list { list-style:none; }
 .list li { margin-bottom:2.2em; }
@@ -37,11 +34,23 @@ footer span { color:var(--muted); }
   header { flex-direction:column; gap:10px; padding:24px 0; }
   .name { font-size:1.6rem; }
   nav { gap:20px; }
-  .home { grid-template-columns:1fr; gap:24px; padding-top:4vh; }
-  #sky { height:340px; }
   .page { padding-top:6vh; }
   
   
 }
-.sky figcaption { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 #swarm { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:5; }
+
+/* home: the drones are the page; the words sit in the corners */
+.home-page { max-width:none; padding:0; height:100dvh; overflow:hidden; }
+.home-page #sky { position:fixed; top:0; left:0; width:100%; height:100%; height:100lvh; display:block; z-index:0; pointer-events:none; }
+.home-page header, .home-page .copy, .home-page footer { position:fixed; z-index:10; }
+.home-page header { top:32px; left:36px; padding:0; flex-direction:column; align-items:flex-start; gap:14px; }
+.home-page nav { flex-direction:column; gap:2px; }
+.home-page .copy { left:36px; bottom:84px; max-width:25rem; }
+.home-page footer { left:36px; bottom:36px; padding:0; }
+@media (max-width:720px) {
+  .home-page header { top:22px; left:18px; gap:10px; }
+  .home-page .copy { left:18px; right:18px; bottom:68px; max-width:none; }
+  .home-page footer { left:18px; bottom:24px; }
+}
