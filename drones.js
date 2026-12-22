@@ -15,20 +15,20 @@
   const N = 70, TRAIL = 90;
   let W = 0, H = 0, dpr = 1, mouse = null, raf = 0, last = 0, S = 1, clock = 0, drones = [];
   const rnd = (a, b) => a + Math.random() * (b - a);
-  const LINES = ['कर्मण्येवा', 'धिकारस्ते'], CYCLE = 24, IN = 4, FLY = 2.6, HOLD = 5, OUT = 2.2;
+  const LINES = ['SINE DUCE', 'VOLAMUS'], CYCLE = 24, IN = 4, FLY = 2.6, HOLD = 5, OUT = 2.2;
   const cap = document.getElementById('quote');
-  let targets = [], micro = [], cycleNo = -1, ta = 0, textFont = '', textPos = [];
+  let targets = [], micro = [], cycleNo = -1, ta = 0, textFont = '', textSpacing = 0, textPos = [];
   const ease = (t) => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
 
   // sample the quote's letter shapes into a few hundred points
   function buildTargets() {
     const off = document.createElement('canvas'); off.width = Math.max(1, Math.round(W)); off.height = Math.max(1, Math.round(H));
-    const o = off.getContext('2d'), fam = '"Noto Sans Devanagari","Kohinoor Devanagari","Devanagari Sangam MN","Nirmala UI",sans-serif';
-    o.font = `500 100px ${fam}`;
+    const o = off.getContext('2d'), fam = '"Inter Tight","Helvetica Neue",Helvetica,Arial,sans-serif';
+    o.font = `500 100px ${fam}`; if ('letterSpacing' in o) o.letterSpacing = '12px';
     const widest = Math.max(...LINES.map((l) => o.measureText(l).width));
-    const fs = Math.min(100 * (W * .8) / Math.max(1, widest), H * .3);
-    o.font = `500 ${fs}px ${fam}`; o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillStyle = '#000';
-    textFont = o.font; textPos = LINES.map((l, i) => [l, off.width / 2, off.height / 2 + (i - .5) * fs * 1.3]);
+    const fs = Math.min(100 * (W * .78) / Math.max(1, widest), H * .19);
+    o.font = `500 ${fs}px ${fam}`; if ('letterSpacing' in o) o.letterSpacing = `${fs * .12}px`; o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillStyle = '#000';
+    textFont = o.font; textSpacing = fs * .12; textPos = LINES.map((l, i) => [l, off.width / 2, off.height / 2 + (i - .5) * fs * 1.3]);
     textPos.forEach(([l, x, y]) => o.fillText(l, x, y));
     const data = o.getImageData(0, 0, off.width, off.height).data;
     let step = 3, pts;
@@ -66,7 +66,7 @@
     sctx.fillStyle = '#1a1916';
     for (const m of micro) {
       if (m.al <= .02) continue;
-      sctx.globalAlpha = m.al * (1 - .55 * ta);
+      sctx.globalAlpha = m.al * (1 - .96 * ta);
       sctx.beginPath();
       sctx.moveTo(m.x + Math.cos(m.a) * r * 1.6, m.y + Math.sin(m.a) * r * 1.6);
       sctx.lineTo(m.x + Math.cos(m.a + 2.5) * r, m.y + Math.sin(m.a + 2.5) * r);
@@ -75,12 +75,13 @@
     }
     sctx.globalAlpha = 1;
     if (ta > .01) { // the crisp letterforms resolve out of the swarm
-      sctx.font = textFont; sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
-      sctx.fillStyle = `rgba(26,25,22,${ta * .92})`;
+      sctx.font = textFont; if ('letterSpacing' in sctx) sctx.letterSpacing = `${textSpacing}px`; sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
+      sctx.fillStyle = `rgba(26,25,22,${ta * .78})`;
       textPos.forEach(([l, x, y]) => sctx.fillText(l, ox + x, oy + y));
     }
   }
 
+  const fontsReady = (document.fonts && document.fonts.load) ? document.fonts.load('500 40px "Inter Tight"').catch(() => {}) : Promise.resolve();
   const spawn = (d, anywhere) => {
     d.x = rnd(0, W); d.y = rnd(0, H); d.t = []; d.life = 0; d.a = 0;
     if (!anywhere) { d.life = 0; }
@@ -105,7 +106,11 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (first) drones = Array.from({ length: N }, () => spawn({}, true));
     VW = innerWidth; VH = innerHeight; sw.width = VW * dpr; sw.height = VH * dpr; sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    syncRect(); buildTargets();
+    syncRect();
+    fontsReady.then(layout);
+  }
+  function layout() {
+    buildTargets();
     if (!still) { cycleNo = -1; micro = []; }
     if (still) { ta = 1; initMicro(); micro.forEach((m) => { m.x = m.tx + ox; m.y = m.ty + oy; m.a = -Math.PI / 2; m.al = 1; }); draw(); drawMicro(); }
   }
