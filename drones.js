@@ -46,7 +46,7 @@
     for (;;) {
       pts = [];
       for (let y = 0; y < off.height; y += step) for (let x = 0; x < off.width; x += step) if (data[(y * off.width + x) * 4 + 3] > 140) pts.push([x, y]);
-      if (pts.length <= 900 || step > 12) break;
+      if (pts.length <= (small ? 1000 : 1500) || step > 12) break;
       step++;
     }
     targets = pts;
@@ -78,7 +78,7 @@
     for (const m of micro) {
       if (m.al <= .02) continue;
       sctx.globalAlpha = m.al * (1 - .45 * ta);
-      sctx.beginPath(); sctx.arc(m.x, m.y, r * .78, 0, 6.283); sctx.fill();
+      sctx.beginPath(); sctx.arc(m.x, m.y, r * .62, 0, 6.283); sctx.fill();
     }
     sctx.globalAlpha = 1;
   }
