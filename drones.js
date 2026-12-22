@@ -161,7 +161,9 @@
       d.x += d.vx * dt; d.y += d.vy * dt;
       d.t.push(d.x, d.y); if (d.t.length > TRAIL * 2) d.t.splice(0, 2);
       d.life += dt;
-      if (d.x < -20 || d.x > W + 20 || d.y < -20 || d.y > H + 20 || d.life > 40) spawn(d);
+      const M = 36; // leave one side of the screen, come back in on the other, like the wind is a loop
+      if (d.x < -M) { d.x += W + 2 * M; d.t = []; } else if (d.x > W + M) { d.x -= W + 2 * M; d.t = []; }
+      if (d.y < -M) { d.y += H + 2 * M; d.t = []; } else if (d.y > H + M) { d.y -= H + 2 * M; d.t = []; }
     }
   }
 
@@ -169,25 +171,24 @@
 
   function draw() {
     ctx.clearRect(0, 0, W, H);
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
     const r = 5 * S;
     for (const d of drones) {
-      const fadeIn = Math.min(1, d.life / 1.2), n = d.t.length / 2;
+      const n = d.t.length / 2;
+      // the trail is a dashed flight path that fades behind it
+      ctx.lineWidth = 1;
       for (let k = 1; k < n; k++) {
-        const x0 = d.t[(k - 1) * 2], y0 = d.t[(k - 1) * 2 + 1], x1 = d.t[k * 2], y1 = d.t[k * 2 + 1];
-        const al = (k / n) * .6 * edge(x1, y1) * fadeIn;
-        ctx.strokeStyle = `rgba(26,25,22,${al})`; ctx.lineWidth = .9;
-        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+        if (Math.floor(k / 5) % 2) continue;
+        ctx.strokeStyle = `rgba(26,25,22,${(k / n) * .55})`;
+        ctx.beginPath(); ctx.moveTo(d.t[(k - 1) * 2], d.t[(k - 1) * 2 + 1]); ctx.lineTo(d.t[k * 2], d.t[k * 2 + 1]); ctx.stroke();
       }
-      const e = edge(d.x, d.y) * fadeIn;
-      if (e <= .02) continue;
       // an open chevron, like a marker on a flight tracker
-      ctx.globalAlpha = e; ctx.strokeStyle = '#1a1916'; ctx.lineWidth = 1.3;
+      ctx.strokeStyle = '#1a1916'; ctx.lineWidth = 1.3; ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(d.x + Math.cos(d.a + 2.5) * r * 1.5, d.y + Math.sin(d.a + 2.5) * r * 1.5);
       ctx.lineTo(d.x + Math.cos(d.a) * r * .9, d.y + Math.sin(d.a) * r * .9);
       ctx.lineTo(d.x + Math.cos(d.a - 2.5) * r * 1.5, d.y + Math.sin(d.a - 2.5) * r * 1.5);
-      ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.stroke(); ctx.lineCap = 'butt';
     }
   }
 
