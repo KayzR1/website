@@ -1,8 +1,8 @@
-:root { --display:Geist,system-ui,sans-serif; --label:Geist,system-ui,sans-serif; --bg:#f4f1ea; --ink:#1f1d1a; --muted:#6f6a60; --line:#dcd6c9; --accent:#2f5fd0; }
+:root { --display:"Space Grotesk",system-ui,sans-serif; --label:"Space Grotesk",system-ui,sans-serif; --bg:#f4f1ea; --ink:#1f1d1a; --muted:#6f6a60; --line:#dcd6c9; --accent:#2f5fd0; }
 @view-transition { navigation: auto; }
 *, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
 html { color-scheme:light; }
-body { min-height:100dvh; display:flex; flex-direction:column; max-width:960px; margin:0 auto; padding:0 24px; background:var(--bg); color:var(--ink); font:1rem/1.65 Geist,system-ui,sans-serif; }
+body { min-height:100dvh; display:flex; flex-direction:column; max-width:960px; margin:0 auto; padding:0 24px; background:var(--bg); color:var(--ink); font:1rem/1.65 "Space Grotesk",system-ui,sans-serif; }
 a { color:inherit; text-decoration:underline; text-underline-offset:3px; text-decoration-thickness:1px; }
 a:hover { color:var(--accent); }
 :focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
@@ -18,9 +18,9 @@ main { flex:1; }
 .home p + p { margin-top:1em; }
 .home p { font-size:1.05rem; }
 .kicker { font:500 .72rem var(--label); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:14px; }
-.home .lede { font-family:var(--display); font-weight:500; font-size:2.7rem; line-height:1.04; letter-spacing:-.035em; margin-bottom:.5em; }
+.home .lede { font-family:var(--display); font-weight:500; font-size:2.7rem; line-height:1.04; letter-spacing:-.04em; margin-bottom:.5em; }
 .page { max-width:640px; padding:24px 0 40px; }
-h1 { font-family:var(--display); font-weight:500; font-size:2.4rem; line-height:1.05; letter-spacing:-.035em; margin-bottom:20px; }
+h1 { font-family:var(--display); font-weight:500; font-size:2.4rem; line-height:1.05; letter-spacing:-.04em; margin-bottom:20px; }
 .sub { color:var(--muted); margin:-12px 0 24px; }
 .list { list-style:none; }
 .list li { padding:18px 0; border-top:1px solid var(--line); }
