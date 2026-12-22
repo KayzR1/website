@@ -19,7 +19,8 @@ h1, h2 { font:inherit; }
 p + p { margin-top:.5em; }
 .page { max-width:760px; padding:6vh 0 40px; }
 .list { list-style:none; }
-.list li, .note { display:grid; grid-template-columns:9.5rem minmax(0,1fr); gap:0 24px; margin-bottom:2.2em; }
+.list li { max-width:600px; margin-bottom:2.2em; }
+.note { display:grid; grid-template-columns:9.5rem minmax(0,1fr); gap:0 24px; margin-bottom:2.2em; }
 .meta { color:var(--muted); }
 .page h2 { display:block; }
 .list p, .note p { margin-top:.3em; }
@@ -32,7 +33,7 @@ footer span { color:var(--muted); }
   .name { font-size:1.6rem; }
   nav { gap:20px; }
   .page { padding-top:6vh; }
-  .list li, .note { grid-template-columns:1fr; gap:.15em; }
+  .note { grid-template-columns:1fr; gap:.15em; }
   
   
 }
