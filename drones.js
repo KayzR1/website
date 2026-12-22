@@ -12,7 +12,7 @@
   const syncRect = () => { const r = cv.getBoundingClientRect(); ox = r.left; oy = r.top; };
   const edgePoint = () => { const m = 60, k = Math.floor(rnd(0, 4)); return k === 0 ? [rnd(-m, VW + m), -m] : k === 1 ? [rnd(-m, VW + m), VH + m] : k === 2 ? [-m, rnd(-m, VH + m)] : [VW + m, rnd(-m, VH + m)]; };
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const N = 70, TRAIL = 90;
+  const small = innerWidth < 720, N = small ? 40 : 70, TRAIL = small ? 60 : 90;
   let W = 0, H = 0, dpr = 1, mouse = null, raf = 0, last = 0, S = 1, clock = 0, drones = [];
   const rnd = (a, b) => a + Math.random() * (b - a);
   const LINES = ['alea iacta est'], CYCLE = 24, IN = 4, FLY = 2.6, HOLD = 5, OUT = 2.2;
@@ -101,6 +101,11 @@
     dpr = Math.min(devicePixelRatio || 1, 2);
     const r = cv.getBoundingClientRect();
     const first = !W;
+    // phone browsers fire resize as the address bar slides in and out; that must not restart the animation
+    if (!first && Math.abs(r.width - W) < 1 && Math.abs(r.height - H) < 1 && innerWidth === VW) {
+      if (innerHeight !== VH) { VH = innerHeight; sw.height = VH * dpr; sctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
+      syncRect(); return;
+    }
     W = r.width; H = r.height; S = Math.min(W, H) / 480;
     cv.width = W * dpr; cv.height = H * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

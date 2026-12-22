@@ -45,4 +45,4 @@ footer span { color:var(--muted); }
 .js .sky figcaption { opacity:0; }
 .js .sky figcaption.on { opacity:1; }
 @media (prefers-reduced-motion:reduce) { .js .sky figcaption { opacity:1; } }
-#swarm { position:fixed; inset:0; width:100vw; height:100vh; pointer-events:none; z-index:5; }
+#swarm { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:5; }
