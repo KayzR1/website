@@ -136,7 +136,8 @@
     src.rx = clock;
     for (const n of near) send(src, n);
   }
-  function send(from, to) { to.msg = msgId; to.rx = clock + HOP; to.fw = false; edges.push({ a: from, b: to, t0: clock }); }
+  const onScreen = (n) => n.x > 0 && n.x < W && n.y > 0 && n.y < H;
+  function send(from, to) { if (!onScreen(to)) return; to.msg = msgId; to.rx = clock + HOP; to.fw = false; edges.push({ a: from, b: to, t0: clock }); }
   function relay() {
     const R2 = (150 * S) ** 2; // messages hop a little farther than the faint links
     clicks = clicks.filter((c) => clock - c.t0 < 1);
@@ -236,7 +237,7 @@
     ctx.lineWidth = 1.3;
     for (const e of edges) {
       const age = clock - e.t0, k = Math.min(1, age / HOP), fade = 1 - Math.max(0, age - HOP) / 1.4;
-      if (fade <= 0) continue;
+      if (fade <= 0 || Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y) > 150 * S * 1.4) continue; // a node that wrapped around the screen drops its link
       ctx.strokeStyle = `rgba(${ACCENT},${fade * .85})`; ctx.globalAlpha = 1;
       ctx.beginPath(); ctx.moveTo(e.a.x, e.a.y); ctx.lineTo(e.a.x + (e.b.x - e.a.x) * k, e.a.y + (e.b.y - e.a.y) * k); ctx.stroke();
     }
