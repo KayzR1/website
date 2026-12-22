@@ -15,21 +15,28 @@
   const small = innerWidth < 720, N = small ? 40 : 70, TRAIL = small ? 60 : 90;
   let W = 0, H = 0, dpr = 1, mouse = null, raf = 0, last = 0, S = 1, clock = 0, drones = [];
   const rnd = (a, b) => a + Math.random() * (b - a);
-  const LINES = ['alea iacta est'], CYCLE = 24, IN = 4, FLY = 2.6, HOLD = 5, OUT = 2.2;
+  const LINES = ['alea iacta est'], CREDIT = '— Julius Caesar', CYCLE = 24, IN = 4, FLY = 2.6, HOLD = 5, OUT = 2.2;
   const cap = document.getElementById('quote');
-  let targets = [], micro = [], cycleNo = -1, ta = 0, textFont = '', textSpacing = 0, textPos = [];
+  let targets = [], micro = [], cycleNo = -1, ta = 0, textPos = [];
   const ease = (t) => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
 
   // sample the quote's letter shapes into a few hundred points
   function buildTargets() {
     const off = document.createElement('canvas'); off.width = Math.max(1, Math.round(W)); off.height = Math.max(1, Math.round(H));
     const o = off.getContext('2d'), fam = '"Inter Tight","Helvetica Neue",Helvetica,Arial,sans-serif';
-    o.font = `500 100px ${fam}`; if ('letterSpacing' in o) o.letterSpacing = '1px';
-    const widest = Math.max(...LINES.map((l) => o.measureText(l).width));
-    const fs = Math.min(100 * (W * .72) / Math.max(1, widest), H * .11);
-    o.font = `500 ${fs}px ${fam}`; if ('letterSpacing' in o) o.letterSpacing = `${fs * .02}px`; o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillStyle = '#000';
-    textFont = o.font; textSpacing = fs * .02; textPos = LINES.map((l, i) => [l, off.width / 2, off.height / 2 + (i - (LINES.length - 1) / 2) * fs * 1.3]);
-    textPos.forEach(([l, x, y]) => o.fillText(l, x, y));
+    o.font = `500 100px ${fam}`;
+    const fs = Math.min(100 * (W * .72) / Math.max(1, o.measureText(LINES[0]).width), H * .11);
+    // the quote, with its author a little smaller underneath
+    textPos = [
+      { t: LINES[0], x: off.width / 2, y: off.height / 2 - fs * .4, size: fs },
+      { t: CREDIT, x: off.width / 2, y: off.height / 2 + fs * .75, size: fs * .46 },
+    ];
+    o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillStyle = '#000';
+    for (const p of textPos) {
+      p.font = `500 ${p.size}px ${fam}`; p.spacing = p.size * .02;
+      o.font = p.font; if ('letterSpacing' in o) o.letterSpacing = `${p.spacing}px`;
+      o.fillText(p.t, p.x, p.y);
+    }
     const data = o.getImageData(0, 0, off.width, off.height).data;
     let step = 2, pts;
     for (;;) {
@@ -75,9 +82,12 @@
     }
     sctx.globalAlpha = 1;
     if (ta > .01) { // the crisp letterforms resolve out of the swarm
-      sctx.font = textFont; if ('letterSpacing' in sctx) sctx.letterSpacing = `${textSpacing}px`; sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
+      sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
       sctx.fillStyle = `rgba(26,25,22,${ta * .06})`;
-      textPos.forEach(([l, x, y]) => sctx.fillText(l, ox + x, oy + y));
+      for (const p of textPos) {
+        sctx.font = p.font; if ('letterSpacing' in sctx) sctx.letterSpacing = `${p.spacing}px`;
+        sctx.fillText(p.t, ox + p.x, oy + p.y);
+      }
     }
   }
 
