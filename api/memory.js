@@ -5,6 +5,7 @@ const { ApiError, json, fail, applySecurity, checkRead, checkWrite, readJson } =
 const { requireSession } = require('./_lib/session');
 const gh = require('./_lib/github');
 const marks = require('./_lib/marks-format');
+const brief = require('./_lib/brief-load');
 const { askJson, GeminiFail } = require('./_lib/gemini');
 const { geminiModels } = require('../scripts/config.json');
 
@@ -65,6 +66,7 @@ module.exports = async function handler(req, res) {
     const s = await requireSession(req, res, c);
 
     if (req.method === 'GET') {
+      if (new URL(req.url, 'http://x').searchParams.get('brief') === '1') return json(res, 200, await brief.load(c, s.at)); // the start-of-day brief
       const all = await months(c, s.at); const q = new URL(req.url, 'http://x').searchParams.get('month');
       const m = q === null ? (all[0] || today().slice(0, 7)) : month(q);
       const [cur, mk] = await Promise.all([load(c, s.at, m), loadMarks(c, s.at, m)]);

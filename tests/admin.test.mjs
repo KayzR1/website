@@ -408,6 +408,10 @@ describe('headers, cookies and secrets', () => {
     assert.doesNotMatch(t, /<script(?![^>]*\ssrc=)/i); assert.doesNotMatch(t, /\sstyle=/i); assert.doesNotMatch(t, /\son[a-z]+=/i);
     for (const f of ['admin/app.js']) assert.doesNotMatch(fs.readFileSync(path.join(repoRoot, f), 'utf8'), /\beval\(|new Function|document\.write|insertAdjacentHTML|outerHTML/);
   });
+  it('the site stays within 12 serverless functions, the most the Hobby plan on Vercel will deploy (a 13th makes every deploy fail)', () => {
+    const files = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.name.startsWith('_') ? [] : d.isDirectory() ? files(path.join(dir, d.name)) : /\.(js|mjs|ts)$/.test(d.name) ? [path.join(dir, d.name)] : []));
+    const fns = files(path.join(repoRoot, 'api')); assert.ok(fns.length <= 12, `${fns.length} functions: ${fns.map((f) => path.relative(repoRoot, f)).join(', ')}`);
+  });
   it('vercel.json: rewrites /admin, covers /admin, /admin/* and /api/* (and sets the feed content type), plus only the three old-page redirects', () => {
     const v = JSON.parse(fs.readFileSync(path.join(repoRoot, 'vercel.json'), 'utf8'));
     assert.deepEqual(v.headers.map((h) => h.source).sort(), ['/admin', '/admin/(.*)', '/api/(.*)', '/feed.xml']); assert.ok(v.rewrites.every((r) => r.destination === '/api/admin')); assert.deepEqual(Object.keys(v).sort(), ['functions', 'headers', 'redirects', 'rewrites']); assert.deepEqual(v.functions, { 'api/ask.js': { maxDuration: 30 }, 'api/links.js': { maxDuration: 30 }, 'api/memory.js': { maxDuration: 30 } }); assert.deepEqual(v.redirects.map((r) => r.source).sort(), ['/books.html', '/movies.html', '/thoughts.html']);

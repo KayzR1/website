@@ -595,7 +595,7 @@ const TYPE_LABEL = { shipped: 'Shipped', fixed: 'Fixed', started: 'Started', rel
 const prettyDate = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 async function showLog(month) {
   main.replaceChildren(sectionTabs('log'), h('p', { class: 'meta' }, 'Loading…'));
-  let d; const briefReq = request('/api/brief').catch(() => null); // the start-of-day brief; the Log tab works without it
+  let d; const briefReq = request('/api/memory?brief=1').catch(() => null); // the start-of-day brief; the Log tab works without it
   try { d = await request(`/api/memory${month ? `?month=${month}` : ''}`); } catch (e) { return main.replaceChildren(sectionTabs('log'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: () => showLog(month) }, 'Try again')); }
   let draft = { text: '', date: d.today };
   try { const r = JSON.parse(sessionStorage.getItem(RESCUE_LOG) || 'null'); if (r && typeof r.text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date)) { draft = { text: r.text, date: r.date }; clearRescueLog(); notice('warn', 'Your unsaved daily log from before was restored. Save it to keep it.'); } } catch { /* ignore */ }

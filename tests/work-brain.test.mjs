@@ -128,15 +128,15 @@ describe('the endpoints', () => {
     const d1 = E({ id: 'dd1', type: 'daily', title: 'Daily log', date: '2000-01-01', detail: RECAP }), d2 = E({ id: 'dd2', type: 'daily', title: 'Daily log', date: today, detail: RECAP });
     mock.put('drafts', `memory/${month}.json`, mf.serializeMonth([d1, d2]));
     mock.put('drafts', `memory/marks/${month}.json`, mk.serializeFile(new Map([['dd1', { h: mk.hashOf(RECAP), marks: mk.clean({ todos: [{ text: 'Write the readme', done: false }] }) }], ['dd2', { h: mk.hashOf(RECAP), marks: mk.clean({ blockers: ['Waiting on CI'], todos: [{ text: 'Write the readme', done: false }] }) }]])));
-    assert.equal((await fetch(`${site.url}/api/brief`)).status, 401); assert.equal((await api(site, jar, '/api/brief', {})).status, 405);
-    let b = await (await api(site, jar, '/api/brief')).json(); assert.deepEqual(b.open.map((x) => x.text), ['Write the readme']); assert.equal(mock.writes().length, 0);
+    assert.equal((await fetch(`${site.url}/api/memory?brief=1`)).status, 401);
+    let b = await (await api(site, jar, '/api/memory?brief=1')).json(); assert.deepEqual(b.open.map((x) => x.text), ['Write the readme']); assert.equal(mock.writes().length, 0);
     const it = b.open[0], entriesBefore = read(`memory/${month}.json`);
     let r = await api(site, jar, '/api/memory', { action: 'mark', month: it.month, sha: 'f'.repeat(40), id: it.id, index: it.i, done: true }); assert.equal(r.status, 409);
     r = await api(site, jar, '/api/memory', { action: 'mark', month: it.month, sha: it.sha, id: it.id, index: 5, done: true }); assert.equal(r.status, 404);
     r = await api(site, jar, '/api/memory', { action: 'mark', month: it.month, sha: it.sha, id: it.id, index: it.i, done: true }); assert.equal(r.status, 200);
-    b = await (await api(site, jar, '/api/brief')).json(); assert.deepEqual(b.open, []); assert.equal(read(`memory/${month}.json`), entriesBefore, 'the entries are not touched by ticking a to-do');
+    b = await (await api(site, jar, '/api/memory?brief=1')).json(); assert.deepEqual(b.open, []); assert.equal(read(`memory/${month}.json`), entriesBefore, 'the entries are not touched by ticking a to-do');
     assert.equal(mk.parseFile(read(`memory/marks/${month}.json`)).get('dd2').marks.todos[0].done, true);
-    mock.put('drafts', `memory/marks/${month}.json`, '{broken'); b = await (await api(site, jar, '/api/brief')).json(); assert.deepEqual(b.open, []);
+    mock.put('drafts', `memory/marks/${month}.json`, '{broken'); b = await (await api(site, jar, '/api/memory?brief=1')).json(); assert.deepEqual(b.open, []);
   });
   it('Ask reads only the pieces closest in meaning once the memory is big, and reads everything otherwise', async () => {
     const list = [E({ id: 'old1', title: 'Radar noise filtering', date: '2026-01-05', facts: ['Kalman filter tuned'] }), ...Array.from({ length: 80 }, (_, i) => E({ id: `n${String(i).padStart(2, '0')}`, title: `Unrelated thing ${i}`, date: `2026-12-${String(1 + (i % 28)).padStart(2, '0')}` }))];
