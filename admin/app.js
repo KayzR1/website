@@ -526,20 +526,16 @@ function drawHome() {
   const siteState = h('span', { class: 'meta' }), readmeState = h('span', { class: 'meta' });
   const refresh = () => {
     sitePreview.innerHTML = homeCopy(site.list); // markup comes from the escaping helper the build uses
-    siteSave.disabled = !siteDirty(); siteState.textContent = siteDirty() ? 'Unsaved changes' : '';
+    const longest = Math.max(0, ...site.list.map((t) => t.length)), bad = site.list.length > L.maxParagraphs || longest > L.maxParagraph;
+    count.textContent = `${site.list.length} of ${L.maxParagraphs} paragraphs · longest ${longest} of ${L.maxParagraph} characters`; count.classList.toggle('over', bad);
+    siteSave.disabled = !siteDirty() || bad || !site.list.length; siteState.textContent = siteDirty() ? 'Unsaved changes' : '';
     if (!readme.problem) { readmePreview.replaceChildren(h('strong', {}, 'Currently: '), readme.text); readmeSave.disabled = !readmeDirty(); readmeState.textContent = readmeDirty() ? 'Unsaved changes' : ''; }
   };
-  const para = (text, i) => {
-    const area = h('textarea', { id: `home-p${i}`, maxlength: L.maxParagraph, spellcheck: 'true', 'aria-label': `Paragraph ${i + 1}`, oninput: () => { site.list[i] = area.value; count.textContent = `${area.value.length} / ${L.maxParagraph}`; refresh(); queueFit(); } });
-    area.value = text;
-    const count = h('span', { class: 'meta' }, `${text.length} / ${L.maxParagraph}`);
-    const move = (d) => { const j = i + d; if (j < 0 || j >= site.list.length) return; [site.list[i], site.list[j]] = [site.list[j], site.list[i]]; drawHome(); };
-    return h('div', { class: 'para' }, h('label', { for: `home-p${i}` }, `Paragraph ${i + 1}`), area,
-      h('div', { class: 'row' }, count, h('span', { class: 'spacer' }),
-        h('button', { class: 'btn', type: 'button', disabled: i === 0, 'aria-label': `Move paragraph ${i + 1} up`, onclick: () => move(-1) }, '↑ Up'),
-        h('button', { class: 'btn', type: 'button', disabled: i === site.list.length - 1, 'aria-label': `Move paragraph ${i + 1} down`, onclick: () => move(1) }, '↓ Down'),
-        h('button', { class: 'btn', type: 'button', disabled: site.list.length === 1, onclick: () => { site.list.splice(i, 1); drawHome(); } }, 'Remove')));
-  };
+  // one box: a blank line starts a new paragraph, a single line break is just a space
+  const toList = (v) => v.split(/\n\s*\n/).map((t) => t.replace(/\s*\n\s*/g, ' ').trim()).filter(Boolean);
+  const area = h('textarea', { id: 'home-text', spellcheck: 'true', 'aria-label': 'Home page text', oninput: () => { site.list = toList(area.value); refresh(); queueFit(); } });
+  area.value = site.list.join('\n\n');
+  const count = h('span', { class: 'meta' });
   let readmePart;
   if (readme.problem) readmePart = h('p', { class: 'lead' }, readme.problem);
   else {
@@ -553,9 +549,8 @@ function drawHome() {
     sectionTabs('home'),
     h('div', { class: 'bar' }, h('h1', {}, 'Home')),
     h('section', { class: 'home-section' },
-      h('h2', {}, 'Home page text'), h('p', { class: 'meta' }, `Plain text, up to ${L.maxParagraphs} paragraphs. This is exactly what the home page says.`),
-      h('div', { class: 'paras' }, site.list.map(para)),
-      h('button', { class: 'btn', type: 'button', disabled: site.list.length >= L.maxParagraphs, onclick: () => { site.list.push(''); drawHome(); $(`#home-p${site.list.length - 1}`).focus(); } }, 'Add paragraph'),
+      h('h2', {}, 'Home page text'), h('p', { class: 'meta' }, `Plain text. Leave a blank line between paragraphs: up to ${L.maxParagraphs}, each up to ${L.maxParagraph} characters. This is exactly what the home page says.`),
+      area, count,
       h('h2', {}, 'Preview'), sitePreview,
       h('div', { class: 'actions' }, siteSave, h('span', { class: 'spacer' }), siteState)),
     h('section', { class: 'home-section' }, h('h2', {}, 'GitHub README'), readmePart));
