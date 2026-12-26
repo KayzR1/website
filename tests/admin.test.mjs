@@ -410,7 +410,7 @@ describe('headers, cookies and secrets', () => {
   });
   it('vercel.json: rewrites /admin, covers /admin, /admin/* and /api/* (and sets the feed content type), plus only the three old-page redirects', () => {
     const v = JSON.parse(fs.readFileSync(path.join(repoRoot, 'vercel.json'), 'utf8'));
-    assert.deepEqual(v.headers.map((h) => h.source).sort(), ['/admin', '/admin/(.*)', '/api/(.*)', '/feed.xml']); assert.ok(v.rewrites.every((r) => r.destination === '/api/admin')); assert.deepEqual(Object.keys(v).sort(), ['functions', 'headers', 'redirects', 'rewrites']); assert.deepEqual(v.functions, { 'api/ask.js': { maxDuration: 30 }, 'api/links.js': { maxDuration: 30 } }); assert.deepEqual(v.redirects.map((r) => r.source).sort(), ['/books.html', '/movies.html', '/thoughts.html']);
+    assert.deepEqual(v.headers.map((h) => h.source).sort(), ['/admin', '/admin/(.*)', '/api/(.*)', '/feed.xml']); assert.ok(v.rewrites.every((r) => r.destination === '/api/admin')); assert.deepEqual(Object.keys(v).sort(), ['functions', 'headers', 'redirects', 'rewrites']); assert.deepEqual(v.functions, { 'api/ask.js': { maxDuration: 30 }, 'api/links.js': { maxDuration: 30 }, 'api/memory.js': { maxDuration: 30 } }); assert.deepEqual(v.redirects.map((r) => r.source).sort(), ['/books.html', '/movies.html', '/thoughts.html']);
   });
   it('nothing on the site links to /admin', () => {
     for (const f of fs.readdirSync(repoRoot).filter((f) => /\.(html|xml|txt|js|json)$/.test(f) && f !== 'vercel.json')) assert.doesNotMatch(fs.readFileSync(path.join(repoRoot, f), 'utf8'), /\/admin\b/i, f);

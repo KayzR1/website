@@ -1,13 +1,29 @@
 'use strict';
 const sf = require('./_lib/search-format');
 const { allPieces } = require('./_lib/memory-pieces');
+const rc = require('./_lib/recall-format');
+const gh = require('./_lib/github');
+const gem = require('./_lib/gemini');
+const { parseSaved, withNew } = require('./_lib/live-vectors');
 const { askJson, GeminiFail } = require('./_lib/gemini');
 const { cfg, missing } = require('./_lib/config');
 const { ApiError, json, fail, applySecurity, checkWrite, readJson } = require('./_lib/http');
 const { requireSession } = require('./_lib/session');
-const { geminiModels } = require('../scripts/config.json');
+const { geminiModels, embeddingModel, embeddingDims } = require('../scripts/config.json');
 
 const MAX_QUESTION = 300;
+
+// the pieces Ask reads: all of a small memory, else the ones closest in meaning to the question. Any trouble with the model that
+// does the matching falls back to reading everything, newest first.
+async function chosen(c, token, pieces, question) {
+  if (pieces.length <= rc.LIMITS.all) return pieces;
+  try {
+    const vectors = await withNew(pieces, parseSaved(await gh.getFile(c, token, c.drafts, 'memory/vectors.json')));
+    if (!vectors || vectors.model !== embeddingModel) return pieces;
+    const [qv] = await gem.embed({ model: embeddingModel, texts: [question], dims: embeddingDims });
+    return rc.pick(pieces, vectors, qv);
+  } catch (e) { if (!(e instanceof gem.GeminiFail)) throw e; return pieces; }
+}
 const KIND = { entry: 'log entry', note: 'note', project: 'project' };
 
 function prompt(question, src) {
@@ -37,7 +53,7 @@ module.exports = async function handler(req, res) {
     if (q.length < 3) throw new ApiError(400, 'invalid', 'Type a question first.');
     if (q.length > MAX_QUESTION) throw new ApiError(400, 'invalid', `Keep the question under ${MAX_QUESTION} characters.`);
     if (!process.env.GEMINI_API_KEY) throw new ApiError(503, 'no_key', 'Add GEMINI_API_KEY to the Vercel project (Production) to use Ask.');
-    const src = sf.forAsk(await allPieces(c, s.at));
+    const src = sf.forAsk(await chosen(c, s.at, await allPieces(c, s.at), q));
     if (!src.length) return json(res, 200, { answer: 'Your memory is empty so far, so there is nothing to answer from yet.', sources: [] });
     let out;
     try {

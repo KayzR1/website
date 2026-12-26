@@ -2,6 +2,7 @@
 // Looking things up in your memory: your log entries, your notes and your project descriptions, together. Plain word matching
 // (every word of the question must appear somewhere), ranked by where the words are. The same pieces are what "Ask" reads later.
 const mf = require('./memory-format');
+const marks = require('./marks-format');
 
 const LIMITS = { query: 80, words: 6, results: 40, snippet: 220, notes: 60 };
 class SearchError extends Error {}
@@ -35,7 +36,7 @@ function snippet(text, ws) {
   return `${at > 0 ? '…' : ''}${out}${at + LIMITS.snippet < flat.length ? '…' : ''}`;
 }
 
-const fromEntry = (e) => ({ kind: 'entry', id: e.id, title: e.title, text: [e.facts.join(' '), e.detail, e.repo || '', e.type].join(' '), date: e.date, type: e.type, repo: e.repo });
+const fromEntry = (e) => ({ kind: 'entry', id: e.id, title: e.title, text: [e.facts.join(' '), e.detail, marks.forText(e.marks), e.repo || '', e.type].join(' '), date: e.date, type: e.type, repo: e.repo });
 function fromNote(slug, md) {
   const m = /^---\n([\s\S]*?)\n---\n?/.exec(md); const head = m ? m[1] : '', body = m ? md.slice(m[0].length) : md;
   const title = (/^title:\s*(.+)$/m.exec(head) || [])[1] || slug, date = (/^date:\s*(.+)$/m.exec(head) || [])[1] || '';

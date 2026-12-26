@@ -1,7 +1,8 @@
 {
   "functions": {
     "api/ask.js": { "maxDuration": 30 },
-    "api/links.js": { "maxDuration": 30 }
+    "api/links.js": { "maxDuration": 30 },
+    "api/memory.js": { "maxDuration": 30 }
   },
   "redirects": [
     {

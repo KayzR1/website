@@ -595,11 +595,11 @@ const TYPE_LABEL = { shipped: 'Shipped', fixed: 'Fixed', started: 'Started', rel
 const prettyDate = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 async function showLog(month) {
   main.replaceChildren(sectionTabs('log'), h('p', { class: 'meta' }, 'Loading…'));
-  let d;
+  let d; const briefReq = request('/api/brief').catch(() => null); // the start-of-day brief; the Log tab works without it
   try { d = await request(`/api/memory${month ? `?month=${month}` : ''}`); } catch (e) { return main.replaceChildren(sectionTabs('log'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: () => showLog(month) }, 'Try again')); }
   let draft = { text: '', date: d.today };
   try { const r = JSON.parse(sessionStorage.getItem(RESCUE_LOG) || 'null'); if (r && typeof r.text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date)) { draft = { text: r.text, date: r.date }; clearRescueLog(); notice('warn', 'Your unsaved daily log from before was restored. Save it to keep it.'); } } catch { /* ignore */ }
-  log = { ...d, edit: null, draft };
+  log = { ...d, edit: null, draft, brief: await briefReq };
   drawLog();
 }
 const reloadLog = async () => { const keep = log && log.draft; const m = log && log.month; await showLog(m); if (keep && log) { log.draft = keep; drawLog(); } };
@@ -622,6 +622,7 @@ function drawLog() {
   main.replaceChildren(
     sectionTabs('log'),
     h('div', { class: 'bar' }, h('h1', {}, 'Log'), h('div', { class: 'bar-actions' }, h('button', { class: 'btn', type: 'button', id: 'capture-now', onclick: (ev) => captureNow(ev.currentTarget, 'Capture now', async () => { if (log && !logDirty()) { await showLog(log.month); } return 'New entries are in the list.'; }) }, 'Capture now'), h('button', { class: 'btn', type: 'button', onclick: async () => { if (await leaveDraft()) showLog(log.month); } }, 'Refresh'))),
+    briefCard(log.brief),
     searchBox(),
     h('section', { class: 'log-daily' }, h('h2', {}, 'Daily log'), text,
       h('div', { class: 'row' }, date, ...(mic ? [mic] : [])),
@@ -814,6 +815,27 @@ function otherForm() {
 }
 const splitFacts = (t) => t.split('\n').map((l) => l.trim()).filter(Boolean);
 
+const MARK_LABEL = { decisions: 'Decided', blockers: 'Blocked', lessons: 'Learned' };
+function markLines(m) { // what was pulled out of a daily recap: decisions, blockers, lessons, to-dos
+  if (!m) return null;
+  const rows = [...['decisions', 'blockers', 'lessons'].flatMap((k) => m[k].map((t) => [MARK_LABEL[k], t])), ...m.todos.map((t) => [t.done ? 'Done' : 'To do', t.text])];
+  return rows.length ? h('ul', { class: 'entry-marks' }, rows.map(([k, t]) => h('li', {}, h('span', { class: 'meta' }, `${k} `), t))) : null;
+}
+// the start-of-day brief: the last day you logged, what is still open (tick to finish), what blocked you, where you left off
+function briefCard(b) {
+  if (!b || !(b.yesterday.length || b.open.length || b.blocked.length || b.left.length)) return null;
+  const when = b.day === new Date(Date.now() - 86400000).toISOString().slice(0, 10) ? 'Yesterday' : b.day ? prettyDate(b.day) : '';
+  const block = (title, list) => (list.length ? h('div', { class: 'brief-block' }, h('h3', {}, title), h('ul', {}, list)) : null);
+  const tick = (it) => h('li', {}, h('label', { class: 'brief-todo' }, h('input', { type: 'checkbox', 'aria-label': `Finished: ${it.text}`, onchange: (ev) => act(async () => {
+    try { await request('/api/memory', { action: 'mark', month: it.month, sha: it.sha, id: it.id, index: it.i, done: true }); } catch (e) { ev.target.checked = false; throw e; }
+    await reloadLog();
+  }) }), ' ', it.text));
+  return h('section', { class: 'brief' },
+    block(when, b.yesterday.map((e) => h('li', {}, e.title, e.repo ? h('span', { class: 'meta' }, ` · ${e.repo}`) : null))),
+    block('Still open', b.open.map(tick)),
+    block('Blocked on', b.blocked.map((x) => h('li', {}, x.text))),
+    block('Where you left off', b.left.map((x) => h('li', {}, h('strong', {}, x.repo), ` ${x.title}`))));
+}
 function entryCard(e) {
   if (log.edit === e.id) return editCard(e);
   return h('article', { class: 'entry', 'data-id': e.id },
@@ -821,6 +843,7 @@ function entryCard(e) {
     e.type === 'daily' ? null : h('p', { class: 'entry-title' }, e.title),
     e.facts.length ? h('ul', { class: 'entry-facts' }, e.facts.map((f) => h('li', {}, f))) : null,
     e.detail && e.type === 'daily' ? h('p', { class: 'entry-title entry-said' }, e.detail) : null,
+    markLines(e.marks),
     e.detail && e.type !== 'daily' ? h('details', { class: 'entry-detail' }, h('summary', {}, 'Source text'), h('p', {}, e.detail)) : null,
     e.links.length ? h('p', { class: 'entry-links' }, e.links.map((l, i) => h('a', { href: l, target: '_blank', rel: 'noopener' }, e.links.length > 1 ? `Link ${i + 1}` : 'Link'))) : null,
     h('div', { class: 'entry-actions' },

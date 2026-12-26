@@ -15,6 +15,7 @@ const require = createRequire(import.meta.url);
 const mf = require('../../api/_lib/memory-format.js');
 const sf = require('../../api/_lib/search-format.js');
 const vf = require('../../api/_lib/vectors-format.js');
+const mk = require('../../api/_lib/marks-format.js');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8'));
 const dir = process.env.MEMORY_DIR || 'memory';
@@ -24,7 +25,10 @@ const readJson = (f, fallback) => { try { return JSON.parse(fs.readFileSync(f, '
 
 function pieces() {
   const out = [];
-  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter((x) => /^\d{4}-\d{2}\.json$/.test(x)) : []) out.push(...mf.visible(mf.parseMonth(fs.readFileSync(path.join(dir, f), 'utf8'))).filter((e) => e.type !== 'week').map(sf.fromEntry));
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter((x) => /^\d{4}-\d{2}\.json$/.test(x)) : []) {
+    const mfile = path.join(dir, 'marks', f); let items = null; try { if (fs.existsSync(mfile)) items = mk.parseFile(fs.readFileSync(mfile, 'utf8')); } catch (e) { if (!(e instanceof mk.MarksError)) throw e; }
+    out.push(...mk.attach(mf.visible(mf.parseMonth(fs.readFileSync(path.join(dir, f), 'utf8'))), items).filter((e) => e.type !== 'week').map(sf.fromEntry));
+  }
   const notes = path.join(code, 'notes');
   if (fs.existsSync(notes)) for (const f of fs.readdirSync(notes).filter((x) => x.endsWith('.md'))) out.push(sf.fromNote(f.replace(/\.md$/, ''), fs.readFileSync(path.join(notes, f), 'utf8')));
   out.push(...(readJson(path.join(code, 'projects.json'), { projects: [] }).projects || []).filter((p) => !p.hidden).map(sf.fromProject));
