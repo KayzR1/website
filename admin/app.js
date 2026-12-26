@@ -622,7 +622,6 @@ function drawLog() {
   main.replaceChildren(
     sectionTabs('log'),
     h('div', { class: 'bar' }, h('h1', {}, 'Log'), h('div', { class: 'bar-actions' }, h('button', { class: 'btn', type: 'button', id: 'capture-now', onclick: (ev) => captureNow(ev.currentTarget, 'Capture now', async () => { if (log && !logDirty()) { await showLog(log.month); } return 'New entries are in the list.'; }) }, 'Capture now'), h('button', { class: 'btn', type: 'button', onclick: async () => { if (await leaveDraft()) showLog(log.month); } }, 'Refresh'))),
-    h('p', { class: 'meta' }, 'Your memory. GitHub work is added here every day on its own; add anything else below. Everything stays in your private repo.'),
     searchBox(),
     h('section', { class: 'log-daily' }, h('h2', {}, 'Daily log'), text,
       h('div', { class: 'row' }, date, ...(mic ? [mic] : [])),
@@ -635,7 +634,7 @@ function drawLog() {
 }
 function searchBox() {
   const out = h('div', { class: 'search-results', id: 'search-results', 'aria-live': 'polite' });
-  const input = h('input', { type: 'search', id: 'search-q', maxlength: 80, 'aria-label': 'Search your memory, notes and projects', placeholder: 'Search your memory, notes and projects' });
+  const input = h('input', { type: 'search', id: 'search-q', maxlength: 80, 'aria-label': 'Search your memory, notes and projects', placeholder: 'Search' });
   let n = 0;
   const go = async () => {
     const q = input.value.trim(); if (!q) { out.replaceChildren(); return; }
@@ -650,7 +649,7 @@ function searchBox() {
   };
   input.addEventListener('input', () => { clearTimeout(input._t); input._t = setTimeout(go, 300); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(input._t); go(); } });
-  const aq = h('input', { type: 'text', id: 'ask-q', maxlength: 300, 'aria-label': 'Ask your memory a question', placeholder: 'Or ask a question: what did I build for…?' });
+  const aq = h('input', { type: 'text', id: 'ask-q', maxlength: 300, 'aria-label': 'Ask your memory a question', placeholder: 'Ask a question' });
   const aout = h('div', { class: 'ask-answer', id: 'ask-answer', 'aria-live': 'polite' });
   const askBtn = h('button', { class: 'btn', type: 'button', id: 'ask-go', onclick: async () => {
     const question = aq.value.trim(); if (question.length < 3 || askBtn.disabled) return;
@@ -683,7 +682,7 @@ function otherForm() {
   const type = h('select', { id: 'other-type', 'aria-label': 'Type', onchange: () => { f.type = type.value; } }, log.types.filter((t) => t !== 'daily').map((t) => h('option', { value: t, selected: t === f.type }, TYPE_LABEL[t])));
   const date = h('input', { type: 'date', id: 'other-date', value: f.date, max: log.today, 'aria-label': 'Date', oninput: () => { f.date = date.value; refresh(); } });
   const title = h('input', { type: 'text', id: 'other-title', maxlength: log.limits.title, autocomplete: 'off', placeholder: 'What happened, in one line', 'aria-label': 'Title', oninput: () => { f.title = title.value; refresh(); } });
-  const facts = h('textarea', { id: 'other-facts', 'aria-label': 'Facts, one per line', placeholder: 'Facts worth remembering, one per line (a result, a number, who was on the team)', oninput: () => { f.facts = facts.value; } });
+  const facts = h('textarea', { id: 'other-facts', 'aria-label': 'Facts, one per line', oninput: () => { f.facts = facts.value; } });
   const add = h('button', { class: 'btn primary', type: 'button', onclick: () => act(async () => {
     clearNotices();
     const r = await request('/api/memory', { action: 'add', entry: { type: f.type, date: f.date, title: f.title, facts: splitFacts(f.facts) } });
@@ -793,7 +792,7 @@ function drawPosts() {
   };
   const card = (c) => {
     if (c.status === 'drafted') return draftCard(c);
-    const saved = c.answer, text = h('textarea', { id: `answer-${c.id}`, maxlength: L.answer, 'aria-label': `Your answer: ${c.question}`, placeholder: 'A sentence or two is plenty. Skip it if nothing comes to mind.', oninput: () => { const t = text.value; if (t === saved) delete posts.drafts[c.id]; else posts.drafts[c.id] = t; count.textContent = `${t.length} / ${L.answer}`; refresh(); } });
+    const saved = c.answer, text = h('textarea', { id: `answer-${c.id}`, maxlength: L.answer, 'aria-label': `Your answer: ${c.question}`, oninput: () => { const t = text.value; if (t === saved) delete posts.drafts[c.id]; else posts.drafts[c.id] = t; count.textContent = `${t.length} / ${L.answer}`; refresh(); } });
     text.value = posts.drafts[c.id] ?? saved;
     const count = h('span', { class: 'meta' }, `${text.value.length} / ${L.answer}`);
     const save = h('button', { class: 'btn primary', type: 'button', onclick: () => act(async () => { clearNotices(); const res = await request('/api/posts', { action: 'answer', sha: posts.sha, id: c.id, answer: text.value }); posts.sha = res.sha; posts.candidates = res.candidates; delete posts.drafts[c.id]; drawPosts(); notice('ok', 'Saved your answer.'); }) }, 'Save my answer');
@@ -813,7 +812,6 @@ function drawPosts() {
   main.replaceChildren(
     sectionTabs('posts'),
     h('div', { class: 'bar' }, h('h1', {}, 'Posts'), h('div', { class: 'bar-actions' }, h('button', { class: 'btn', type: 'button', id: 'check-now', onclick: (ev) => captureNow(ev.currentTarget, 'Check now', async () => { if (posts && !postsDirty()) await showPosts(); return 'The list is up to date.'; }) }, 'Check now'), h('button', { class: 'btn', type: 'button', onclick: async () => { if (!postsDirty() || await confirmBox('You have unsaved answers. Refresh and lose them?', 'Discard them')) { posts.drafts = {}; showPosts(); } } }, 'Refresh'))),
-    h('p', { class: 'meta' }, 'A story shows up here only when the memory finds one with something concrete, a hard moment and a takeaway. Most weeks there is nothing, and that is fine.'),
     status,
     ...(live.length ? live.map(card) : [h('p', { class: 'meta empty' }, 'No stories right now.')]),
     ...(posted.length ? [h('details', { class: 'entry-detail skipped posted-list' }, h('summary', {}, `Posted (${posted.length})`), posted.map((c) => h('div', { class: 'entry' }, h('p', { class: 'entry-title' }, c.title), h('p', { class: 'meta' }, `Posted ${prettyDate(c.postedAt.slice(0, 10))}`), h('details', { class: 'entry-detail' }, h('summary', {}, 'The post'), h('p', { class: 'post-copy' }, c.draft.text)), h('div', { class: 'entry-actions' }, copyBtn('Copy post', () => c.draft.text, 'Post copied.'), h('button', { class: 'btn', type: 'button', onclick: () => run({ action: 'unpost', id: c.id }) }, 'Not posted after all')))))] : []),
