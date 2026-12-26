@@ -1,0 +1,76 @@
+// Run: node --test tests/posts.test.mjs   (mock GitHub; no network, no secrets)
+import { describe, it, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { startMock, startSite, signIn, api, gitSha } from './support.mjs';
+
+const require = createRequire(import.meta.url);
+const cf = require('../api/_lib/candidates-format.js');
+const entry = { id: 'pr:KayzR1/skylane#7', date: '2026-12-08', type: 'shipped', repo: 'KayzR1/skylane', title: 'Replaced the collision check with a grid', facts: ['300 drones'], links: ['https://github.com/KayzR1/skylane/pull/7'] };
+const C = (o = {}) => cf.cleanCandidate({ id: 'cand-2026-12-10-ab12', status: 'new', created: '2026-12-10T12:00:00Z', updated: '2026-12-10T12:00:00Z', title: 'Making Skylane handle 300 drones', why: ['A number'], question: 'What surprised you?', answer: '', score: 9, entries: [entry], ...o });
+let mock, site, jar;
+const get = async () => { const r = await api(site, jar, '/api/posts'); return { status: r.status, body: await r.json() }; };
+const post = async (body, extra) => { const r = await api(site, jar, '/api/posts', body, extra); return { status: r.status, body: await r.json() }; };
+const file = () => mock.files.drafts.get('memory/candidates.json');
+const parsed = () => cf.parseCandidates(file());
+const seed = (list) => mock.put('drafts', 'memory/candidates.json', cf.serializeCandidates(list));
+const sha = () => gitSha(file());
+
+before(async () => { mock = await startMock(); site = await startSite(mock, { buildDelayMs: 10 }); });
+after(async () => { await site.close(); await mock.close(); });
+beforeEach(async () => { for (const k of [...mock.files.drafts.keys()]) if (k.startsWith('memory/')) mock.files.drafts.delete(k); mock.log.length = 0; jar = (await signIn(site, mock)).jar; });
+
+describe('reading', () => {
+  it('starts empty and writes nothing', async () => {
+    const r = await get(); assert.equal(r.status, 200); assert.deepEqual(r.body.candidates, []); assert.equal(r.body.sha, null); assert.deepEqual(r.body.review, cf.EMPTY_REVIEW); assert.deepEqual(r.body.limits, cf.LIMITS); assert.equal(mock.writes().length, 0);
+  });
+  it('shows the candidates with the facts copied from your entries, and why the last check found what it found', async () => {
+    seed([C(), C({ id: 'cand-2026-12-01-zz99', created: '2026-12-01T12:00:00Z', title: 'Older one' })]);
+    mock.put('drafts', 'memory/review.json', cf.serializeReview({ lastReviewed: '2026-12-10T12:00:00Z', result: { kind: 'candidate', at: '2026-12-10T12:00:00Z', reason: 'A clear number.' } }));
+    const r = await get(); assert.deepEqual(r.body.candidates.map((c) => c.title), ['Making Skylane handle 300 drones', 'Older one']); assert.deepEqual(r.body.candidates[0].entries[0].facts, ['300 drones']); assert.equal(r.body.review.result.reason, 'A clear number.');
+  });
+  it('says which file to fix when one is broken', async () => {
+    mock.put('drafts', 'memory/candidates.json', '{nope'); const r = await get(); assert.equal(r.status, 422); assert.match(r.body.message, /memory\/candidates\.json/);
+  });
+});
+
+describe('answering, skipping and restoring', () => {
+  beforeEach(() => seed([C()]));
+  it('saves your answer as plain text and marks the story answered; an empty answer puts it back to new', async () => {
+    const r = await post({ action: 'answer', sha: sha(), id: 'cand-2026-12-10-ab12', answer: 'The grid worked first try.\n\nI had braced for a week of debugging.' });
+    assert.equal(r.status, 200); const [c] = parsed(); assert.equal(c.status, 'answered'); assert.equal(c.answer, 'The grid worked first try.\n\nI had braced for a week of debugging.');
+    assert.equal((await post({ action: 'answer', sha: sha(), id: c.id, answer: '   ' })).status, 200); assert.deepEqual([parsed()[0].status, parsed()[0].answer], ['new', '']);
+    assert.deepEqual(mock.writes().map((w) => `${w.repo}:${w.path}`), Array(2).fill('KayzR1/website-drafts:memory/candidates.json'));
+  });
+  it('never changes what the story is based on: title, question, facts and score stay as they were', async () => {
+    await post({ action: 'answer', sha: sha(), id: 'cand-2026-12-10-ab12', answer: 'x', title: 'Hacked', entries: [], score: 1, question: 'q' });
+    const [c] = parsed(); assert.equal(c.title, 'Making Skylane handle 300 drones'); assert.equal(c.score, 9); assert.equal(c.question, 'What surprised you?'); assert.deepEqual(c.entries[0].facts, ['300 drones']);
+  });
+  it('skip and restore: a skipped story comes back as answered if you had answered it', async () => {
+    await post({ action: 'answer', sha: sha(), id: 'cand-2026-12-10-ab12', answer: 'My answer' });
+    assert.equal((await post({ action: 'skip', sha: sha(), id: 'cand-2026-12-10-ab12' })).status, 200); assert.equal(parsed()[0].status, 'skipped');
+    assert.equal((await post({ action: 'restore', sha: sha(), id: 'cand-2026-12-10-ab12' })).status, 200); assert.equal(parsed()[0].status, 'answered');
+  });
+  it('refuses bad answers and writes nothing', async () => {
+    for (const answer of ['x'.repeat(801), 'a <b>b</b>', 'bell\u0007', 5, undefined]) assert.equal((await post({ action: 'answer', sha: sha(), id: 'cand-2026-12-10-ab12', answer })).status, 400, String(answer));
+    assert.equal(mock.writes().length, 0);
+  });
+  it('checks the file version, so a review that ran meanwhile is never overwritten', async () => {
+    const old = sha(); seed([C(), C({ id: 'cand-2026-12-12-cd34', created: '2026-12-12T12:00:00Z' })]);
+    const r = await post({ action: 'skip', sha: old, id: 'cand-2026-12-10-ab12' }); assert.equal(r.status, 409); assert.equal(r.body.error, 'conflict'); assert.equal(parsed().length, 2); assert.equal(mock.writes().length, 0);
+    mock.beforeWrite = () => seed([C({ id: 'cand-2026-12-14-ef56' })]); const r2 = await post({ action: 'skip', sha: sha(), id: 'cand-2026-12-10-ab12' }); mock.beforeWrite = null; assert.equal(r2.status, 409); assert.equal(parsed()[0].id, 'cand-2026-12-14-ef56');
+  });
+  it('refuses a missing version, an unknown story and unknown actions', async () => {
+    assert.equal((await post({ action: 'skip', id: 'cand-2026-12-10-ab12' })).status, 400); assert.equal((await post({ action: 'skip', sha: sha(), id: 'cand-2026-01-01-nope' })).status, 404); assert.equal((await post({ action: 'publish', sha: sha(), id: 'x' })).status, 400); assert.equal(mock.writes().length, 0);
+  });
+});
+
+describe('who and how', () => {
+  it('needs a signed-in session, a right Origin, content type and admin header, and refuses cross-site reads', async () => {
+    assert.equal((await fetch(`${site.url}/api/posts`)).status, 401);
+    assert.equal((await fetch(`${site.url}/api/posts`, { method: 'POST', headers: { origin: site.origin, 'content-type': 'application/json', 'x-admin': '1' }, body: '{}' })).status, 401);
+    seed([C()]);
+    for (const [extra, status] of [[{ origin: 'https://evil.example' }, 403], [{ 'content-type': 'text/plain' }, 415], [{ 'x-admin': '' }, 403]]) assert.equal((await post({ action: 'skip', sha: sha(), id: 'cand-2026-12-10-ab12' }, extra)).status, status);
+    assert.equal((await api(site, jar, '/api/posts', undefined, { 'sec-fetch-site': 'cross-site' })).status, 403); assert.equal(mock.writes().length, 0);
+  });
+});

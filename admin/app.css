@@ -75,8 +75,6 @@ textarea { min-height:46vh; resize:vertical; font:1rem/1.55 ui-monospace,SFMono-
   .status { max-height:35vh; }
   .item { grid-template-columns:1fr; gap:2px; }
   .sections { margin-bottom:14px; }
-  .sections { gap:6px; }
-  .sections button { flex:1 1 0; min-width:0; padding-left:.3em; padding-right:.3em; }
   /* the page scrolls, not the boxes inside it: app.js grows each textarea to fit its text */
   textarea { overflow:hidden; resize:none; min-height:9rem; }
   #f-body { min-height:40vh; }
@@ -139,10 +137,19 @@ select { font:inherit; font-size:1rem; color:var(--ink); background:#fbf9f4; bor
 .entry-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
 .entry-actions .btn { min-height:44px; }
 
+.story:first-of-type { margin-top:14px; }
+.story-title { margin:.5em 0 .3em; font-size:1.15rem; font-weight:500; line-height:1.35; }
+.story-q { display:block; margin:14px 0 6px; font-weight:500; }
+.story textarea { min-height:6rem; }
+.story-evidence .ev { border-top:1px solid var(--line); margin-top:8px; padding-top:6px; }
+.skipped { margin-top:18px; }
+.empty { margin:1.4em 0; }
+
 /* sections and the projects tab */
 .sections { display:flex; gap:8px; margin:0 0 18px; }
 .sections button { min-height:44px; padding:.4em 1.1em; background:none; border:1.5px solid var(--line); }
 .sections button[aria-current=page] { border-color:var(--ink); background:var(--ink); color:var(--bg); }
+@media (max-width:720px) { .sections { gap:6px; } .sections button { flex:1 1 0; min-width:0; padding-left:0; padding-right:0; font-size:.92rem; } }
 .projects { display:grid; gap:10px; margin-top:14px; }
 .proj { border:1.5px solid var(--line); background:#fbf9f4; }
 .proj[open] { border-color:var(--ink); }

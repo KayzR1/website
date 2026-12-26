@@ -153,7 +153,7 @@ export async function startSite(mock, { buildDelayMs = 300 } = {}) {
   fs.cpSync(repoRoot, dir, { recursive: true, filter: (p) => !/[\\/](\.git|node_modules|tests)([\\/]|$)/.test(p) });
   const vercel = JSON.parse(fs.readFileSync(path.join(repoRoot, 'vercel.json'), 'utf8'));
   const headerRules = vercel.headers.map((h) => ({ re: new RegExp('^' + h.source.replace('(.*)', '.*') + '$'), headers: h.headers }));
-  const handlers = { admin: require('../api/admin.js'), notes: require('../api/notes.js'), projects: require('../api/projects.js'), images: require('../api/images.js'), sync: require('../api/sync.js'), home: require('../api/home.js'), memory: require('../api/memory.js'), auth: require('../api/auth/[action].js') };
+  const handlers = { admin: require('../api/admin.js'), notes: require('../api/notes.js'), projects: require('../api/projects.js'), images: require('../api/images.js'), sync: require('../api/sync.js'), home: require('../api/home.js'), memory: require('../api/memory.js'), posts: require('../api/posts.js'), auth: require('../api/auth/[action].js') };
 
   let building = null, again = false;
   const rebuildNow = () => { // what the Build pages workflow does: the sources on GitHub, then scripts/build.mjs
@@ -173,7 +173,7 @@ export async function startSite(mock, { buildDelayMs = 300 } = {}) {
 
   const srv = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x'); const p = u.pathname;
-    const route = p === '/admin' || p === '/admin/' ? handlers.admin : p.startsWith('/api/auth/') ? handlers.auth : p === '/api/notes' ? handlers.notes : p === '/api/projects' ? handlers.projects : p === '/api/sync' ? handlers.sync : p === '/api/home' ? handlers.home : p === '/api/memory' ? handlers.memory : p === '/api/images' ? handlers.images : null;
+    const route = p === '/admin' || p === '/admin/' ? handlers.admin : p.startsWith('/api/auth/') ? handlers.auth : p === '/api/notes' ? handlers.notes : p === '/api/projects' ? handlers.projects : p === '/api/sync' ? handlers.sync : p === '/api/home' ? handlers.home : p === '/api/memory' ? handlers.memory : p === '/api/posts' ? handlers.posts : p === '/api/images' ? handlers.images : null;
     if (route) return route(req, res);
     let file = path.join(dir, decodeURIComponent(p === '/' ? '/index.html' : p));
     if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('not found'); }

@@ -24,7 +24,7 @@ const h = (tag, props = {}, ...kids) => {
 const ACTIONS_URL = 'https://github.com/KayzR1/website/actions';
 const VERIFY_MS = Number(sessionStorage.getItem('admin:verifyMs')) || 5 * 60 * 1000; // test hook, harmless
 const POLL_MS = Number(sessionStorage.getItem('admin:pollMs')) || 4000;
-const RESCUE = 'admin:rescue', RESCUE_PJ = 'admin:rescue-projects', RESCUE_HOME = 'admin:rescue-home', RESCUE_LOG = 'admin:rescue-log'; // RESCUE (the open note) lives in localStorage so a closed or discarded tab keeps it
+const RESCUE = 'admin:rescue', RESCUE_PJ = 'admin:rescue-projects', RESCUE_HOME = 'admin:rescue-home', RESCUE_LOG = 'admin:rescue-log', RESCUE_POSTS = 'admin:rescue-posts'; // RESCUE (the open note) lives in localStorage so a closed or discarded tab keeps it
 const LOCAL_MS = Number(sessionStorage.getItem('admin:localAutosaveMs')) || 1500, SERVER_MS = Number(sessionStorage.getItem('admin:serverAutosaveMs')) || 60000; // test hooks, harmless
 const main = $('#app'), statusBox = $('#status');
 let ed = null;       // the open note: { kind: new|draft|note, slug, sha, f: fields, orig: snapshot, slugTouched }
@@ -34,6 +34,7 @@ let auto = null;     // the autosaver of the open editor
 let autoRun = null;  // the drafts-repo autosave in flight, if any
 let refreshButtons = () => {}; // the open tab's way to re-apply which of its buttons are enabled once an action ends
 let home = null;    // the open Home tab: { limits, site: { sha, list, orig }, readme: { sha, text, orig } or { problem } }
+let posts = null;   // the open Posts tab: { limits, sha, review, candidates, drafts: { id: unsaved answer } }
 let log = null;     // the open Log tab: { types, limits, today, months, month, sha, entries, edit: id being edited, draft: { text, date } }
 let pj = null;      // the open projects tab: { sha, origin, list: working copy, orig: snapshot, open: Set of expanded slugs }
 
@@ -99,24 +100,26 @@ function saveEdRescue() {
   if (!edDirty() || !hasContent()) return clearRescue();
   try { localStorage.setItem(RESCUE, JSON.stringify({ space: ed.space, kind: ed.kind, slug: ed.slug, sha: ed.sha, f: ed.f, orig: ed.orig, slugTouched: ed.slugTouched })); } catch { /* storage full or blocked */ }
 }
+function savePostsRescue() { try { if (postsDirty()) sessionStorage.setItem(RESCUE_POSTS, JSON.stringify(posts.drafts)); } catch { /* storage full or blocked */ } }
 function saveLogRescue() { try { if (logDirty()) sessionStorage.setItem(RESCUE_LOG, JSON.stringify(log.draft)); } catch { /* storage full or blocked */ } }
 function saveHomeRescue() { try { if (homeDirty()) sessionStorage.setItem(RESCUE_HOME, JSON.stringify({ site: home.site, readme: home.readme })); } catch { /* storage full or blocked */ } }
 function savePjRescue() { try { if (pjDirty()) sessionStorage.setItem(RESCUE_PJ, JSON.stringify({ sha: pj.sha, list: pj.list })); } catch { /* storage full or blocked */ } }
 const clearRescue = () => { try { localStorage.removeItem(RESCUE); } catch { /* ignore */ } };
+const clearRescuePosts = () => { try { sessionStorage.removeItem(RESCUE_POSTS); } catch { /* ignore */ } };
 const clearRescueLog = () => { try { sessionStorage.removeItem(RESCUE_LOG); } catch { /* ignore */ } };
 const clearRescueHome = () => { try { sessionStorage.removeItem(RESCUE_HOME); } catch { /* ignore */ } };
 const clearRescuePj = () => { try { sessionStorage.removeItem(RESCUE_PJ); } catch { /* ignore */ } };
 function sessionEnded() {
   if (ended) return;
   ended = true;
-  auto?.flushLocal(); savePjRescue(); saveHomeRescue(); saveLogRescue();
-  notice('err keep', hasContent() || pjDirty() || homeDirty() || logDirty() ? 'Your session ended. Your text is still on this screen and saved in this tab.' : 'Your session ended.',
+  auto?.flushLocal(); savePjRescue(); saveHomeRescue(); saveLogRescue(); savePostsRescue();
+  notice('err keep', hasContent() || pjDirty() || homeDirty() || logDirty() || postsDirty() ? 'Your session ended. Your text is still on this screen and saved in this tab.' : 'Your session ended.',
     h('a', { class: 'btn primary', href: '/api/auth/login' }, 'Sign in again'));
   document.querySelectorAll('.actions button').forEach((b) => { b.disabled = true; });
 }
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); auto?.flushLocal(); savePjRescue(); saveHomeRescue(); saveLogRescue(); return; } // phones discard background tabs
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); auto?.flushLocal(); savePjRescue(); saveHomeRescue(); saveLogRescue(); savePostsRescue(); return; } // phones discard background tabs
   if (!ended && hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) request('/api/notes?op=me').catch(() => {}); // an app left open for hours: notice a finished session now, not on the next tap
 });
 
@@ -125,7 +128,8 @@ const snap = (f) => JSON.stringify([f.title, f.date, f.monthOnly, f.body]);
 const pjSnap = (list) => JSON.stringify(list);
 const pjDirty = () => !!pj && pjSnap(pj.list) !== pj.orig;
 const logDirty = () => !!log && log.draft.text.trim() !== '';
-const isDirty = () => edDirty() || pjDirty() || homeDirty() || logDirty();
+const postsDirty = () => !!posts && Object.keys(posts.drafts).length > 0;
+const isDirty = () => edDirty() || pjDirty() || homeDirty() || logDirty() || postsDirty();
 window.addEventListener('beforeunload', (e) => { if (isDirty() && !ended) { e.preventDefault(); e.returnValue = ''; } });
 async function leaveEditor() {
   if (isDirty() && !(await confirmBox('You have unsaved changes. Leave and lose them?', 'Discard changes'))) return false;
@@ -160,14 +164,15 @@ async function showList() {
     ...section('Published', d.notes, 'note'), ...section('Drafts', d.drafts, 'draft'));
 }
 const sectionTabs = (active) => h('nav', { class: 'sections', 'aria-label': 'Sections' },
-  ['Notes', 'Projects', 'Home', 'Log'].map((name) => h('button', { type: 'button', 'aria-current': active === name.toLowerCase() ? 'page' : null, onclick: () => goSection(name.toLowerCase()) }, name)));
+  ['Notes', 'Projects', 'Home', 'Log', 'Posts'].map((name) => h('button', { type: 'button', 'aria-current': active === name.toLowerCase() ? 'page' : null, onclick: () => goSection(name.toLowerCase()) }, name)));
 async function goSection(name) {
   if (ed && !(await leaveEditor())) return;
   if (pjDirty() && !(await confirmBox('You have unsaved project changes. Leave and lose them?', 'Discard changes'))) return;
   if (homeDirty() && !(await confirmBox('You have unsaved home page changes. Leave and lose them?', 'Discard changes'))) return;
   if (logDirty() && !(await confirmBox('You have an unsaved daily log. Leave and lose it?', 'Discard it'))) return;
-  pj = null; home = null; log = null; refreshButtons = () => {}; clearRescuePj(); clearRescueHome(); clearRescueLog();
-  return name === 'notes' ? showList() : name === 'projects' ? showProjects() : name === 'home' ? showHome() : showLog();
+  if (postsDirty() && !(await confirmBox('You have unsaved answers on Posts. Leave and lose them?', 'Discard them'))) return;
+  pj = null; home = null; log = null; posts = null; refreshButtons = () => {}; clearRescuePj(); clearRescueHome(); clearRescueLog(); clearRescuePosts();
+  return name === 'notes' ? showList() : name === 'projects' ? showProjects() : name === 'home' ? showHome() : name === 'log' ? showLog() : showPosts();
 }
 function ideaBox(taken) {
   const input = h('input', { type: 'text', id: 'idea', maxlength: 120, autocomplete: 'off', enterkeyhint: 'done', placeholder: 'A line to remember' });
@@ -361,6 +366,11 @@ async function act(fn) {
 }
 function fail(e) {
   if (!(e instanceof ApiErr) || ended) { if (!ended) notice('err', 'Something went wrong. Your text is still here.'); return; }
+  if (e.code === 'conflict' && posts) {
+    notice('warn keep', 'The posts changed on GitHub since you opened them (a check may have just run). Nothing was overwritten, and what you typed is still here.',
+      h('button', { class: 'btn', type: 'button', onclick: async (ev) => { ev.target.closest('.notice').remove(); await reloadPosts(); } }, 'Load latest'));
+    return;
+  }
   if (e.code === 'conflict' && log) {
     notice('warn keep', 'The log changed on GitHub since you opened it (the daily capture may have added entries). Nothing was overwritten, and what you typed is still here.',
       h('button', { class: 'btn', type: 'button', onclick: async (ev) => { ev.target.closest('.notice').remove(); await reloadLog(); } }, 'Load latest'));
@@ -611,7 +621,7 @@ function drawLog() {
   const days = [...new Set(log.entries.map((e) => e.date))];
   main.replaceChildren(
     sectionTabs('log'),
-    h('div', { class: 'bar' }, h('h1', {}, 'Log'), h('div', { class: 'bar-actions' }, h('button', { class: 'btn', type: 'button', id: 'capture-now', onclick: captureNow }, 'Capture now'), h('button', { class: 'btn', type: 'button', onclick: async () => { if (await leaveDraft()) showLog(log.month); } }, 'Refresh'))),
+    h('div', { class: 'bar' }, h('h1', {}, 'Log'), h('div', { class: 'bar-actions' }, h('button', { class: 'btn', type: 'button', id: 'capture-now', onclick: (ev) => captureNow(ev.currentTarget, 'Capture now', async () => { if (log && !logDirty()) { await showLog(log.month); } return 'New entries are in the list.'; }) }, 'Capture now'), h('button', { class: 'btn', type: 'button', onclick: async () => { if (await leaveDraft()) showLog(log.month); } }, 'Refresh'))),
     h('p', { class: 'meta' }, 'Your memory. GitHub work is added here every day on its own; add anything else below. Everything stays in your private repo.'),
     h('section', { class: 'log-daily' }, h('h2', {}, 'Daily log'), text,
       h('div', { class: 'row' }, date, ...(mic ? [mic] : [])),
@@ -690,17 +700,65 @@ const saveDaily = () => act(async () => {
   log.draft.text = ''; clearRescueLog(); notice('ok', `Saved to your log for ${prettyDate(date)}.`);
   await showLog(r.month);
 });
-async function captureNow() {
-  const btn = $('#capture-now'); if (btn.disabled || ended) return;
-  btn.disabled = true; btn.textContent = 'Capturing…';
+async function captureNow(btn, idle, onDone) {
+  if (btn.disabled || ended) return;
+  btn.disabled = true; btn.textContent = 'Working…';
   try {
     let after;
     try { after = (await request('/api/sync', { action: 'memory' })).after; } catch (e) {
       if (e.code !== 'already_running') throw e;
-      after = e.data.after; notice('warn', 'A capture was already running. Following that one.');
+      after = e.data.after; notice('warn', 'It was already running. Following that run.');
     }
-    await follow('memory', 'Capture', after, async () => { if (log && !logDirty()) { await showLog(log.month); } return 'New entries are in the list.'; });
-  } catch (e) { fail(e); } finally { const b = $('#capture-now'); if (b) { b.disabled = false; b.textContent = 'Capture now'; } }
+    await follow('memory', 'Capture', after, onDone);
+  } catch (e) { fail(e); } finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = idle; } }
+}
+
+/* ---------- posts: stories the memory thinks are worth a post ---------- */
+const CHECK_NOTE = { none: 'Nothing worth posting', 'below-bar': 'Nothing strong enough yet', candidate: 'Found a story worth a post' };
+async function showPosts() {
+  main.replaceChildren(sectionTabs('posts'), h('p', { class: 'meta' }, 'Loading…'));
+  let d;
+  try { d = await request('/api/posts'); } catch (e) { return main.replaceChildren(sectionTabs('posts'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: showPosts }, 'Try again')); }
+  let drafts = {};
+  try { const r = JSON.parse(sessionStorage.getItem(RESCUE_POSTS) || 'null'); if (r && typeof r === 'object') { drafts = Object.fromEntries(Object.entries(r).filter(([id, t]) => typeof t === 'string' && d.candidates.some((c) => c.id === id && c.status !== 'skipped'))); clearRescuePosts(); if (Object.keys(drafts).length) notice('warn', 'Your unsaved answers from before were restored. Save them to keep them.'); } } catch { /* ignore */ }
+  posts = { ...d, drafts };
+  drawPosts();
+}
+const reloadPosts = async () => { const keep = posts && posts.drafts; await showPosts(); if (keep && posts) { posts.drafts = { ...posts.drafts, ...keep }; drawPosts(); } };
+function drawPosts() {
+  const { review, candidates, limits: L } = posts;
+  const live = candidates.filter((c) => c.status !== 'skipped'), skipped = candidates.filter((c) => c.status === 'skipped');
+  const r = review.result;
+  const status = r ? h('p', { class: 'meta' }, h('strong', {}, `${CHECK_NOTE[r.kind]}. `), `Last checked ${prettyDate(r.at.slice(0, 10))}. `, r.kind === 'candidate' ? '' : r.reason)
+    : h('p', { class: 'meta' }, 'Not checked yet. It runs after each daily capture, or press Check now.');
+  const refreshers = [];
+  refreshButtons = () => refreshers.forEach((f) => f());
+  const card = (c) => {
+    const saved = c.answer, text = h('textarea', { id: `answer-${c.id}`, maxlength: L.answer, 'aria-label': `Your answer: ${c.question}`, placeholder: 'A sentence or two is plenty. Skip it if nothing comes to mind.', oninput: () => { const t = text.value; if (t === saved) delete posts.drafts[c.id]; else posts.drafts[c.id] = t; count.textContent = `${t.length} / ${L.answer}`; refresh(); } });
+    text.value = posts.drafts[c.id] ?? saved;
+    const count = h('span', { class: 'meta' }, `${text.value.length} / ${L.answer}`);
+    const save = h('button', { class: 'btn primary', type: 'button', onclick: () => act(async () => { clearNotices(); const res = await request('/api/posts', { action: 'answer', sha: posts.sha, id: c.id, answer: text.value }); posts.sha = res.sha; posts.candidates = res.candidates; delete posts.drafts[c.id]; drawPosts(); notice('ok', 'Saved your answer.'); }) }, 'Save my answer');
+    const refresh = () => { save.disabled = text.value.trim() === saved.trim(); }; refreshers.push(refresh); refresh();
+    const skip = h('button', { class: 'btn', type: 'button', onclick: async () => { if (await confirmBox('Mark this as not a post? It moves to Skipped, where you can bring it back.', 'Not a post')) act(async () => { clearNotices(); const res = await request('/api/posts', { action: 'skip', sha: posts.sha, id: c.id }); posts.sha = res.sha; posts.candidates = res.candidates; delete posts.drafts[c.id]; drawPosts(); }); } }, 'Not a post');
+    return h('article', { class: 'entry story', 'data-id': c.id },
+      h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, c.status === 'answered' ? 'Answered' : 'Worth a post'), h('span', { class: 'meta' }, `scored ${c.score} of 10`)),
+      h('h3', { class: 'story-title' }, c.title),
+      h('ul', { class: 'entry-facts' }, c.why.map((w) => h('li', {}, w))),
+      h('details', { class: 'entry-detail story-evidence' }, h('summary', {}, `What it is based on (${c.entries.length})`),
+        c.entries.map((e) => h('div', { class: 'ev' }, h('p', { class: 'meta' }, `${prettyDate(e.date)} · ${TYPE_LABEL[e.type]}${e.repo ? ` · ${e.repo.split('/')[1]}` : ''}`), h('p', {}, e.title),
+          e.facts.length ? h('ul', { class: 'entry-facts' }, e.facts.map((f) => h('li', {}, f))) : null,
+          e.links.length ? h('p', { class: 'entry-links' }, e.links.map((l, i) => h('a', { href: l, target: '_blank', rel: 'noopener' }, e.links.length > 1 ? `Link ${i + 1}` : 'Link'))) : null))),
+      h('label', { class: 'story-q', for: `answer-${c.id}` }, c.question), text, count,
+      h('div', { class: 'actions' }, save, skip));
+  };
+  main.replaceChildren(
+    sectionTabs('posts'),
+    h('div', { class: 'bar' }, h('h1', {}, 'Posts'), h('div', { class: 'bar-actions' }, h('button', { class: 'btn', type: 'button', id: 'check-now', onclick: (ev) => captureNow(ev.currentTarget, 'Check now', async () => { if (posts && !postsDirty()) await showPosts(); return 'The list is up to date.'; }) }, 'Check now'), h('button', { class: 'btn', type: 'button', onclick: async () => { if (!postsDirty() || await confirmBox('You have unsaved answers. Refresh and lose them?', 'Discard them')) { posts.drafts = {}; showPosts(); } } }, 'Refresh'))),
+    h('p', { class: 'meta' }, 'A story shows up here only when the memory finds one with something concrete, a hard moment and a takeaway. Most weeks there is nothing, and that is fine.'),
+    status,
+    ...(live.length ? live.map(card) : [h('p', { class: 'meta empty' }, 'No stories right now.')]),
+    ...(skipped.length ? [ h('details', { class: 'entry-detail skipped' }, h('summary', {}, `Skipped (${skipped.length})`), skipped.map((c) => h('div', { class: 'entry' }, h('p', { class: 'entry-title' }, c.title), h('div', { class: 'entry-actions' }, h('button', { class: 'btn', type: 'button', onclick: () => act(async () => { clearNotices(); const res = await request('/api/posts', { action: 'restore', sha: posts.sha, id: c.id }); posts.sha = res.sha; posts.candidates = res.candidates; drawPosts(); }) }, 'Bring back')))))] : []));
+  queueFit();
 }
 
 /* ---------- sync now: start the workflows, show how they get on ---------- */
@@ -791,7 +849,7 @@ $('#signout').addEventListener('click', async () => {
   if (isDirty() && !ended && !(await confirmBox('You have unsaved changes. Sign out and lose them?', 'Sign out'))) return;
   let revoked = false;
   try { revoked = (await request('/api/auth/logout', {})).revoked; } catch { /* cookie is cleared server side when reachable */ }
-  closeEditor(); pj = null; home = null; log = null; ended = true; clearRescuePj(); clearRescueHome(); clearRescueLog(); clearNotices();
+  closeEditor(); pj = null; home = null; log = null; posts = null; ended = true; clearRescuePj(); clearRescueHome(); clearRescueLog(); clearRescuePosts(); clearNotices();
   $('#who').textContent = '';
   main.replaceChildren(h('h1', {}, 'Signed out'),
     h('p', { class: 'lead' }, revoked ? 'The GitHub token was revoked and this browser was signed out.' : 'This browser was signed out, but GitHub did not confirm the revoke. You can remove the app at github.com/settings/apps/authorizations.'),
@@ -811,6 +869,7 @@ $('#signout').addEventListener('click', async () => {
     notice('warn', 'Your unsaved text from before was restored. Save or publish it to keep it.');
   } else showList();
   if (sessionStorage.getItem(RESCUE_LOG)) { await showLog(); return; } // restores the unsaved daily log
+  if (sessionStorage.getItem(RESCUE_POSTS)) { await showPosts(); return; }
   try {
     const hr = JSON.parse(sessionStorage.getItem(RESCUE_HOME) || 'null');
     if (hr && hr.site && Array.isArray(hr.site.list)) {
