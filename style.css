@@ -70,3 +70,4 @@ footer span { color:var(--muted); }
   .home-page .copy { bottom:56px; max-width:22rem; font-size:1rem; }
   .home-page footer { bottom:18px; }
 }
+@media (max-width:360px) { .home-page footer { gap:8px; } }
