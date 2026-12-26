@@ -50,14 +50,18 @@ function find(pieces, q) {
   return hits.map(({ p }) => ({ kind: p.kind, id: p.id, title: p.title, date: p.date || null, type: p.type || null, repo: p.repo || null, snippet: snippet(p.text || p.title, ws) }));
 }
 
-// The pieces most likely to answer a question: any word may match (a question is not a search), ranked by how many words
-// and where, topped up with the newest log entries so "what did I do lately" works. Each is trimmed for the prompt.
-function related(pieces, question, { top = 20, recent = 8, text = 700 } = {}) {
-  let ws = []; try { ws = words(question.slice(0, LIMITS.query * 3)); } catch (e) { if (!(e instanceof SearchError)) throw e; }
-  const hit = (p) => { const t = p.title.toLowerCase(), x = p.text.toLowerCase(); return ws.reduce((n, w) => n + (t.includes(w) ? 3 : 0) + (x.includes(w) ? 1 : 0), 0); };
-  const ranked = pieces.map((p) => ({ p, s: hit(p) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, top).map((x) => x.p);
-  const newest = pieces.filter((p) => p.kind === 'entry' && !ranked.includes(p)).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, recent);
-  return [...ranked, ...newest].map((p) => ({ ...p, text: p.text.replace(/\s+/g, ' ').trim().slice(0, text) }));
+// What Ask reads: all of it. Your whole memory is small, so nothing is left out for not matching a word: project descriptions and
+// notes first, then log entries newest first, each trimmed, until the budget is used. Only the oldest entries could ever be cut.
+function forAsk(pieces, { budget = 150000, text = 1500 } = {}) {
+  const rank = { project: 0, note: 1, entry: 2 };
+  const ordered = [...pieces].sort((a, b) => rank[a.kind] - rank[b.kind] || ((b.date || '') < (a.date || '') ? -1 : (b.date || '') > (a.date || '') ? 1 : 0));
+  const out = []; let used = 0;
+  for (const p of ordered) {
+    const t = p.text.replace(/\s+/g, ' ').trim().slice(0, text), size = t.length + p.title.length + 80;
+    if (used + size > budget) break;
+    used += size; out.push({ ...p, text: t });
+  }
+  return out;
 }
 
-module.exports = { related, LIMITS, SearchError, words, find, fromEntry, fromNote, fromProject, visible: mf.visible };
+module.exports = { forAsk, LIMITS, SearchError, words, find, fromEntry, fromNote, fromProject, visible: mf.visible };

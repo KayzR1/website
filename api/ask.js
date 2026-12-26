@@ -37,7 +37,7 @@ module.exports = async function handler(req, res) {
     if (q.length < 3) throw new ApiError(400, 'invalid', 'Type a question first.');
     if (q.length > MAX_QUESTION) throw new ApiError(400, 'invalid', `Keep the question under ${MAX_QUESTION} characters.`);
     if (!process.env.GEMINI_API_KEY) throw new ApiError(503, 'no_key', 'Add GEMINI_API_KEY to the Vercel project (Production) to use Ask.');
-    const src = sf.related(await allPieces(c, s.at), q);
+    const src = sf.forAsk(await allPieces(c, s.at));
     if (!src.length) return json(res, 200, { answer: 'Your memory is empty so far, so there is nothing to answer from yet.', sources: [] });
     let out;
     try {
