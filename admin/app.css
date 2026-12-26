@@ -168,3 +168,6 @@ select { font:inherit; font-size:1rem; color:var(--ink); background:#fbf9f4; bor
 .proj .row .btn { min-height:44px; }
 .offscreen { position:fixed; left:-9999px; top:0; opacity:0; }
 .copybox { width:100%; min-height:9em; }
+.post-pic { margin:14px 0 0; }
+.post-pic img { display:block; width:100%; height:auto; border:1px solid var(--line); }
+.post-pic figcaption { margin-top:6px; }

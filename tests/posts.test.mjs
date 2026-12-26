@@ -2,6 +2,7 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { png } from './pictures.mjs';
 import { startMock, startSite, signIn, api, gitSha } from './support.mjs';
 
 const require = createRequire(import.meta.url);
@@ -110,5 +111,21 @@ describe('drafts: edit, mark posted, write again', () => {
   it('checks the file version before changing a draft', async () => {
     const old = sha(); seed([C({ status: 'drafted', answer: 'x', draft: D }), C({ id: 'cand-2026-12-12-cd34', created: '2026-12-12T12:00:00Z' })]);
     assert.equal((await post({ action: 'edit-draft', sha: old, id, text: 'x', comment: '' })).status, 409); assert.equal(mock.writes().length, 0);
+  });
+});
+
+describe('the picture of a story\'s demo', () => {
+  const id = 'cand-2026-12-10-ab12';
+  const raw = async (u) => { const r = await api(site, jar, u); return { r, buf: Buffer.from(await r.arrayBuffer()) }; };
+  it('lists which stories have a picture and serves it to the owner only, as a plain image', async () => {
+    seed([C({ status: 'drafted', answer: 'a', draft: { text: 'T', comment: '', format: 'project', created: '2026-12-11T12:00:00Z' } })]); assert.deepEqual((await get()).body.pictures, []);
+    const img = png(); mock.put('drafts', `memory/images/${id}.png`, img); assert.deepEqual((await get()).body.pictures, [id]);
+    const { r, buf } = await raw(`/api/posts?image=${id}`); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/png'); assert.equal(r.headers.get('x-content-type-options'), 'nosniff'); assert.ok(buf.equals(img));
+    const anon = await fetch(`${site.url}/api/posts?image=${id}`); assert.equal(anon.status, 401);
+  });
+  it('refuses odd ids, missing pictures and anything that is not a plain image', async () => {
+    seed([C()]); for (const bad of ['../x', 'cand-1', `${id}.png`, '']) assert.equal((await raw(`/api/posts?image=${encodeURIComponent(bad)}`)).r.status, 400, bad);
+    assert.equal((await raw(`/api/posts?image=${id}`)).r.status, 404);
+    mock.put('drafts', `memory/images/${id}.png`, Buffer.from('<svg onload=alert(1)>')); assert.equal((await raw(`/api/posts?image=${id}`)).r.status, 422);
   });
 });

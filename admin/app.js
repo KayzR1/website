@@ -749,10 +749,12 @@ function drawPosts() {
     refreshers.push(refresh);
     const again = h('button', { class: 'btn', type: 'button', onclick: async () => { if (await confirmBox('Throw this draft away? The next run writes a new one from your answer.', 'Write again')) run({ action: 'redraft', id: c.id }, 'It will be rewritten on the next run. Press Write draft to do it now.'); } }, 'Write again');
     const skip = h('button', { class: 'btn', type: 'button', onclick: async () => { if (await confirmBox('Mark this as not a post? It moves to Skipped, where you can bring it back.', 'Not a post')) run({ action: 'skip', id: c.id }); } }, 'Not a post');
+    const pic = posts.pictures.includes(c.id) ? h('figure', { class: 'post-pic' }, h('img', { src: `/api/posts?image=${encodeURIComponent(c.id)}`, alt: 'A screenshot of the live demo, to attach to the post' }), h('figcaption', { class: 'meta' }, 'A picture of the live demo for the post. ', h('a', { href: `/api/posts?image=${encodeURIComponent(c.id)}`, download: '' }, 'Download image'))) : null;
     const el = h('article', { class: 'entry story drafted', 'data-id': c.id },
       h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, 'Draft ready'), h('span', { class: 'meta' }, `${d.edited ? 'edited by you' : 'first draft'}, ${prettyDate(d.created.slice(0, 10))}`)),
       h('h3', { class: 'story-title' }, c.title),
       h('label', { class: 'story-q', for: `post-${c.id}` }, 'The post. Change anything: it is yours.'), post, count,
+      pic,
       h('label', { class: 'story-q', for: `comment-${c.id}` }, 'First comment. Your links go here, never in the post.'), comment,
       h('div', { class: 'actions' }, save, copyBtn('Copy post', () => post.value, 'Post copied.'), copyBtn('Copy first comment', () => comment.value, 'First comment copied.'), done),
       h('div', { class: 'actions' }, again, skip));

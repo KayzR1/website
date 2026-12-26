@@ -4,6 +4,9 @@ const { cfg, missing } = require('./_lib/config');
 const { ApiError, json, fail, applySecurity, checkRead, checkWrite, readJson } = require('./_lib/http');
 const { requireSession } = require('./_lib/session');
 const gh = require('./_lib/github');
+const imgfmt = require('./_lib/image-format');
+
+const ID = /^cand-\d{4}-\d{2}-\d{2}-[a-z0-9]{1,8}$/;
 
 const SHA = /^[0-9a-f]{40}$/;
 const ACTIONS = ['answer', 'skip', 'restore', 'edit-draft', 'posted', 'unpost', 'redraft'];
@@ -36,8 +39,18 @@ module.exports = async function handler(req, res) {
     const s = await requireSession(req, res, c);
 
     if (req.method === 'GET') {
-      const [cands, review] = await Promise.all([loadCandidates(c, s.at), loadReview(c, s.at)]);
-      return json(res, 200, { limits: cf.LIMITS, sha: cands.sha, review, candidates: newestFirst(cands.list) });
+      const want = new URL(req.url, 'http://x').searchParams.get('image');
+      if (want !== null) { // the picture of a drafted story's demo, for the preview and the download
+        if (!ID.test(want)) throw new ApiError(400, 'invalid', 'Bad story id.');
+        for (const ext of ['jpg', 'png']) {
+          const f = await gh.getFile(c, s.at, c.drafts, `memory/images/${want}.${ext}`); if (!f) continue;
+          let info; try { info = imgfmt.inspect(f.buf); } catch (e) { if (e instanceof imgfmt.ImageError) throw new ApiError(422, 'unreadable', 'That picture is not a plain image.'); throw e; }
+          res.statusCode = 200; res.setHeader('Content-Type', info.type); res.setHeader('Content-Length', f.buf.length); res.setHeader('Content-Disposition', `inline; filename="${want}.${info.ext}"`); return res.end(f.buf);
+        }
+        throw new ApiError(404, 'not_found', 'That story has no picture.');
+      }
+      const [cands, review, pics] = await Promise.all([loadCandidates(c, s.at), loadReview(c, s.at), gh.listDir(c, s.at, c.drafts, 'memory/images', true)]);
+      return json(res, 200, { limits: cf.LIMITS, sha: cands.sha, review, pictures: pics.map((f) => f.name.replace(/\.(jpg|png)$/, '')), candidates: newestFirst(cands.list) });
     }
 
     const b = await readJson(req);
