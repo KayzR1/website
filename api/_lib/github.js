@@ -30,7 +30,8 @@ async function getFile(c, token, target, path) {
   const r = await call(c, token, 'GET', target, path, null, ref(target));
   if (r.status === 404 && r.data && /not found/i.test(r.data.message || '')) return null;
   if (r.status !== 200 || Array.isArray(r.data) || r.data.type !== 'file') throw mapError(r.status, 'a read');
-  return { sha: r.data.sha, text: Buffer.from(r.data.content || '', 'base64').toString('utf8') };
+  const buf = Buffer.from(r.data.content || '', 'base64');
+  return { sha: r.data.sha, buf, text: buf.toString('utf8') };
 }
 async function listDir(c, token, target, dir, allowMissing = false) {
   const r = await call(c, token, 'GET', target, dir, null, ref(target));
@@ -38,8 +39,8 @@ async function listDir(c, token, target, dir, allowMissing = false) {
   if (r.status !== 200 || !Array.isArray(r.data)) throw mapError(r.status, 'a listing');
   return r.data.filter((f) => f.type === 'file').map((f) => ({ name: f.name, sha: f.sha }));
 }
-async function putFile(c, token, target, path, text, message, sha) {
-  const r = await call(c, token, 'PUT', target, path, { message, content: Buffer.from(text, 'utf8').toString('base64'), ...(target.branch ? { branch: target.branch } : {}), ...(sha ? { sha } : {}) });
+async function putFile(c, token, target, path, content, message, sha) { // content: text or a Buffer
+  const r = await call(c, token, 'PUT', target, path, { message, content: (Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8')).toString('base64'), ...(target.branch ? { branch: target.branch } : {}), ...(sha ? { sha } : {}) });
   if (r.status !== 200 && r.status !== 201) throw mapError(r.status, 'a write');
   return r.data.content.sha;
 }

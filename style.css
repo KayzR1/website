@@ -33,6 +33,7 @@ p + p { margin-top:.5em; }
 .note-page code { font:.9em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; background:rgba(26,25,22,.06); padding:.1em .3em; }
 .note-page pre { margin-top:.5em; padding:.7em .9em; overflow-x:auto; background:rgba(26,25,22,.06); font-size:.9rem; line-height:1.5; }
 .note-page pre code { background:none; padding:0; font-size:inherit; }
+.note-page img { display:block; max-width:100%; height:auto; margin-top:.8em; }
 .more { margin-top:2em; }
 footer { display:flex; flex-wrap:wrap; gap:14px; padding:0 0 40px; }
 footer span { color:var(--muted); }

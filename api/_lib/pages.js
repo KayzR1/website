@@ -37,6 +37,7 @@ function shell(res) {
   <main class="page admin" id="app"><p class="meta">Loading…</p></main>
   <noscript><p class="page">This page needs JavaScript.</p></noscript>
   <dialog id="dialog"><form method="dialog"><p id="dialog-text"></p><div class="row"><button value="cancel" class="btn">Cancel</button><button value="ok" id="dialog-ok" class="btn primary">OK</button></div></form></dialog>
+  <dialog id="alt-dialog"><form method="dialog"><p id="alt-intro"></p><label for="alt-text">Describe the picture for people who cannot see it</label><input type="text" id="alt-text" maxlength="200" autocomplete="off"><p class="meta">Leave this empty only if the picture is just decoration.</p><div class="row"><button value="cancel" class="btn">Skip this picture</button><button value="ok" id="alt-ok" class="btn primary">Add picture</button></div></form></dialog>
   <script type="module" src="/admin/app.js"></script>
 </body>
 </html>

@@ -4,6 +4,7 @@ const { cfg, missing } = require('./_lib/config');
 const { ApiError, json, fail, applySecurity, checkRead, checkWrite, readJson } = require('./_lib/http');
 const { requireSession } = require('./_lib/session');
 const gh = require('./_lib/github');
+const images = require('./_lib/images');
 
 const SHA = /^[0-9a-f]{40}$/;
 const sha = (v, required) => {
@@ -67,9 +68,10 @@ async function write(c, token, b) {
     case 'publish': {
       const f = fields(b, true); const s = sha(b.sha);
       if (!['new', 'draft', 'note'].includes(b.from)) throw new ApiError(400, 'bad_request', 'Unknown source.');
+      await images.promote(c, token, f.slug, f.body); // the pictures go public first; if one is missing, nothing is published
       if (b.from === 'note') {
         const newSha = await gh.putFile(c, token, c.site, pathOf(c.site, f.slug), fmt.serialize(f), `Update note: ${f.slug}`, sha(b.sha, true));
-        return { saved: view('note', f.slug, f, newSha), draftRemoved: false };
+        return { saved: view('note', f.slug, f, newSha), draftRemoved: false, warning: await images.afterPublish(c, token, f.slug, f.body) };
       }
       let newSha;
       try { newSha = await gh.putFile(c, token, c.site, pathOf(c.site, f.slug), fmt.serialize(f), `Publish note: ${f.slug}`); }
@@ -79,6 +81,7 @@ async function write(c, token, b) {
         try { await gh.deleteFile(c, token, c.drafts, pathOf(c.drafts, f.slug), `Remove draft after publish: ${f.slug}`, s); draftRemoved = true; }
         catch { warning = 'Published, but the old draft could not be removed (it changed or GitHub refused). Delete it from the list.'; }
       }
+      warning = [warning, await images.afterPublish(c, token, f.slug, f.body)].filter(Boolean).join(' ') || undefined;
       return { saved: view('note', f.slug, f, newSha), draftRemoved, warning };
     }
     case 'unpublish': { // note becomes a draft; the build removes the page, list entry and sitemap entry
@@ -87,15 +90,16 @@ async function write(c, token, b) {
       if (!file) throw new ApiError(404, 'not_found', 'That note no longer exists.');
       if (file.sha !== s) throw new ApiError(409, 'conflict', 'This note changed on GitHub since you opened it. Nothing was changed.');
       if (await gh.getFile(c, token, c.drafts, pathOf(c.drafts, slug))) throw new ApiError(409, 'draft_exists', 'A draft with this slug already exists. Delete or publish it first.');
+      await images.stageFromPublic(c, token, slug); // its pictures go back to the private repo with it
       const draftSha = await gh.putFile(c, token, c.drafts, pathOf(c.drafts, slug), file.text, `Unpublished note kept as draft: ${slug}`);
       try { await gh.deleteFile(c, token, c.site, pathOf(c.site, slug), `Unpublish note: ${slug}`, s); }
       catch (e) { throw new ApiError(502, 'partial', 'A draft copy was saved, but the note is still published. Try Unpublish again.'); }
-      return { draftSha };
+      return { draftSha, warning: await images.removePublic(c, token, slug) };
     }
     case 'delete': {
       const slug = guard(() => fmt.slug(b.slug)); const t = targetFor(c, b.kind);
       await gh.deleteFile(c, token, t, pathOf(t, slug), `Delete ${b.kind}: ${slug}`, sha(b.sha, true));
-      return { deleted: true };
+      return { deleted: true, warning: await images.removeEverything(c, token, slug, { publicToo: b.kind === 'note' }) };
     }
     default: throw new ApiError(400, 'bad_request', 'Unknown action.');
   }

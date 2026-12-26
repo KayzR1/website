@@ -1,8 +1,14 @@
 // A tiny Markdown subset for notes: paragraphs, ## headings, bullet and numbered lists,
-// > quotes, fenced code blocks, **bold**, *italic*, `code`, [links](url).
+// > quotes, fenced code blocks, **bold**, *italic*, `code`, [links](url) and note images.
 // Raw HTML is always escaped. Only http(s), mailto and relative links become links.
+// An image is ![alt](/notes/img/<note>/<16 hex>.jpg|png): nothing else becomes an <img>.
 export const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const escAttr = (s) => esc(s).replace(/"/g, '&quot;');
+
+// the only image address that renders: the admin puts a note's images at /notes/img/<note>/<name>
+const NOTE = String.raw`[a-z0-9]+(?:-[a-z0-9]+)*`, NAME = String.raw`[a-f0-9]{16}\.(?:jpg|png)`;
+const IMG = String.raw`!\[([^\]]*)\]\(\/notes\/img\/(${NOTE})\/(${NAME})\)`;
+export const IMAGE_SRC = new RegExp(String.raw`^\/notes\/img\/(${NOTE})\/(${NAME})$`);
 
 // null when the link is not safe to render as a link
 export function safeHref(url) {
@@ -17,6 +23,7 @@ export function inline(src) {
   const stash = [];
   const keep = (html) => `\u0000${stash.push(html) - 1}\u0000`;
   let s = src.replace(/\u0000/g, '').replace(/`([^`]+)`/g, (_, c) => keep(`<code>${esc(c)}</code>`));
+  s = s.replace(new RegExp(IMG, 'g'), (_, alt, note, name) => keep(`<img src="/notes/img/${note}/${name}" alt="${escAttr(alt.replace(/\u0000\d+\u0000/g, ''))}" loading="lazy">`));
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, text, href) => {
     const ok = safeHref(href);
     return keep(ok ? `<a href="${escAttr(ok)}">${inline(text)}</a>` : inline(text));
@@ -74,9 +81,9 @@ export const renderBody = (md) => render(md).map((b) => '      ' + b).join('\n')
 
 // plain text of the first paragraph, for the one-line preview
 export function plain(md) {
-  return md.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*`_]/g, '').replace(/\s+/g, ' ').trim();
+  return md.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*`_]/g, '').replace(/\s+/g, ' ').trim();
 }
 export function firstText(md) {
   const b = blocks(md);
-  return (b.find((x) => x.type === 'p') || b[0] || { text: '' }).text;
+  return (b.find((x) => x.type === 'p' && plain(x.text)) || b[0] || { text: '' }).text;
 }

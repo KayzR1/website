@@ -1,6 +1,7 @@
 // Notes admin. All GitHub access happens on the server; this page never sees a token.
 // Everything user-visible is set with textContent, and the preview uses the same renderer as the published notes.
-import { render, renderBody, inline } from '/scripts/markdown.mjs';
+import { render, renderBody, inline, IMAGE_SRC } from '/scripts/markdown.mjs';
+import { scrub } from '/scripts/image-scrub.mjs';
 import { projectItem } from '/scripts/projects-html.mjs';
 import { linkedinText } from '/scripts/linkedin.mjs';
 
@@ -55,8 +56,9 @@ async function once(path, opts) {
     return { status: r.status, data };
   } catch { return { status: 0, data: { error: 'network', message: 'No connection to the server.' } }; }
 }
-async function request(path, body) {
-  const opts = body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin': '1' }, body: JSON.stringify(body) } : {};
+async function request(path, body, picture) {
+  const opts = picture ? { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Admin': '1' }, body: picture }
+    : body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin': '1' }, body: JSON.stringify(body) } : {};
   const run = async () => {
     let r;
     for (let i = 0; i < 3; i++) { // a sibling request may have just rotated the cookie: retry before giving up
@@ -169,6 +171,13 @@ function drawEditor() {
   const slug = h('input', { type: 'text', id: 'f-slug', value: ed.slug, maxlength: 60, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', oninput: () => { ed.slug = slug.value; ed.slugTouched = true; changed(); } });
   const body = h('textarea', { id: 'f-body', spellcheck: 'true', oninput: () => { f.body = body.value; changed(); } });
   body.value = f.body;
+  const picker = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'offscreen', tabindex: '-1', 'aria-hidden': 'true', onchange: () => { const files = [...picker.files]; picker.value = ''; addPictures(files, body, changed); } });
+  const addBtn = h('button', { type: 'button', class: 'btn', id: 'add-picture', onclick: () => picker.click() }, 'Add picture');
+  const paneEdit = h('div', { class: 'pane pane-edit' }, h('div', { class: 'head' }, h('label', { for: 'f-body' }, 'Markdown'), addBtn, picker), body);
+  body.addEventListener('paste', (e) => { const files = [...(e.clipboardData?.files || [])].filter((x) => x.type.startsWith('image/')); if (files.length) { e.preventDefault(); addPictures(files, body, changed); } });
+  paneEdit.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); paneEdit.classList.add('drop'); } });
+  paneEdit.addEventListener('dragleave', () => paneEdit.classList.remove('drop'));
+  paneEdit.addEventListener('drop', (e) => { e.preventDefault(); paneEdit.classList.remove('drop'); addPictures([...(e.dataTransfer?.files || [])], body, changed); });
   const prev = h('div', { class: 'pane pane-preview note-page', id: 'preview' });
   const btn = (label, cls, fn) => h('button', { type: 'button', class: `btn ${cls || ''}`, onclick: fn }, label);
   const tabEdit = h('button', { type: 'button', id: 'tab-edit', role: 'tab', 'aria-selected': 'true', onclick: () => tab('edit') }, 'Edit');
@@ -183,7 +192,7 @@ function drawEditor() {
         ? h('div', {}, h('label', { for: 'f-slug' }, 'Address (cannot change after saving)'), slug, h('div', { class: 'slug', id: 'slug-hint' }))
         : h('div', { class: 'slug' }, `/notes/${ed.slug}.html`)),
     h('div', { class: 'tabs', role: 'tablist' }, tabEdit, tabPrev),
-    h('div', { class: 'panes' }, h('div', { class: 'pane pane-edit' }, h('label', { for: 'f-body' }, 'Markdown'), body), prev),
+    h('div', { class: 'panes' }, paneEdit, prev),
     h('div', { class: 'actions' },
       ed.kind !== 'note' && btn('Save draft', '', saveDraft),
       btn(ed.kind === 'note' ? 'Publish changes' : 'Publish', 'primary', publish),
@@ -196,6 +205,7 @@ function drawEditor() {
     prev.replaceChildren(h('div', { class: 'meta' }, f.date ? pretty(f.monthOnly ? f.date.slice(0, 7) : f.date) : ''), h('h1', { class: 'note-title' }, f.title || 'Untitled'));
     const box = h('div'); box.innerHTML = render(f.body).join('\n'); // markup comes from the escaping renderer
     box.querySelectorAll('a').forEach((a) => { a.target = '_blank'; a.rel = 'noopener noreferrer'; }); // a click must not leave the editor
+    box.querySelectorAll('img').forEach((im) => { const m = IMAGE_SRC.exec(im.getAttribute('src')); if (m) im.src = `/api/images?slug=${m[1]}&name=${m[2]}`; }); // not published yet: show it from the private copy
     prev.append(box);
     const st = $('#state'); if (st) st.textContent = ed.kind === 'new' ? 'New note' : ed.kind === 'draft' ? 'Draft' : 'Published';
     const hint = $('#slug-hint'); if (hint) hint.textContent = `/notes/${ed.slug || '…'}.html`;
@@ -203,6 +213,64 @@ function drawEditor() {
   }
   changed();
   title.focus({ preventScroll: true });
+}
+
+/* ---------- pictures ---------- */
+const PICTURE_SIDE = 1600, PICTURE_MAX = 800000;
+const encode = (canvas, type, q) => new Promise((ok) => canvas.toBlob(ok, type, q));
+// decode, shrink, re-encode as JPEG or PNG and strip every extra block, so no camera, place or time data is ever uploaded
+async function preparePicture(file) {
+  if (!file.type.startsWith('image/') || /svg/i.test(file.type) || /\.svgz?$/i.test(file.name)) throw new Error('Only photos and pictures work here (JPEG, PNG, WebP, GIF or HEIC). SVG files are not allowed.');
+  let bmp; try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { throw new Error('This browser cannot read that picture. Try a JPEG or PNG.'); }
+  try {
+    let scale = Math.min(1, PICTURE_SIDE / Math.max(bmp.width, bmp.height));
+    for (let tries = 0; tries < 8; tries++) {
+      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * scale)); c.height = Math.max(1, Math.round(bmp.height * scale));
+      const x = c.getContext('2d');
+      const png = file.type === 'image/png' && tries === 0;
+      if (!png) { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); } // JPEG has no see-through
+      x.drawImage(bmp, 0, 0, c.width, c.height);
+      for (const q of png ? [undefined] : [0.85, 0.72, 0.6]) {
+        const blob = await encode(c, png ? 'image/png' : 'image/jpeg', q);
+        if (!blob) throw new Error('This browser could not prepare that picture.');
+        const bytes = scrub(new Uint8Array(await blob.arrayBuffer()));
+        if (bytes.length <= PICTURE_MAX) return bytes;
+      }
+      scale *= 0.8; // still too big: try smaller (a big PNG then becomes a JPEG)
+    }
+  } finally { bmp.close?.(); }
+  throw new Error('That picture is too big even after shrinking it.');
+}
+function askAlt(name) {
+  return new Promise((resolve) => {
+    const d = $('#alt-dialog'), input = $('#alt-text');
+    $('#alt-intro').textContent = name; input.value = ''; d.returnValue = '';
+    d.addEventListener('close', () => resolve(d.returnValue === 'ok' ? input.value : null), { once: true });
+    d.showModal(); input.focus();
+  });
+}
+const altText = (s) => s.replace(/[\u0000-\u001f\u007f\[\]<>`*]/g, ' ').replace(/\s+/g, ' ').trim();
+let addingPictures = false;
+async function addPictures(files, box, changed) {
+  files = files.filter((f) => f.type.startsWith('image/') || /\.(svgz?|heic|heif|jpe?g|png|webp|gif)$/i.test(f.name));
+  if (!files.length || addingPictures || ended || !ed) return;
+  if (ed.kind === 'new') { notice('warn', 'Save the draft first, then add pictures. They are stored with the note.'); return; }
+  addingPictures = true; const slug = ed.slug; const btn = $('#add-picture'); if (btn) btn.disabled = true;
+  try {
+    for (const file of files) {
+      if (!ed || ed.slug !== slug) break;
+      let bytes; try { bytes = await preparePicture(file); } catch (e) { notice('err', `${file.name || 'Picture'}: ${e.message}`); continue; }
+      const alt = await askAlt(file.name || 'Picture'); if (alt === null) continue;
+      try {
+        const r = await request(`/api/images?slug=${encodeURIComponent(slug)}`, null, bytes);
+        if (!ed || ed.slug !== slug) break;
+        const at = box.selectionStart ?? box.value.length, before = box.value.slice(0, at).replace(/\s+$/, ''), after = box.value.slice(box.selectionEnd ?? at).replace(/^\s+/, '');
+        const md = `![${altText(alt)}](${r.path})`;
+        box.value = `${before}${before ? '\n\n' : ''}${md}${after ? '\n\n' : ''}${after}`; ed.f.body = box.value;
+        const pos = (before ? before.length + 2 : 0) + md.length; box.setSelectionRange(pos, pos); changed();
+      } catch (e) { if (!ended) notice('err', `${file.name || 'Picture'}: ${e.message || 'Upload failed.'}`); }
+    }
+  } finally { addingPictures = false; const b = $('#add-picture'); if (b) b.disabled = false; }
 }
 
 function payload(extra) {
