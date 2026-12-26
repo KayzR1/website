@@ -42,9 +42,9 @@ function hemiPoint(theta, phi, s) { // side s = +1 / -1; returns { p: [x,y,z] (x
   const q = (k, o) => { const X = a * k + o, Y = y * k + o * 0.7, Z = z * k - o * 0.4; return [0.80 * X + 0.36 * Y - 0.48 * Z, -0.42 * X + 0.90 * Y - 0.12 * Z, 0.43 * X + 0.24 * Y + 0.87 * Z]; };
   const warp = (k, o, amt) => { const [x1, y1, z1] = q(k, o); return [(noise(x1 + 7, y1, z1) - 0.5) * amt, (noise(x1, y1 + 13, z1) - 0.5) * amt, (noise(x1, y1, z1 + 29) - 0.5) * amt]; };
   const furrow = (k, o, amt, w) => { const [dx, dy, dz] = warp(k * 0.55, o, amt), [x1, y1, z1] = q(k, o); const v = noise(x1 + dx * k, y1 + dy * k, z1 + dz * k); return 1 - sm(0, w, Math.abs(v - 0.5)); };
-  const g1 = furrow(3.3, 3, 0.9, 0.09), g2 = furrow(6.2, 40, 0.5, 0.13) * 0.7, g3 = furrow(12.5, 71, 0.4, 0.16) * 0.5;
-  const groove = Math.max(g1, g2, g3), gw = furrow(3.3, 3, 0.9, 0.26), folds = 1 - Math.max(groove, gw * 0.8), // gw: a wide soft shadow around each furrow, so the crowns have shaded valleys
-    d = (-0.085 * g1 - 0.035 * g2 - 0.015 * g3 + 0.02 - 0.09 * syl - 0.06 * cen) * (0.3 + 0.7 * lat);
+  const g1 = furrow(2.7, 3, 0.9, 0.17), g2 = furrow(5.4, 40, 0.5, 0.17) * 0.7, g3 = furrow(10.5, 71, 0.4, 0.18) * 0.4; // broad main furrows, narrower side furrows
+  const groove = Math.max(g1, g2, g3), gw = furrow(2.7, 3, 0.9, 0.30), folds = 1 - Math.max(groove, gw * 0.7), // gw: a wide soft shadow around each furrow, so the crowns have shaded valleys
+    d = (-0.15 * g1 - 0.06 * g2 - 0.02 * g3 + 0.03 - 0.09 * syl - 0.06 * cen) * (0.3 + 0.7 * lat);
   // push along the outward direction of the ellipsoid (a good enough normal before the mesh normals are computed)
   const nx = (a / (A_HALF * A_HALF)), ny = ((y - (top + bot) / 2) / (((top - bot) / 2) ** 2)), nz = ((z - s * ZC) / (RZ * RZ)), nl = Math.hypot(nx, ny, nz) || 1;
   return { p: [-(a + (nx / nl) * d), y + (ny / nl) * d, z + (nz / nl) * d], a, y, folds, lat, groove: Math.max(syl, cen) };
@@ -85,7 +85,7 @@ function tube(path, radii, around, steps) { // a tube along a list of points
 const catmull = (pts, per) => { const out = []; for (let i = 0; i < pts.length - 1; i++) { const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)]; for (let k = 0; k < per; k++) { const t = k / per, t2 = t * t, t3 = t2 * t; out.push([0, 1, 2].map((m) => 0.5 * ((2 * p1[m]) + (-p0[m] + p2[m]) * t + (2 * p0[m] - 5 * p1[m] + 4 * p2[m] - p3[m]) * t2 + (-p0[m] + 3 * p1[m] - 3 * p2[m] + p3[m]) * t3))); } } out.push(pts.at(-1)); return out; };
 
 // Everything that is drawn as a solid, in one list of parts, plus where memories can sit.
-export function buildGeometry(detail = 1.35) {
+export function buildGeometry(detail = 1.9) {
   const nu = Math.round(128 * detail), nv = Math.round(176 * detail), parts = [], anchors = Object.fromEntries(REGION_KEYS.map((k) => [k, []]));
   for (const s of [1, -1]) {
     const gm = grid(nu, nv, (u, v) => {
@@ -135,7 +135,7 @@ export function buildFile() {
   });
   const V = take.length, pos = new Int16Array(V * 3), col = new Uint8Array(V * 3), nrm = new Int8Array(V * 3), reg = new Uint8Array(V), fold = new Uint8Array(V);
   take.forEach(([p, v], o) => { // a tiny jitter on each position hides the grid rows
-    for (let k = 0; k < 3; k++) { pos[o * 3 + k] = Math.round((p.pos[v * 3 + k] + (rand(o, k, 99) - 0.5) * 0.024) * POS_SCALE);  col[o * 3 + k] = Math.round(Math.min(1, p.col[v * 3 + k]) * 255); nrm[o * 3 + k] = Math.round(p.nrm[v * 3 + k] * 127); }
+    for (let k = 0; k < 3; k++) { pos[o * 3 + k] = Math.round((p.pos[v * 3 + k] + (rand(o, k, 99) - 0.5) * 0.016) * POS_SCALE);  col[o * 3 + k] = Math.round(Math.min(1, p.col[v * 3 + k]) * 255); nrm[o * 3 + k] = Math.round(p.nrm[v * 3 + k] * 127); }
     reg[o] = p.reg[v]; fold[o] = Math.round(Math.min(1, Math.max(0, p.fold[v])) * 255);
   });
   const keepAnchors = (list) => { const step = Math.max(1, Math.ceil(list.length / MAX_ANCHORS)); return list.filter((_, i) => i % step === 0).map((a) => [...a.p, ...(a.n || [0, 0, 1])].map((v) => Math.round(v * 1000) / 1000)); };

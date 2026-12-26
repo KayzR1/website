@@ -67,7 +67,7 @@ void main(){
   float tw = 0.8 + 0.2 * sin(uTime * 2.0 + aPos.x * 31.0 + aPos.z * 27.0);
   float facing = (mat3(uRot) * aNrm).z, seen = smoothstep(-0.12, 0.3, facing), rim = pow(1.0 - clamp(abs(facing), 0.0, 1.0), 2.0);
   float glow = ((0.22 + 1.5 * crown) * (0.55 + 0.45 * facing) + 0.7 * rim * (0.2 + 0.8 * crown)) * depthFade * tw * seen + 0.5 * sweep * seen;
-  float s = (2.3 + 0.5 * sweep) * uDpr * (3.4 / p.w);
+  float s = (1.9 + 0.5 * sweep) * uDpr * (3.4 / p.w);
   if (uFocus > -0.5) { float on = 1.0 - min(1.0, abs(aReg - uFocus)); glow *= mix(0.10, 1.4, on); s *= mix(0.6, 1.2, on); }
   vec3 body = mix(vec3(0.18, 0.88, 0.72), vec3(0.16, 0.45, 1.0), smoothstep(0.30, 0.95, abs(aPos.x) + max(0.0, -aPos.y - 0.2)));
   vCol = mix(body, aCol, uFocus > -0.5 ? 0.85 : 0.18); vGlow = glow; vModel = aPos; vReg = aReg; gl_PointSize = s; gl_Position = p; }`;

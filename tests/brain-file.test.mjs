@@ -13,11 +13,11 @@ const saved = fs.readFileSync(OUT), ab = (b) => b.buffer.slice(b.byteOffset, b.b
 
 test('the saved brain is exactly what the generator makes now (run: node scripts/build-brain.mjs)', () => {
   assert.ok(buildFile().equals(saved), 'admin/brain.bin is out of date');
-  assert.ok(saved.length < 1400 * 1024, 'the file should stay small');
+  assert.ok(saved.length < 2600 * 1024, 'the file should stay small');
 });
 
 test('the reader accepts it: finite points inside the head, every region has places for memories', () => {
-  const m = parseMesh(ab(saved)); assert.ok(m.count > 40000);
+  const m = parseMesh(ab(saved)); assert.ok(m.count > 80000);
   assert.ok(m.pos.every(Number.isFinite)); for (let i = 0; i < m.count; i++) { assert.ok(Math.abs(m.pos[i * 3]) < 1.3 && Math.abs(m.pos[i * 3 + 1]) < 1.2 && Math.abs(m.pos[i * 3 + 2]) < 1.0); }
   assert.ok(m.reg.every((r) => r >= 0 && r <= 6)); assert.ok(m.fold.every((f) => f >= 0 && f <= 1));
   for (const k of REGION_KEYS) assert.ok(m.anchors[k].length >= 3, k);
