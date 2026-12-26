@@ -763,7 +763,7 @@ function mapSection() {
       const { createBrain } = await import('/admin/brain3d.mjs'); const canvas = h('canvas', { class: 'brain3d', tabindex: 0, role: 'img', 'aria-label': 'A 3D brain holding your memories. Drag to turn it, pinch to zoom, tap a dot or a lobe.' });
       const nodes3 = g.nodes.map((n, i) => ({ region: reg[i], kind: n.kind, degree: n.degree, week: n.type === 'week' }));
       board = h('div', { class: 'brain3d-wrap' }, canvas); box.replaceChildren(board);
-      const api = createBrain(canvas, { nodes: nodes3, edges: g.edges, onNode: pickNode, onRegion: pickRegion, onClear: pickNothing });
+      const api = await createBrain(canvas, { nodes: nodes3, edges: g.edges, onNode: pickNode, onRegion: pickRegion, onClear: pickNothing });
       if (!api) throw new Error('no webgl');
       view = { el: board, clear: () => api.clear(), node: (i) => api.select(i), region: (k) => api.focus(k) };
       let cut = false; tools = h('div', { class: 'brain-tools' },
