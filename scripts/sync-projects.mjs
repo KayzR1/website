@@ -6,8 +6,8 @@
 //      DRY_RUN=1   -> print what would happen; write nothing, open no issue
 //      ONLY=a,b    -> only these repo names. Skips the "already known/hidden" check,
 //                     so it works on hidden repos. Still refuses private, fork, archived.
-// Gemini: tries cfg.geminiModels in order. Each model is retried up to 4 times on
-// 429/500/503 or a timeout (waits 2s, 5s, 15s, 30s). A key error (401/403) stops at once.
+// Gemini: tries cfg.geminiModels in order. Each model gets one try plus at most 2 retries on
+// 429/500/503 or a timeout (waits 2s, 5s), each try capped at 45 s. A key error (401/403) stops at once.
 // Hourly runs skip quietly when nothing could be written. A dry run that produces no
 // blurbs exits 1 so the run shows red. Missing GEMINI_API_KEY: warn and exit 0 (dry run: fail).
 //      PROJECTS_FILE=path -> alternate projects.json (tests)
@@ -59,8 +59,8 @@ async function readme(repo) {
 
 const examples = (projects) => projects.map((p) => `Project: ${p.name}\nwebsite: ${p.website}\nreadme: ${p.readme}`).join('\n\n');
 
-const RETRY_WAITS = [2000, 5000, 15000, 30000].map((ms) => ms * Number(process.env.GEMINI_RETRY_SCALE ?? 1));
-const TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS ?? 90000);
+const RETRY_WAITS = [2000, 5000].map((ms) => ms * Number(process.env.GEMINI_RETRY_SCALE ?? 1));
+const TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS ?? 45000);
 const RETRYABLE = new Set([429, 500, 503]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -88,21 +88,42 @@ async function callOnce(model, prompt) {
   try { return await r.json(); } catch { throw new GeminiError('timeout', { retryable: true }); }
 }
 
-function parseBlurbs(json) {
+// Names that the README capitalizes: anything with a capital inside the word (iMessage, macOS), and
+// plain Capitalized words that show up capitalized in the middle of a sentence (Canvas, Python).
+function nameMap(text) {
+  const names = new Map(), lower = new Set();
+  for (const m of text.matchAll(/[A-Za-z][A-Za-z0-9]*/g)) {
+    const w = m[0], before = text.slice(Math.max(0, m.index - 3), m.index);
+    if (w === w.toLowerCase()) { lower.add(w); continue; }
+    if (/[a-z0-9][A-Z]|^[A-Z]{2,}$/.test(w) && w.length > 1) names.set(w.toLowerCase(), w);
+    else if (/^[A-Z][a-z]+$/.test(w) && /[a-z,;:)] $/.test(before)) names.set(w.toLowerCase(), w);
+  }
+  for (const w of lower) if (names.get(w) && /^[A-Z][a-z]+$/.test(names.get(w))) names.delete(w); // also used as an ordinary word
+  return names;
+}
+function fixCase(line, names, { lowerFirst = false } = {}) {
+  const out = line.replace(/[A-Za-z][A-Za-z0-9]*/g, (w) => names.get(w.toLowerCase()) ?? w);
+  const first = /^[A-Za-z][A-Za-z0-9]*/.exec(out)?.[0];
+  if (!lowerFirst || !first || names.has(first.toLowerCase()) || /[A-Z].*[A-Z]|[a-z0-9][A-Z]/.test(first) || /^[A-Z]+$/.test(first)) return out;
+  return out[0].toLowerCase() + out.slice(1);
+}
+
+function parseBlurbs(json, sourceText) {
   let out;
   try { out = JSON.parse(json.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '{}'); } catch { throw new GeminiError('reply was not valid JSON'); }
   const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const website = clean(out.website), line = clean(out.readme);
   if (website.length < 40 || website.length > 700 || line.length < 30 || line.length > 400) throw new GeminiError('blurb has an odd length');
   if (/[<>`*\[\]]|try it live/i.test(website + line) || !/[.!?]$/.test(website) || !/[.!?]$/.test(line)) throw new GeminiError('blurb has markup or a wrong ending');
-  return { website, readme: line };
+  const names = nameMap(sourceText);
+  return { website: fixCase(website, names), readme: fixCase(line, names, { lowerFirst: true }) };
 }
 
-// one model: up to 4 retries with growing waits. Returns blurbs or throws GeminiError.
-async function withRetries(model, prompt) {
+// one model: up to 2 retries with growing waits. Returns blurbs or throws GeminiError.
+async function withRetries(model, prompt, sourceText) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return parseBlurbs(await callOnce(model, prompt));
+      return parseBlurbs(await callOnce(model, prompt), sourceText);
     } catch (e) {
       if (!(e instanceof GeminiError)) throw e;
       if (!e.retryable || attempt >= RETRY_WAITS.length) throw e;
@@ -115,7 +136,12 @@ async function withRetries(model, prompt) {
 async function gemini(repo, text, projects) {
   const prompt = `You write short project blurbs for a student's personal website and GitHub profile.
 
-Below are the author's existing blurbs. Match their voice, length, sentence rhythm and plainness exactly. Each project has two: "website" (2-4 plain sentences, first person only if the examples do) and "readme" (one dense line, starts lowercase, ends with a period).
+Below are the author's existing blurbs. Match their voice, length, sentence rhythm and plainness exactly. Each project has two: "website" (2-4 plain sentences, first person only if the examples do) and "readme" (one dense line that ends with a period).
+
+How to write them:
+- Say what the project does for the person using it first. Say how it is built after that, if at all.
+- Short, plain sentences.
+- Keep the normal capitalization of names and products exactly as the README writes them (iMessage, Canvas, iCloud, Python, GitHub, macOS). Only an ordinary first word of the "readme" line starts with a lowercase letter; if it starts with a name, keep the name as it is.
 
 ${examples(projects)}
 
@@ -128,7 +154,7 @@ ${text.slice(0, 20000)}
   const failures = [];
   for (const model of cfg.geminiModels) {
     try {
-      const blurbs = await withRetries(model, prompt);
+      const blurbs = await withRetries(model, prompt, text);
       if (failures.length) console.log(`  used fallback model ${model}`);
       return { ...blurbs, model };
     } catch (e) {
