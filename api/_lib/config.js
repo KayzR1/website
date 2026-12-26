@@ -11,6 +11,7 @@ function cfg() {
     allowedId: process.env.ALLOWED_GITHUB_USER_ID || '',
     site: { owner: 'KayzR1', repo: 'website', branch: 'main', dir: 'notes' },
     drafts: { owner: 'KayzR1', repo: 'website-drafts', branch: null, dir: 'drafts' },
+    profile: { owner: 'KayzR1', repo: 'KayzR1', branch: null, file: 'README.md' }, // the GitHub profile README: only its Currently line is edited
     // The only two workflows the admin page may start: always on main, never with inputs.
     workflowRef: 'main',
     workflows: {

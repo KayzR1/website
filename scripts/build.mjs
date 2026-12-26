@@ -7,10 +7,12 @@ import { createRequire } from 'node:module';
 import { esc, inline, renderBody, plain, firstText } from './markdown.mjs';
 import { projectItem, projectsDescription } from './projects-html.mjs';
 import { feedXml } from './feed.mjs';
+import { homeCopy } from './home-html.mjs';
 
 const require = createRequire(import.meta.url);
 const fmt = require('../api/_lib/note-format.js'); // same rules the admin enforces
 const projects = require('../api/_lib/projects-format.js');
+const home = require('../api/_lib/home-format.js');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8'));
@@ -141,6 +143,16 @@ ${notes.map((n) => `    <article class="note" id="${esc(n.slug)}">
         <p class="preview">${esc(n.preview)}</p></div>
     </article>`).join('\n')}`,
 }));
+
+// ---------- home page text ----------
+// the paragraphs between the markers in index.html come from home.json; everything else in the file is left as it is
+const HOME_BLOCK = /(<!-- home:start -->\n)[\s\S]*?(\n\s*<!-- home:end -->)/;
+{
+  const html = read('index.html');
+  if (!HOME_BLOCK.test(html)) throw new Error('index.html is missing the home:start and home:end markers');
+  const next = html.replace(HOME_BLOCK, (_, a, b) => `${a}${homeCopy(home.parseHome(read('home.json')).paragraphs)}${b}`);
+  if (next !== html) write('index.html', next);
+}
 
 // ---------- sitemap ----------
 const urls = ['/', '/projects.html', ...projectPages.map((n) => `/projects/${n.slug}.html`), '/notes.html', ...notes.map((n) => `/notes/${n.slug}.html`)];

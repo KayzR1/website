@@ -5,6 +5,7 @@ import { scrub } from '/scripts/image-scrub.mjs';
 import { createAutosaver } from '/admin/autosave.mjs';
 import { slugify, ideaDraft } from '/admin/idea.mjs';
 import { projectItem } from '/scripts/projects-html.mjs';
+import { homeCopy } from '/scripts/home-html.mjs';
 import { linkedinText } from '/scripts/linkedin.mjs';
 
 const $ = (s) => document.querySelector(s);
@@ -23,7 +24,7 @@ const h = (tag, props = {}, ...kids) => {
 const ACTIONS_URL = 'https://github.com/KayzR1/website/actions';
 const VERIFY_MS = Number(sessionStorage.getItem('admin:verifyMs')) || 5 * 60 * 1000; // test hook, harmless
 const POLL_MS = Number(sessionStorage.getItem('admin:pollMs')) || 4000;
-const RESCUE = 'admin:rescue', RESCUE_PJ = 'admin:rescue-projects'; // RESCUE (the open note) lives in localStorage so a closed or discarded tab keeps it
+const RESCUE = 'admin:rescue', RESCUE_PJ = 'admin:rescue-projects', RESCUE_HOME = 'admin:rescue-home'; // RESCUE (the open note) lives in localStorage so a closed or discarded tab keeps it
 const LOCAL_MS = Number(sessionStorage.getItem('admin:localAutosaveMs')) || 1500, SERVER_MS = Number(sessionStorage.getItem('admin:serverAutosaveMs')) || 60000; // test hooks, harmless
 const main = $('#app'), statusBox = $('#status');
 let ed = null;       // the open note: { kind: new|draft|note, slug, sha, f: fields, orig: snapshot, slugTouched }
@@ -31,6 +32,8 @@ let ended = false;   // session ended
 let busy = false;
 let auto = null;     // the autosaver of the open editor
 let autoRun = null;  // the drafts-repo autosave in flight, if any
+let homeRefresh = () => {}; // re-applies which Home buttons are enabled once an action ends
+let home = null;    // the open Home tab: { limits, site: { sha, list, orig }, readme: { sha, text, orig } or { problem } }
 let pj = null;      // the open projects tab: { sha, origin, list: working copy, orig: snapshot, open: Set of expanded slugs }
 
 /* ---------- phones: the page scrolls, not the text boxes ---------- */
@@ -95,20 +98,22 @@ function saveEdRescue() {
   if (!edDirty() || !hasContent()) return clearRescue();
   try { localStorage.setItem(RESCUE, JSON.stringify({ space: ed.space, kind: ed.kind, slug: ed.slug, sha: ed.sha, f: ed.f, orig: ed.orig, slugTouched: ed.slugTouched })); } catch { /* storage full or blocked */ }
 }
+function saveHomeRescue() { try { if (homeDirty()) sessionStorage.setItem(RESCUE_HOME, JSON.stringify({ site: home.site, readme: home.readme })); } catch { /* storage full or blocked */ } }
 function savePjRescue() { try { if (pjDirty()) sessionStorage.setItem(RESCUE_PJ, JSON.stringify({ sha: pj.sha, list: pj.list })); } catch { /* storage full or blocked */ } }
 const clearRescue = () => { try { localStorage.removeItem(RESCUE); } catch { /* ignore */ } };
+const clearRescueHome = () => { try { sessionStorage.removeItem(RESCUE_HOME); } catch { /* ignore */ } };
 const clearRescuePj = () => { try { sessionStorage.removeItem(RESCUE_PJ); } catch { /* ignore */ } };
 function sessionEnded() {
   if (ended) return;
   ended = true;
-  auto?.flushLocal(); savePjRescue();
-  notice('err keep', hasContent() || pjDirty() ? 'Your session ended. Your text is still on this screen and saved in this tab.' : 'Your session ended.',
+  auto?.flushLocal(); savePjRescue(); saveHomeRescue();
+  notice('err keep', hasContent() || pjDirty() || homeDirty() ? 'Your session ended. Your text is still on this screen and saved in this tab.' : 'Your session ended.',
     h('a', { class: 'btn primary', href: '/api/auth/login' }, 'Sign in again'));
   document.querySelectorAll('.actions button').forEach((b) => { b.disabled = true; });
 }
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); auto?.flushLocal(); savePjRescue(); return; } // phones discard background tabs
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); auto?.flushLocal(); savePjRescue(); saveHomeRescue(); return; } // phones discard background tabs
   if (!ended && hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) request('/api/notes?op=me').catch(() => {}); // an app left open for hours: notice a finished session now, not on the next tap
 });
 
@@ -116,7 +121,7 @@ document.addEventListener('visibilitychange', () => {
 const snap = (f) => JSON.stringify([f.title, f.date, f.monthOnly, f.body]);
 const pjSnap = (list) => JSON.stringify(list);
 const pjDirty = () => !!pj && pjSnap(pj.list) !== pj.orig;
-const isDirty = () => edDirty() || pjDirty();
+const isDirty = () => edDirty() || pjDirty() || homeDirty();
 window.addEventListener('beforeunload', (e) => { if (isDirty() && !ended) { e.preventDefault(); e.returnValue = ''; } });
 async function leaveEditor() {
   if (isDirty() && !(await confirmBox('You have unsaved changes. Leave and lose them?', 'Discard changes'))) return false;
@@ -151,12 +156,13 @@ async function showList() {
     ...section('Published', d.notes, 'note'), ...section('Drafts', d.drafts, 'draft'));
 }
 const sectionTabs = (active) => h('nav', { class: 'sections', 'aria-label': 'Sections' },
-  ['Notes', 'Projects'].map((name) => h('button', { type: 'button', 'aria-current': active === name.toLowerCase() ? 'page' : null, onclick: () => goSection(name.toLowerCase()) }, name)));
+  ['Notes', 'Projects', 'Home'].map((name) => h('button', { type: 'button', 'aria-current': active === name.toLowerCase() ? 'page' : null, onclick: () => goSection(name.toLowerCase()) }, name)));
 async function goSection(name) {
   if (ed && !(await leaveEditor())) return;
   if (pjDirty() && !(await confirmBox('You have unsaved project changes. Leave and lose them?', 'Discard changes'))) return;
-  pj = null; clearRescuePj();
-  return name === 'notes' ? showList() : showProjects();
+  if (homeDirty() && !(await confirmBox('You have unsaved home page changes. Leave and lose them?', 'Discard changes'))) return;
+  pj = null; home = null; clearRescuePj(); clearRescueHome();
+  return name === 'notes' ? showList() : name === 'projects' ? showProjects() : showHome();
 }
 function ideaBox(taken) {
   const input = h('input', { type: 'text', id: 'idea', maxlength: 120, autocomplete: 'off', enterkeyhint: 'done', placeholder: 'A line to remember' });
@@ -346,10 +352,15 @@ function payload(extra) {
 async function act(fn) {
   if (busy || ended) return;
   busy = true; document.querySelectorAll('.actions button').forEach((b) => { b.disabled = true; });
-  try { if (autoRun) await autoRun; await fn(); } catch (e) { fail(e); } finally { busy = false; if (!ended) document.querySelectorAll('.actions button').forEach((b) => { b.disabled = false; }); }
+  try { if (autoRun) await autoRun; await fn(); } catch (e) { fail(e); } finally { busy = false; if (!ended) document.querySelectorAll('.actions button').forEach((b) => { b.disabled = false; }); if (home) homeRefresh(); }
 }
 function fail(e) {
   if (!(e instanceof ApiErr) || ended) { if (!ended) notice('err', 'Something went wrong. Your text is still here.'); return; }
+  if (e.code === 'conflict' && home) {
+    notice('warn keep', 'This changed on GitHub since you opened it. Nothing was overwritten, and your edits are still here.',
+      h('button', { class: 'btn', type: 'button', onclick: async (ev) => { if (await confirmBox('Load the latest from GitHub? Your unsaved edits on this tab will be replaced.', 'Load latest')) { ev.target.closest('.notice').remove(); clearRescueHome(); await showHome(); } } }, 'Load latest'));
+    return;
+  }
   if (e.code === 'conflict' && pj) {
     notice('warn keep', 'The projects changed on GitHub since you opened them (the hourly sync may have added one). Nothing was overwritten, and your edits are still here.',
       h('button', { class: 'btn', type: 'button', onclick: async (ev) => { if (await confirmBox('Load the latest projects from GitHub? Your unsaved edits will be replaced.', 'Load latest')) { ev.target.closest('.notice').remove(); pj.orig = pjSnap(pj.list); clearRescuePj(); showProjects(); } } }, 'Load latest version'));
@@ -494,6 +505,76 @@ const saveProjects = () => act(async () => {
   for (const w of r.warnings) notice('warn', w);
 });
 
+/* ---------- home: the home page paragraphs and the README's Currently line ---------- */
+async function showHome() {
+  main.replaceChildren(sectionTabs('home'), h('p', { class: 'meta' }, 'Loading…'));
+  let d;
+  try { d = await request('/api/home'); } catch (e) { return main.replaceChildren(sectionTabs('home'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: showHome }, 'Try again')); }
+  home = { limits: d.limits, site: { sha: d.site.sha, list: [...d.site.paragraphs], orig: JSON.stringify(d.site.paragraphs) },
+    readme: d.readme.problem ? { problem: d.readme.problem } : { sha: d.readme.sha, text: d.readme.currently, orig: d.readme.currently } };
+  drawHome();
+}
+const siteDirty = () => !!home && JSON.stringify(home.site.list) !== home.site.orig;
+const readmeDirty = () => !!home && !home.readme.problem && home.readme.text !== home.readme.orig;
+const homeDirty = () => siteDirty() || readmeDirty();
+function drawHome() {
+  const { limits: L, site, readme } = home;
+  const siteSave = h('button', { class: 'btn primary', type: 'button', onclick: saveHomeSite }, 'Save home page text');
+  const readmeSave = h('button', { class: 'btn primary', type: 'button', onclick: saveHomeReadme }, 'Save README line');
+  const sitePreview = h('div', { class: 'home-preview', 'aria-label': 'Preview of the home page text' });
+  const readmePreview = h('p', { class: 'home-preview' });
+  const siteState = h('span', { class: 'meta' }), readmeState = h('span', { class: 'meta' });
+  const refresh = () => {
+    sitePreview.innerHTML = homeCopy(site.list); // markup comes from the escaping helper the build uses
+    siteSave.disabled = !siteDirty(); siteState.textContent = siteDirty() ? 'Unsaved changes' : '';
+    if (!readme.problem) { readmePreview.replaceChildren(h('strong', {}, 'Currently: '), readme.text); readmeSave.disabled = !readmeDirty(); readmeState.textContent = readmeDirty() ? 'Unsaved changes' : ''; }
+  };
+  const para = (text, i) => {
+    const area = h('textarea', { id: `home-p${i}`, maxlength: L.maxParagraph, spellcheck: 'true', 'aria-label': `Paragraph ${i + 1}`, oninput: () => { site.list[i] = area.value; count.textContent = `${area.value.length} / ${L.maxParagraph}`; refresh(); queueFit(); } });
+    area.value = text;
+    const count = h('span', { class: 'meta' }, `${text.length} / ${L.maxParagraph}`);
+    const move = (d) => { const j = i + d; if (j < 0 || j >= site.list.length) return; [site.list[i], site.list[j]] = [site.list[j], site.list[i]]; drawHome(); };
+    return h('div', { class: 'para' }, h('label', { for: `home-p${i}` }, `Paragraph ${i + 1}`), area,
+      h('div', { class: 'row' }, count, h('span', { class: 'spacer' }),
+        h('button', { class: 'btn', type: 'button', disabled: i === 0, 'aria-label': `Move paragraph ${i + 1} up`, onclick: () => move(-1) }, '↑ Up'),
+        h('button', { class: 'btn', type: 'button', disabled: i === site.list.length - 1, 'aria-label': `Move paragraph ${i + 1} down`, onclick: () => move(1) }, '↓ Down'),
+        h('button', { class: 'btn', type: 'button', disabled: site.list.length === 1, onclick: () => { site.list.splice(i, 1); drawHome(); } }, 'Remove')));
+  };
+  let readmePart;
+  if (readme.problem) readmePart = h('p', { class: 'lead' }, readme.problem);
+  else {
+    const input = h('input', { type: 'text', id: 'home-currently', maxlength: L.maxCurrently, autocomplete: 'off', oninput: () => { readme.text = input.value; count.textContent = `${input.value.length} / ${L.maxCurrently}`; refresh(); } });
+    input.value = readme.text;
+    const count = h('span', { class: 'meta' }, `${readme.text.length} / ${L.maxCurrently}`);
+    readmePart = [h('div', {}, h('label', { for: 'home-currently' }, 'Currently'), input, count), h('p', { class: 'meta' }, 'This is the line on github.com/KayzR1. Plain text: no links or formatting characters.'), readmePreview,
+      h('div', { class: 'actions' }, readmeSave, h('span', { class: 'spacer' }), readmeState)];
+  }
+  main.replaceChildren(
+    sectionTabs('home'),
+    h('div', { class: 'bar' }, h('h1', {}, 'Home')),
+    h('section', { class: 'home-section' },
+      h('h2', {}, 'Home page text'), h('p', { class: 'meta' }, `Plain text, up to ${L.maxParagraphs} paragraphs. This is exactly what the home page says.`),
+      h('div', { class: 'paras' }, site.list.map(para)),
+      h('button', { class: 'btn', type: 'button', disabled: site.list.length >= L.maxParagraphs, onclick: () => { site.list.push(''); drawHome(); $(`#home-p${site.list.length - 1}`).focus(); } }, 'Add paragraph'),
+      h('h2', {}, 'Preview'), sitePreview,
+      h('div', { class: 'actions' }, siteSave, h('span', { class: 'spacer' }), siteState)),
+    h('section', { class: 'home-section' }, h('h2', {}, 'GitHub README'), readmePart));
+  homeRefresh = refresh; refresh(); queueFit();
+}
+const saveHomeSite = () => act(async () => {
+  clearNotices();
+  const r = await request('/api/home', { action: 'saveSite', sha: home.site.sha, paragraphs: home.site.list });
+  home.site = { sha: r.site.sha, list: [...r.site.paragraphs], orig: JSON.stringify(r.site.paragraphs) }; drawHome();
+  if (!r.changed) return notice('ok', 'Nothing changed.');
+  track({ mode: 'home', paragraphs: r.site.paragraphs, verb: 'Saved' });
+});
+const saveHomeReadme = () => act(async () => {
+  clearNotices();
+  const r = await request('/api/home', { action: 'saveReadme', sha: home.readme.sha, currently: home.readme.text });
+  home.readme = { sha: r.readme.sha, text: r.readme.currently, orig: r.readme.currently }; drawHome();
+  notice('ok', r.changed ? ['Saved. The Currently line on ', h('a', { href: 'https://github.com/KayzR1', target: '_blank', rel: 'noopener' }, 'your GitHub profile'), ' now reads: ', r.readme.currently] : 'Nothing changed.');
+});
+
 /* ---------- sync now: start the workflows, show how they get on ---------- */
 let syncBusy = false;
 const runLink = (url, text) => h('a', { href: url, target: '_blank', rel: 'noopener' }, text);
@@ -546,6 +627,7 @@ async function fetchText(url) {
   try { const r = await fetch(`${url}?_=${Date.now()}`, { cache: 'no-store' }); return { status: r.status, text: r.ok ? await r.text() : '' }; } catch { return { status: 0, text: '' }; }
 }
 async function isLive(j) {
+  if (j.mode === 'home') { const page = await fetchText('/'); return page.status === 200 && page.text.includes(homeCopy(j.paragraphs)); }
   if (j.mode === 'projects') { // the saved list, rendered exactly as the build renders it
     const page = await fetchText('/projects.html');
     return page.status === 200 && (j.items.length ? page.text.includes(j.items.map((p) => projectItem(p, { page: p.page === 'published' })).join('\n')) : !page.text.includes('<li id='));
@@ -561,14 +643,14 @@ async function isLive(j) {
     && page.text.includes(renderBody(j.body));
 }
 function track(j) {
-  const link = j.mode === 'projects' ? '/projects.html' : `/${j.space || 'notes'}/${j.slug}.html`;
+  const link = j.mode === 'projects' ? '/projects.html' : j.mode === 'home' ? '/' : `/${j.space || 'notes'}/${j.slug}.html`;
   const el = notice('info keep', `${j.verb}. Waiting for the site to rebuild…`);
   const set = (cls, ...kids) => { el.className = `notice ${cls} keep`; el.replaceChildren(...kids.flat(), h('button', { class: 'linklike x', type: 'button', onclick: () => el.remove() }, 'Dismiss')); };
   (async () => {
     const t0 = Date.now();
     while (Date.now() - t0 < VERIFY_MS) {
       if (await isLive(j)) {
-        return set('ok', j.mode === 'live' || j.mode === 'projects' ? [`${j.verb} and live: `, h('a', { href: link, target: '_blank', rel: 'noopener' }, link)] : [`${j.verb}. The page, list entry and sitemap entry are gone from the site.`]);
+        return set('ok', j.mode !== 'gone' ? [`${j.verb} and live: `, h('a', { href: link, target: '_blank', rel: 'noopener' }, link)] : [`${j.verb}. The page, list entry and sitemap entry are gone from the site.`]);
       }
       await sleep(POLL_MS);
     }
@@ -581,7 +663,7 @@ $('#signout').addEventListener('click', async () => {
   if (isDirty() && !ended && !(await confirmBox('You have unsaved changes. Sign out and lose them?', 'Sign out'))) return;
   let revoked = false;
   try { revoked = (await request('/api/auth/logout', {})).revoked; } catch { /* cookie is cleared server side when reachable */ }
-  closeEditor(); pj = null; ended = true; clearRescuePj(); clearNotices();
+  closeEditor(); pj = null; home = null; ended = true; clearRescuePj(); clearRescueHome(); clearNotices();
   $('#who').textContent = '';
   main.replaceChildren(h('h1', {}, 'Signed out'),
     h('p', { class: 'lead' }, revoked ? 'The GitHub token was revoked and this browser was signed out.' : 'This browser was signed out, but GitHub did not confirm the revoke. You can remove the app at github.com/settings/apps/authorizations.'),
@@ -600,6 +682,13 @@ $('#signout').addEventListener('click', async () => {
     startEditor(rescue, true);
     notice('warn', 'Your unsaved text from before was restored. Save or publish it to keep it.');
   } else showList();
+  try {
+    const hr = JSON.parse(sessionStorage.getItem(RESCUE_HOME) || 'null');
+    if (hr && hr.site && Array.isArray(hr.site.list)) {
+      clearRescueHome(); await showHome();
+      if (home) { home.site = hr.site; if (!home.readme.problem && hr.readme && !hr.readme.problem) home.readme = hr.readme; drawHome(); notice('warn', 'Your unsaved home page edits from before were restored. Save them to keep them.'); }
+    }
+  } catch { /* ignore */ }
   try {
     const pr = JSON.parse(sessionStorage.getItem(RESCUE_PJ) || 'null');
     if (pr && Array.isArray(pr.list)) {

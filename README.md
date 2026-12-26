@@ -29,3 +29,7 @@ Not linked from the site. Sign in with a GitHub App, write notes in Markdown, pu
 - Feed and analytics (public pages only, never `/admin`): `node scripts/build.mjs` also writes `feed.xml`, an RSS 2.0 feed of the published notes (newest first, full text, absolute links), linked from the head of every public page. Every public page also loads `/_vercel/insights/script.js`, which Vercel serves itself once Web Analytics is switched on for the project (Vercel dashboard, the website project, Analytics tab, Enable; free on Hobby up to 50,000 events a month, with no charge for going over). Until it is switched on, the script is a harmless 404. Tests: `tests/feed.test.mjs`.
 - Tests: `node --test tests/admin.test.mjs tests/syncnow.test.mjs` (mock GitHub, no network, no secrets).
 
+
+## Home tab
+
+The Home tab in `/admin` edits the home page paragraphs (`home.json`, up to 5 paragraphs of 280 characters) and the `**Currently:**` line of the GitHub profile README (up to 200 characters). Both are plain text. `scripts/build.mjs` writes the paragraphs into `index.html` between the `home:start` and `home:end` markers, so everything else in the page stays as it is. Saving the README line changes only that line of `KayzR1/KayzR1`; the app needs Contents read and write on that repository (the same access Sync now needs). If it can't read it, the tab says so and the home page text still works. Each save checks the file's version first, so a change made elsewhere is never overwritten.

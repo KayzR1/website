@@ -75,6 +75,9 @@ textarea { min-height:46vh; resize:vertical; font:1rem/1.55 ui-monospace,SFMono-
   .sections button { flex:1; }
   /* the page scrolls, not the boxes inside it: app.js grows each textarea to fit its text */
   textarea { overflow:hidden; resize:none; min-height:9rem; }
+  .para .row .spacer { display:none; }
+  .para .row .btn { flex:1 1 auto; text-align:center; }
+  .para .row .meta { flex-basis:100%; }
   #f-body { min-height:40vh; }
   .pane-edit .head { align-items:center; }
   /* the buttons are a normal block after the form (never floating over the text): main action on top, every button full width */
@@ -99,6 +102,18 @@ dialog input { margin-bottom:8px; }
 .pane-edit .head .btn { min-height:44px; }
 .pane-edit.drop textarea { outline:2px dashed var(--ink); outline-offset:-4px; }
 dialog .row { justify-content:flex-end; }
+
+/* the Home tab */
+.home-section h2 { margin:1.4em 0 .4em; }
+.paras { display:grid; gap:18px; margin:12px 0 14px; }
+.para { display:grid; gap:6px; }
+.para textarea { min-height:5.5rem; }
+.para .row { gap:8px; }
+.para .row .btn { min-height:44px; }
+.home-preview { border:1.5px solid var(--line); background:#fbf9f4; padding:12px 14px; margin:8px 0 14px; }
+.home-preview p { margin:0 0 .7em; font-size:1.05rem; line-height:1.5; }
+.home-preview p:last-child { margin-bottom:0; }
+.home-section .actions { margin-top:14px; }
 
 /* sections and the projects tab */
 .sections { display:flex; gap:8px; margin:0 0 18px; }

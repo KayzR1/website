@@ -13,6 +13,20 @@ const require = createRequire(import.meta.url);
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const gitSha = (text) => { const b = Buffer.from(text); return crypto.createHash('sha1').update(`blob ${b.length}\0`).update(b).digest('hex'); };
 const rnd = (n = 9) => crypto.randomBytes(n).toString('hex');
+// the shape of the real profile README in KayzR1/KayzR1 (the project list sits between markers the update script owns)
+export const PROFILE_README = `# Kartavya Hirani
+
+Applied Math + CS @ UNC Chapel Hill ('29).
+
+**Currently:** building Frank and Skylane · exploring defense tech and autonomous drones
+
+### Things I've built
+<!-- projects:start -->
+- **[Skylane](https://github.com/KayzR1/skylane)**: a project.
+<!-- projects:end -->
+
+📫 kartu.hirani@gmail.com · [LinkedIn](https://linkedin.com/in/kartavya-hirani) · [kartavyahirani.com](https://kartavyahirani.com)
+`;
 export const CLIENT_ID = 'Iv1.mockclient', CLIENT_SECRET = 'mock-client-secret-do-not-leak', ALLOWED = 75103095;
 
 const listen = (srv) => new Promise((r) => srv.listen(0, '127.0.0.1', () => r(srv.address().port)));
@@ -20,7 +34,7 @@ const readBody = async (req) => { const c = []; for await (const x of req) c.pus
 
 export async function startMock() {
   const s = {
-    files: { site: new Map(), drafts: new Map() },
+    files: { site: new Map(), drafts: new Map(), profile: new Map() }, contentsDenied: new Set(), // profile: the KayzR1/KayzR1 repo; contentsDenied: repos the app may not read (GitHub answers 404)
     tokens: new Map(), refresh: new Map(), codes: new Map(), log: [], grants: [],
     runs: [], runId: 1000, dispatches: [], actionsDenied: new Set(), // GitHub Actions: runs are { id, key, status, conclusion } and tests move them along
     user: { id: ALLOWED, login: 'KayzR1' }, accessTtl: 28800, failRevoke: false, onSiteWrite: null, beforeWrite: null, refreshDelayMs: 0,
@@ -91,8 +105,8 @@ export async function startMock() {
         const repoName = `${m[1]}/${m[2]}`; const p = decodeURIComponent(m[3]);
         s.log.push({ method: req.method, repo: repoName, path: p });
         if (!authed(req)) return send(401, { message: 'Bad credentials' });
-        const key = repoName === 'KayzR1/website' ? 'site' : repoName === 'KayzR1/website-drafts' ? 'drafts' : null;
-        if (!key) return send(404, { message: 'Not Found' });
+        const key = repoName === 'KayzR1/website' ? 'site' : repoName === 'KayzR1/website-drafts' ? 'drafts' : repoName === 'KayzR1/KayzR1' ? 'profile' : null;
+        if (!key || s.contentsDenied.has(repoName)) return send(404, { message: 'Not Found' });
         const files = s.files[key];
         if (req.method === 'GET') {
           if (files.has(p)) { const t = files.get(p); return send(200, { type: 'file', name: path.basename(p), path: p, sha: gitSha(t), content: Buffer.from(t).toString('base64').replace(/(.{60})/g, '$1\n') }); }
@@ -109,14 +123,14 @@ export async function startMock() {
           if (has && b.sha !== cur) return send(409, { message: `${p} does not match ${cur}` });
           if (!has && b.sha) return send(422, { message: 'sha given for a missing file' });
           const bytes = Buffer.from(b.content, 'base64'); const text = p.includes('/img/') ? bytes : bytes.toString('utf8'); files.set(p, text); // pictures stay binary
-          if (key === 'site' && (p.startsWith('notes/') || p.startsWith('projects/') || p === 'projects.json') && s.onSiteWrite) s.onSiteWrite();
+          if (key === 'site' && (p.startsWith('notes/') || p.startsWith('projects/') || p === 'projects.json' || p === 'home.json') && s.onSiteWrite) s.onSiteWrite();
           return send(has ? 200 : 201, { content: { sha: gitSha(text), path: p } });
         }
         if (req.method === 'DELETE') {
           if (!has) return send(404, { message: 'Not Found' });
           if (b.sha !== cur) return send(409, { message: `${p} does not match ${cur}` });
           files.delete(p);
-          if (key === 'site' && (p.startsWith('notes/') || p.startsWith('projects/') || p === 'projects.json') && s.onSiteWrite) s.onSiteWrite();
+          if (key === 'site' && (p.startsWith('notes/') || p.startsWith('projects/') || p === 'projects.json' || p === 'home.json') && s.onSiteWrite) s.onSiteWrite();
           return send(200, { commit: {} });
         }
       }
@@ -127,6 +141,8 @@ export async function startMock() {
   s.url = `http://127.0.0.1:${port}`; s.close = () => new Promise((r) => { srv.closeAllConnections?.(); srv.close(r); });
   for (const f of fs.readdirSync(path.join(repoRoot, 'notes')).filter((f) => f.endsWith('.md'))) s.put('site', `notes/${f}`, fs.readFileSync(path.join(repoRoot, 'notes', f), 'utf8'));
   s.put('site', 'projects.json', fs.readFileSync(path.join(repoRoot, 'projects.json'), 'utf8'));
+  s.put('site', 'home.json', fs.readFileSync(path.join(repoRoot, 'home.json'), 'utf8'));
+  s.put('profile', 'README.md', PROFILE_README);
   return s;
 }
 
@@ -137,7 +153,7 @@ export async function startSite(mock, { buildDelayMs = 300 } = {}) {
   fs.cpSync(repoRoot, dir, { recursive: true, filter: (p) => !/[\\/](\.git|node_modules|tests)([\\/]|$)/.test(p) });
   const vercel = JSON.parse(fs.readFileSync(path.join(repoRoot, 'vercel.json'), 'utf8'));
   const headerRules = vercel.headers.map((h) => ({ re: new RegExp('^' + h.source.replace('(.*)', '.*') + '$'), headers: h.headers }));
-  const handlers = { admin: require('../api/admin.js'), notes: require('../api/notes.js'), projects: require('../api/projects.js'), images: require('../api/images.js'), sync: require('../api/sync.js'), auth: require('../api/auth/[action].js') };
+  const handlers = { admin: require('../api/admin.js'), notes: require('../api/notes.js'), projects: require('../api/projects.js'), images: require('../api/images.js'), sync: require('../api/sync.js'), home: require('../api/home.js'), auth: require('../api/auth/[action].js') };
 
   let building = null, again = false;
   const rebuildNow = () => { // what the Build pages workflow does: the sources on GitHub, then scripts/build.mjs
@@ -146,7 +162,7 @@ export async function startSite(mock, { buildDelayMs = 300 } = {}) {
       for (const f of fs.readdirSync(path.join(dir, sub)).filter((f) => f.endsWith('.md'))) fs.unlinkSync(path.join(dir, sub, f));
       fs.rmSync(path.join(dir, sub, 'img'), { recursive: true, force: true });
     }
-    for (const [p, t] of mock.files.site) if (p.startsWith('notes/') || p.startsWith('projects/') || p === 'projects.json') { fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true }); fs.writeFileSync(path.join(dir, p), t); }
+    for (const [p, t] of mock.files.site) if (p.startsWith('notes/') || p.startsWith('projects/') || p === 'projects.json' || p === 'home.json') { fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true }); fs.writeFileSync(path.join(dir, p), t); }
     execFileSync('node', ['scripts/build.mjs'], { cwd: dir, stdio: 'pipe' });
   };
   const rebuild = () => {
@@ -157,7 +173,7 @@ export async function startSite(mock, { buildDelayMs = 300 } = {}) {
 
   const srv = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x'); const p = u.pathname;
-    const route = p === '/admin' || p === '/admin/' ? handlers.admin : p.startsWith('/api/auth/') ? handlers.auth : p === '/api/notes' ? handlers.notes : p === '/api/projects' ? handlers.projects : p === '/api/sync' ? handlers.sync : p === '/api/images' ? handlers.images : null;
+    const route = p === '/admin' || p === '/admin/' ? handlers.admin : p.startsWith('/api/auth/') ? handlers.auth : p === '/api/notes' ? handlers.notes : p === '/api/projects' ? handlers.projects : p === '/api/sync' ? handlers.sync : p === '/api/home' ? handlers.home : p === '/api/images' ? handlers.images : null;
     if (route) return route(req, res);
     let file = path.join(dir, decodeURIComponent(p === '/' ? '/index.html' : p));
     if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('not found'); }
