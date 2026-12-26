@@ -408,9 +408,9 @@ describe('headers, cookies and secrets', () => {
     assert.doesNotMatch(t, /<script(?![^>]*\ssrc=)/i); assert.doesNotMatch(t, /\sstyle=/i); assert.doesNotMatch(t, /\son[a-z]+=/i);
     for (const f of ['admin/app.js']) assert.doesNotMatch(fs.readFileSync(path.join(repoRoot, f), 'utf8'), /\beval\(|new Function|document\.write|insertAdjacentHTML|outerHTML/);
   });
-  it('vercel.json: rewrites /admin, covers /admin, /admin/* and /api/*, nothing else', () => {
+  it('vercel.json: rewrites /admin, covers /admin, /admin/* and /api/*, plus only the three old-page redirects', () => {
     const v = JSON.parse(fs.readFileSync(path.join(repoRoot, 'vercel.json'), 'utf8'));
-    assert.deepEqual(v.headers.map((h) => h.source).sort(), ['/admin', '/admin/(.*)', '/api/(.*)']); assert.ok(v.rewrites.every((r) => r.destination === '/api/admin')); assert.deepEqual(Object.keys(v).sort(), ['headers', 'rewrites']);
+    assert.deepEqual(v.headers.map((h) => h.source).sort(), ['/admin', '/admin/(.*)', '/api/(.*)']); assert.ok(v.rewrites.every((r) => r.destination === '/api/admin')); assert.deepEqual(Object.keys(v).sort(), ['headers', 'redirects', 'rewrites']); assert.deepEqual(v.redirects.map((r) => r.source).sort(), ['/books.html', '/movies.html', '/thoughts.html']);
   });
   it('nothing on the site links to /admin', () => {
     for (const f of fs.readdirSync(repoRoot).filter((f) => /\.(html|xml|txt|js|json)$/.test(f) && f !== 'vercel.json')) assert.doesNotMatch(fs.readFileSync(path.join(repoRoot, f), 'utf8'), /\/admin\b/i, f);

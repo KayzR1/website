@@ -3,7 +3,6 @@
 (() => {
   const cv = document.getElementById('sky');
   if (!cv) return;
-  document.documentElement.classList.add('js');
   const ctx = cv.getContext('2d');
   // the swarm gets its own full-screen canvas, so it can fly in from the edges of the whole window
   const sw = document.createElement('canvas'); sw.id = 'swarm'; sw.setAttribute('aria-hidden', 'true'); document.body.append(sw);
@@ -12,15 +11,14 @@
   const syncRect = () => { const r = cv.getBoundingClientRect(); ox = r.left; oy = r.top; };
   const edgePoint = () => { const m = 60, k = Math.floor(rnd(0, 4)); return k === 0 ? [rnd(-m, VW + m), -m] : k === 1 ? [rnd(-m, VW + m), VH + m] : k === 2 ? [-m, rnd(-m, VH + m)] : [VW + m, rnd(-m, VH + m)]; };
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const small = innerWidth < 720, N = small ? 44 : 105, TRAIL = 2;
+  const small = innerWidth < 720, N = small ? 44 : 105;
   // the words on the page: drones swerve around them
   const keepOut = [...document.querySelectorAll('header, .copy, footer')];
   let boxes = [];
   const syncBoxes = () => { boxes = keepOut.map((e) => e.getBoundingClientRect()).filter((r) => r.width); };
-  let SPEED_REF = 40, W = 0, H = 0, dpr = 1, mouse = null, raf = 0, last = 0, S = 1, clock = 0, drones = [];
+  let W = 0, H = 0, dpr = 1, mouse = null, raf = 0, last = 0, S = 1, clock = 0, drones = [];
   const rnd = (a, b) => a + Math.random() * (b - a);
   const LINES = ['alea iacta est'], CREDIT = '— Julius Caesar', CYCLE = 24, IN = 4, FLY = 2.6, HOLD = 5, OUT = 2.2;
-  const cap = null;
   let tstep = 2, targets = [], micro = [], cycleNo = -1, ta = 0, textPos = [];
   const ease = (t) => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
 
@@ -52,7 +50,7 @@
     targets = pts; tstep = step;
   }
   function initMicro() {
-    micro = targets.map(([tx, ty]) => { const [sx, sy] = edgePoint(); const a = rnd(0, 6.283); return { tx: tx + rnd(-.22, .22) * tstep, ty: ty + rnd(-.22, .22) * tstep, sx, sy, dx: Math.cos(a), dy: Math.sin(a), delay: rnd(0, .8), ph: rnd(0, 6.28), x: sx, y: sy, a: 0, al: 0 }; });
+    micro = targets.map(([tx, ty]) => { const [sx, sy] = edgePoint(); const a = rnd(0, 6.283); return { tx: tx + rnd(-.22, .22) * tstep, ty: ty + rnd(-.22, .22) * tstep, sx, sy, dx: Math.cos(a), dy: Math.sin(a), delay: rnd(0, .8), ph: rnd(0, 6.28), x: sx, y: sy, al: 0 }; });
   }
   function updateMicro(c) {
     if (!micro.length) { ta = 0; return; }
@@ -60,21 +58,17 @@
     const far = Math.max(VW, VH);
     for (const m of micro) {
       const tx = m.tx + ox, ty = m.ty + oy;
-      let e, al = 1, px = m.x, py = m.y;
+      let e, al = 1;
       // every dot floats on its own slow loop the whole time, so arriving never looks like a snap into a grid
       const fx = Math.sin(clock * 1.1 + m.ph) * .85 + Math.sin(clock * .53 + m.ph * 2.1) * .45, fy = Math.cos(clock * .9 + m.ph) * .85 + Math.cos(clock * .61 + m.ph * 1.7) * .45;
       if (c < IN + FLY) { e = ease((c - IN - m.delay * .6) / (FLY - .6)); m.x = m.sx + (tx + fx - m.sx) * e; m.y = m.sy + (ty + fy - m.sy) * e; al = Math.min(1, Math.max(0, (c - IN) / .5)); }
       else if (c < IN + FLY + HOLD) { m.x = tx + fx; m.y = ty + fy; }
       else { e = ease((c - IN - FLY - HOLD - m.delay * .4) / (OUT - .4)); m.x = tx + fx + m.dx * far * e; m.y = ty + fy + m.dy * far * e; al = 1 - Math.min(1, Math.max(0, (e - .55) * 2.2)); }
-      const vx = m.x - px, vy = m.y - py;
-      m.a = (Math.abs(vx) + Math.abs(vy) > .15) ? Math.atan2(vy, vx) : -Math.PI / 2; m.al = al;
+      m.al = al;
     }
   }
   function drawMicro() {
     sctx.clearRect(0, 0, VW, VH);
-    if (ta > .01) { // soft veil over the wandering drones, so the letters read cleanly
-      
-    }
     const r = 1.9 * S;
     sctx.fillStyle = '#1a1916';
     for (const m of micro) {
@@ -86,9 +80,8 @@
   }
 
   const fontsReady = (document.fonts && document.fonts.load) ? document.fonts.load('500 40px "Inter Tight"').catch(() => {}) : Promise.resolve();
-  const spawn = (d, anywhere) => {
-    d.x = rnd(0, W); d.y = rnd(0, H); d.t = []; d.life = 0; d.a = 0; d.vx = 0; d.vy = 0; d.ph = rnd(0, 6.283); d.ping = -rnd(0, 45);
-    if (!anywhere) { d.life = 0; }
+  const spawn = (d) => {
+    d.x = rnd(0, W); d.y = rnd(0, H); d.a = 0; d.ping = -rnd(0, 45);
     return d;
   };
   // a divergence-free "wind" (curl of a stream function), so drones swirl without bunching up
@@ -113,7 +106,7 @@
     W = r.width; H = r.height; S = Math.min(1.15, Math.min(W, H) / 480);
     cv.width = W * dpr; cv.height = H * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (first) drones = Array.from({ length: N }, () => spawn({}, true));
+    if (first) drones = Array.from({ length: N }, () => spawn({}));
     VW = innerWidth; VH = innerHeight; sw.width = VW * dpr; sw.height = VH * dpr; sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     syncRect();
     fontsReady.then(layout);
@@ -121,7 +114,7 @@
   function layout() {
     buildTargets();
     if (!still) { cycleNo = -1; micro = []; }
-    if (still) { ta = 1; initMicro(); micro.forEach((m) => { m.x = m.tx + ox; m.y = m.ty + oy; m.a = -Math.PI / 2; m.al = 1; }); draw(); drawMicro(); }
+    if (still) { ta = 1; initMicro(); micro.forEach((m) => { m.x = m.tx + ox; m.y = m.ty + oy; m.al = 1; }); draw(); drawMicro(); }
   }
 
   // click (or tap) to broadcast: the message hops from node to node, only along links that exist
@@ -155,7 +148,6 @@
       const c = clock % CYCLE, n = Math.floor(clock / CYCLE);
       if (c >= IN && cycleNo !== n) { cycleNo = n; initMicro(); }
       if (c < IN) { if (micro.length) micro = []; } else updateMicro(c);
-      if (cap) cap.classList.toggle('on', c > IN + FLY - 1 && c < IN + FLY + HOLD + 1);
     }
     const SPEED = 42 * S;
     // personal space: drones nudge away from close neighbours so the flock never bunches
@@ -179,18 +171,14 @@
       // turn smoothly toward the desired heading
       const ta = Math.atan2(vy, vx); let da = ta - d.a; da = Math.atan2(Math.sin(da), Math.cos(da));
       d.a += da * Math.min(1, dt * 3);
-      const sp = Math.hypot(vx, vy)
-      d.vx = Math.cos(d.a) * sp; d.vy = Math.sin(d.a) * sp;
-      d.x += d.vx * dt; d.y += d.vy * dt;
-      d.t.push(d.x, d.y); if (d.t.length > TRAIL * 2) d.t.splice(0, 2);
-      d.life += dt; d.ping += dt; if (d.ping > 1.8) d.ping = -rnd(25, 55);
+      const sp = Math.hypot(vx, vy);
+      d.x += Math.cos(d.a) * sp * dt; d.y += Math.sin(d.a) * sp * dt;
+      d.ping += dt; if (d.ping > 1.8) d.ping = -rnd(25, 55);
       const M = 36; // leave one side of the screen, come back in on the other, like the wind is a loop
-      if (d.x < -M) { d.x += W + 2 * M; d.t = []; } else if (d.x > W + M) { d.x -= W + 2 * M; d.t = []; }
-      if (d.y < -M) { d.y += H + 2 * M; d.t = []; } else if (d.y > H + M) { d.y -= H + 2 * M; d.t = []; }
+      if (d.x < -M) d.x += W + 2 * M; else if (d.x > W + M) d.x -= W + 2 * M;
+      if (d.y < -M) d.y += H + 2 * M; else if (d.y > H + M) d.y -= H + 2 * M;
     }
   }
-
-  const edge = (x, y) => Math.max(0, Math.min(1, Math.min(x, W - x, y, H - y) / (46 * S)));
 
   // a sensor network: each node only sees the ones in range, and a faint link shows who can see whom
   function draw() {

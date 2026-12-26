@@ -1,5 +1,5 @@
 @view-transition { navigation: auto; }
-:root { --bg:#f4f1ea; --ink:#1a1916; --muted:#77716a; --line:#dcd6c9; --accent:#2f5fd0; }
+:root { --bg:#f4f1ea; --ink:#1a1916; --muted:#77716a; --accent:#2f5fd0; }
 *, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
 html { color-scheme:light; }
 /* one size, one weight, everywhere (the name is the only exception) */
@@ -22,7 +22,6 @@ p + p { margin-top:.5em; }
 .list li { max-width:600px; margin-bottom:2.2em; }
 .note { display:grid; grid-template-columns:9.5rem minmax(0,1fr); gap:0 24px; margin-bottom:2.2em; }
 .meta { color:var(--muted); }
-.page h2 { display:block; }
 .list p, .note p { margin-top:.3em; }
 /* notes list + note pages */
 .note > div { min-width:0; }
@@ -42,10 +41,7 @@ footer span { color:var(--muted); }
   header { flex-direction:column; gap:10px; padding:24px 0; }
   .name { font-size:1.6rem; }
   nav { gap:20px; }
-  .page { padding-top:6vh; }
   .note { grid-template-columns:1fr; gap:.15em; }
-  
-  
 }
 .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 #swarm { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:5; }
@@ -59,9 +55,8 @@ footer span { color:var(--muted); }
 .home-page .copy { left:36px; bottom:84px; max-width:25rem; }
 .home-page footer { left:36px; bottom:36px; padding:0; }
 @media (max-width:720px) {
-  .home-page header { top:22px; left:18px; gap:10px; }
-  .home-page .copy { left:18px; right:18px; bottom:68px; max-width:none; }
-  .home-page footer { left:18px; bottom:24px; }
+  .home-page header { gap:10px; }
+  .home-page .copy { max-width:none; }
 }
 
 /* phones: bigger tap targets, notches, landscape */

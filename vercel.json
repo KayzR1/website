@@ -1,4 +1,21 @@
 {
+  "redirects": [
+    {
+      "source": "/books.html",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/movies.html",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/thoughts.html",
+      "destination": "/notes.html",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/admin",
