@@ -3,7 +3,7 @@ name: Build pages
 on:
   push:
     branches: [main]
-    paths: ['projects.json', 'notes/*.md', 'scripts/**', 'api/_lib/note-format.js']
+    paths: ['projects.json', 'notes/*.md', 'projects/*.md', 'scripts/**', 'api/_lib/note-format.js']
 permissions:
   contents: write
 # One build at a time. Quick back-to-back publishes queue instead of colliding.

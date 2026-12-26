@@ -93,7 +93,7 @@ const edDirty = () => !!ed && (snap(ed.f) !== ed.orig || (ed.kind === 'new' && e
 function saveEdRescue() {
   if (!ed) return;
   if (!edDirty() || !hasContent()) return clearRescue();
-  try { localStorage.setItem(RESCUE, JSON.stringify({ kind: ed.kind, slug: ed.slug, sha: ed.sha, f: ed.f, orig: ed.orig, slugTouched: ed.slugTouched })); } catch { /* storage full or blocked */ }
+  try { localStorage.setItem(RESCUE, JSON.stringify({ space: ed.space, kind: ed.kind, slug: ed.slug, sha: ed.sha, f: ed.f, orig: ed.orig, slugTouched: ed.slugTouched })); } catch { /* storage full or blocked */ }
 }
 function savePjRescue() { try { if (pjDirty()) sessionStorage.setItem(RESCUE_PJ, JSON.stringify({ sha: pj.sha, list: pj.list })); } catch { /* storage full or blocked */ } }
 const clearRescue = () => { try { localStorage.removeItem(RESCUE); } catch { /* ignore */ } };
@@ -179,8 +179,8 @@ function ideaBox(taken) {
 function showFail(e) {
   main.replaceChildren(h('h1', {}, 'Could not load'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: showList }, 'Try again'));
 }
-async function openExisting(kind, slug) {
-  try { const { note } = await request(`/api/notes?op=get&kind=${encodeURIComponent(kind)}&slug=${encodeURIComponent(slug)}`); startEditor(note); }
+async function openExisting(kind, slug, space = 'notes') {
+  try { const { note } = await request(`/api/notes?op=get&space=${space}&kind=${encodeURIComponent(kind)}&slug=${encodeURIComponent(slug)}`); startEditor({ ...note, space }); }
   catch (e) {
     if (e.code === 'unreadable') { notice('err', e.message, h('button', { class: 'btn danger', type: 'button', onclick: () => removeBroken(kind, slug) }, 'Delete it')); } else if (!ended) notice('err', e.message);
   }
@@ -194,10 +194,10 @@ async function removeBroken(kind, slug) {
 
 /* ---------- editor ---------- */
 function startEditor(n, restored) {
-  if (restored) { ed = { kind: n.kind, slug: n.slug, sha: n.sha, f: n.f, orig: n.orig, slugTouched: n.slugTouched }; }
+  if (restored) { ed = { space: n.space || 'notes', kind: n.kind, slug: n.slug, sha: n.sha, f: n.f, orig: n.orig, slugTouched: n.slugTouched }; }
   else {
     const f = { title: n.title, date: n.date.length === 7 ? n.date + '-01' : n.date, monthOnly: n.date.length === 7, body: n.body };
-    ed = { kind: n.kind, slug: n.slug || '', sha: n.sha, f, orig: snap(f), slugTouched: false };
+    ed = { space: n.space || 'notes', kind: n.kind, slug: n.slug || '', sha: n.sha, f, orig: snap(f), slugTouched: false };
   }
   drawEditor();
 }
@@ -205,7 +205,7 @@ function startEditor(n, restored) {
 const timeNow = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 function renderState() {
   const st = $('#state'); if (!st || !ed) return;
-  st.textContent = (ed.kind === 'new' ? 'New note' : ed.kind === 'draft' ? 'Draft' : 'Published') + (edDirty() ? ' · unsaved changes' : ed.autoAt ? ` · autosaved ${ed.autoAt}` : '') + (ed.autoErr ? ` · ${ed.autoErr}` : '');
+  st.textContent = (ed.kind === 'new' ? (ed.space === 'projects' ? 'New page' : 'New note') : ed.kind === 'draft' ? 'Draft' : 'Published') + (edDirty() ? ' · unsaved changes' : ed.autoAt ? ` · autosaved ${ed.autoAt}` : '') + (ed.autoErr ? ` · ${ed.autoErr}` : '');
 }
 // never for a published note, and only when the note could be saved as a draft right now
 const draftReady = () => { const v = fromFields(ed.f); return !!v.title.trim() && /^\d{4}-\d{2}(-\d{2})?$/.test(v.date) && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(ed.slug) && ed.slug.length <= 60; };
@@ -214,7 +214,7 @@ function autosaveDraft() {
   const mine = ed, v = fromFields(mine.f), sentSnap = snap(mine.f);
   autoRun = (async () => {
     try {
-      const r = await request('/api/notes', { action: 'save', slug: mine.slug, title: v.title, date: v.date, body: v.body, sha: mine.kind === 'draft' ? mine.sha : undefined });
+      const r = await request('/api/notes', { action: 'save', space: mine.space, slug: mine.slug, title: v.title, date: v.date, body: v.body, sha: mine.kind === 'draft' ? mine.sha : undefined });
       if (ed !== mine) return;
       mine.kind = 'draft'; mine.sha = r.saved.sha; mine.orig = sentSnap; mine.slugTouched = false; mine.autoErr = ''; mine.autoAt = timeNow();
       const slugBox = $('#f-slug'); if (slugBox) slugBox.readOnly = true; // the address is fixed once the draft exists
@@ -229,9 +229,9 @@ function autosaveDraft() {
 }
 
 function drawEditor() {
-  const f = ed.f;
+  const f = ed.f; const isPage = ed.space === 'projects'; // a project's page, not a note
   auto?.stop(); auto = createAutosaver({ localMs: LOCAL_MS, serverMs: SERVER_MS, quietMs: Math.min(5000, SERVER_MS), saveLocal: saveEdRescue, eligible: canAutosave, saveServer: autosaveDraft });
-  const title = h('input', { type: 'text', id: 'f-title', value: f.title, maxlength: 120, autocomplete: 'off', oninput: () => { f.title = title.value; if (ed.kind === 'new' && !ed.slugTouched) { ed.slug = slugify(f.title); slug.value = ed.slug; } changed(); } });
+  const title = h('input', { type: 'text', id: 'f-title', value: f.title, maxlength: 120, autocomplete: 'off', oninput: () => { f.title = title.value; if (ed.kind === 'new' && ed.space === 'notes' && !ed.slugTouched) { ed.slug = slugify(f.title); slug.value = ed.slug; } changed(); } });
   const date = h('input', { type: 'date', id: 'f-date', value: f.date, required: true, oninput: () => { f.date = date.value; changed(); } });
   const month = h('input', { type: 'checkbox', id: 'f-month', checked: f.monthOnly, onchange: () => { f.monthOnly = month.checked; changed(); } });
   const slug = h('input', { type: 'text', id: 'f-slug', value: ed.slug, maxlength: 60, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', oninput: () => { if (ed.kind !== 'new') return; ed.slug = slug.value; ed.slugTouched = true; changed(); } });
@@ -249,14 +249,14 @@ function drawEditor() {
   const tabEdit = h('button', { type: 'button', id: 'tab-edit', role: 'tab', 'aria-selected': 'true', onclick: () => tab('edit') }, 'Edit');
   const tabPrev = h('button', { type: 'button', id: 'tab-preview', role: 'tab', 'aria-selected': 'false', onclick: () => tab('preview') }, 'Preview');
   const wrap = h('div', { class: 'editor', 'data-tab': 'edit' },
-    h('div', { class: 'bar' }, h('button', { class: 'linklike', type: 'button', onclick: async () => { if (await leaveEditor()) showList(); } }, '← All notes'),
+    h('div', { class: 'bar' }, h('button', { class: 'linklike', type: 'button', onclick: async () => { if (await leaveEditor()) (isPage ? showProjects : showList)(); } }, isPage ? '← Projects' : '← All notes'),
       h('span', { class: 'meta', id: 'state' })),
     h('div', { class: 'fields' },
       h('div', {}, h('label', { for: 'f-title' }, 'Title'), title),
       h('div', { class: 'two' }, h('div', {}, h('label', { for: 'f-date' }, 'Date'), date), h('label', { class: 'check', for: 'f-month' }, month, 'Month only')),
-      ed.kind === 'new'
+      ed.kind === 'new' && ed.space === 'notes' // a project page has its project's address
         ? h('div', {}, h('label', { for: 'f-slug' }, 'Address (cannot change after saving)'), slug, h('div', { class: 'slug', id: 'slug-hint' }))
-        : h('div', { class: 'slug' }, `/notes/${ed.slug}.html`)),
+        : h('div', { class: 'slug' }, `/${ed.space}/${ed.slug}.html`)),
     h('div', { class: 'tabs', role: 'tablist' }, tabEdit, tabPrev),
     h('div', { class: 'panes' }, paneEdit, prev),
     h('div', { class: 'actions' },
@@ -271,9 +271,9 @@ function drawEditor() {
     prev.replaceChildren(h('div', { class: 'meta' }, f.date ? pretty(f.monthOnly ? f.date.slice(0, 7) : f.date) : ''), h('h1', { class: 'note-title' }, f.title || 'Untitled'));
     const box = h('div'); box.innerHTML = render(f.body).join('\n'); // markup comes from the escaping renderer
     box.querySelectorAll('a').forEach((a) => { a.target = '_blank'; a.rel = 'noopener noreferrer'; }); // a click must not leave the editor
-    box.querySelectorAll('img').forEach((im) => { const m = IMAGE_SRC.exec(im.getAttribute('src')); if (m) im.src = `/api/images?slug=${m[1]}&name=${m[2]}`; }); // not published yet: show it from the private copy
+    box.querySelectorAll('img').forEach((im) => { const m = IMAGE_SRC.exec(im.getAttribute('src')); if (m) im.src = `/api/images?space=${m[1]}&slug=${m[2]}&name=${m[3]}`; }); // not published yet: show it from the private copy
     prev.append(box);
-    const hint = $('#slug-hint'); if (hint) hint.textContent = `/notes/${ed.slug || '…'}.html`;
+    const hint = $('#slug-hint'); if (hint) hint.textContent = `/${ed.space}/${ed.slug || '…'}.html`;
     renderState(); queueFit();
     if (!initial) auto.touch();
   }
@@ -320,7 +320,7 @@ let addingPictures = false;
 async function addPictures(files, box, changed) {
   files = files.filter((f) => f.type.startsWith('image/') || /\.(svgz?|heic|heif|jpe?g|png|webp|gif)$/i.test(f.name));
   if (!files.length || addingPictures || ended || !ed) return;
-  if (ed.kind === 'new') { notice('warn', 'Save the draft first, then add pictures. They are stored with the note.'); return; }
+  if (ed.kind === 'new') { notice('warn', 'Save the draft first, then add pictures. They are stored with the page.'); return; }
   addingPictures = true; const slug = ed.slug; const btn = $('#add-picture'); if (btn) btn.disabled = true;
   try {
     for (const file of files) {
@@ -328,7 +328,7 @@ async function addPictures(files, box, changed) {
       let bytes; try { bytes = await preparePicture(file); } catch (e) { notice('err', `${file.name || 'Picture'}: ${e.message}`); continue; }
       const alt = await askAlt(file.name || 'Picture'); if (alt === null) continue;
       try {
-        const r = await request(`/api/images?slug=${encodeURIComponent(slug)}`, null, bytes);
+        const r = await request(`/api/images?space=${ed.space}&slug=${encodeURIComponent(slug)}`, null, bytes);
         if (!ed || ed.slug !== slug) break;
         const at = box.selectionStart ?? box.value.length, before = box.value.slice(0, at).replace(/\s+$/, ''), after = box.value.slice(box.selectionEnd ?? at).replace(/^\s+/, '');
         const md = `![${altText(alt)}](${r.path})`;
@@ -341,7 +341,7 @@ async function addPictures(files, box, changed) {
 
 function payload(extra) {
   const v = fromFields(ed.f);
-  return { slug: ed.slug, title: v.title, date: v.date, body: v.body, ...extra };
+  return { space: ed.space, slug: ed.slug, title: v.title, date: v.date, body: v.body, ...extra };
 }
 async function act(fn) {
   if (busy || ended) return;
@@ -379,26 +379,26 @@ const publish = () => act(async () => {
   const r = await request('/api/notes', payload({ action: 'publish', from, sha: ed.sha }));
   adopt(r.saved); drawEditor();
   if (r.warning) notice('warn', r.warning);
-  track({ mode: 'live', slug: r.saved.slug, title: r.saved.title, date: r.saved.date, body: r.saved.body, verb: from === 'note' ? 'Updated' : 'Published' });
+  track({ mode: 'live', space: ed.space, slug: r.saved.slug, title: r.saved.title, date: r.saved.date, body: r.saved.body, verb: from === 'note' ? 'Updated' : 'Published' });
 });
 const unpublish = () => act(async () => {
-  const msg = `Unpublish "${ed.f.title}"?\n\nThe page, its list entry and its sitemap entry are removed from the site, and the note becomes a draft.\n\nOld versions stay in the website repository's public Git history, so anyone can still read them there.` + (isDirty() ? '\n\nUnsaved changes in the editor will be discarded.' : '');
+  const msg = `Unpublish "${ed.f.title}"?\n\n${ed.space === 'projects' ? 'The page and its sitemap entry are removed from the site, the Read more link leaves the Projects page, and the page becomes a draft.' : 'The page, its list entry and its sitemap entry are removed from the site, and the note becomes a draft.'}\n\nOld versions stay in the website repository's public Git history, so anyone can still read them there.` + (isDirty() ? '\n\nUnsaved changes in the editor will be discarded.' : '');
   if (!(await confirmBox(msg, 'Unpublish'))) return;
-  const slug = ed.slug; const title = ed.f.title;
-  await request('/api/notes', { action: 'unpublish', slug, sha: ed.sha });
+  const { slug, space } = ed; const title = ed.f.title;
+  await request('/api/notes', { action: 'unpublish', space, slug, sha: ed.sha });
   clearNotices(); ed.orig = snap(ed.f); // leaving on purpose
-  await openExisting('draft', slug);
-  track({ mode: 'gone', slug, title, verb: 'Unpublished' });
+  await openExisting('draft', slug, space);
+  track({ mode: 'gone', space, slug, title, verb: 'Unpublished' });
 });
 const remove = () => act(async () => {
   const live = ed.kind === 'note';
   const msg = `Delete "${ed.f.title}"? This cannot be undone here.` + (live ? '\n\nIt will also be removed from the live site. Old versions stay in the website repository\'s public Git history.' : '');
   if (!(await confirmBox(msg, 'Delete'))) return;
-  const { slug, kind } = ed; const title = ed.f.title;
-  await request('/api/notes', { action: 'delete', kind, slug, sha: ed.sha });
-  ed.orig = snap(ed.f); closeEditor(); await showList();
+  const { slug, kind, space } = ed; const title = ed.f.title;
+  await request('/api/notes', { action: 'delete', kind, space, slug, sha: ed.sha });
+  ed.orig = snap(ed.f); closeEditor(); await (space === 'projects' ? showProjects() : showList());
   notice('ok', `Deleted "${title}".`);
-  if (live) track({ mode: 'gone', slug, title, verb: 'Deleted' });
+  if (live) track({ mode: 'gone', space, slug, title, verb: 'Deleted' });
 });
 
 /* ---------- projects ---------- */
@@ -408,6 +408,14 @@ async function showProjects() {
   try { d = await request('/api/projects'); } catch (e) { return main.replaceChildren(sectionTabs('projects'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: showProjects }, 'Try again')); }
   pj = { sha: d.sha, origin: d.origin, list: d.projects, orig: pjSnap(d.projects), open: new Set(d.projects.filter((p) => p.new).map((p) => p.slug)) };
   drawProjects();
+}
+// Write or edit the page that belongs to a project. A new one starts with the four headings and nothing else.
+const PAGE_HEADINGS = ['The problem', 'How it works', 'What broke', "What I'd do differently"];
+async function openPage(p) {
+  if (pjDirty() && !(await confirmBox('You have unsaved project changes. Leave and lose them?', 'Discard changes'))) return;
+  pj = null; clearRescuePj();
+  if (p.page) return openExisting(p.page === 'published' ? 'note' : 'draft', p.slug, 'projects');
+  startEditor({ space: 'projects', kind: 'new', slug: p.slug, title: p.name, date: today(), body: PAGE_HEADINGS.map((t) => `## ${t}\n\n`).join('\n') });
 }
 const pjPayload = () => pj.list.map((p) => ({ slug: p.slug, name: p.name, url: p.url, live: p.live || '', website: p.website, readme: p.readme, hidden: p.hidden, new: p.new }));
 async function copyText(t) {
@@ -428,14 +436,21 @@ function drawProjects() {
     };
     const nm = h('span', { class: 'nm' }, p.name || p.slug);
     const d = h('details', { class: `proj${p.hidden ? ' is-hidden' : ''}`, open: pj.open.has(p.slug), ontoggle: () => { d.open ? pj.open.add(p.slug) : pj.open.delete(p.slug); } },
-      h('summary', {}, nm, p.new && h('span', { class: 'badge new' }, 'New'), p.hidden && h('span', { class: 'badge hid' }, 'Hidden')),
+      h('summary', {}, nm, p.new && h('span', { class: 'badge new' }, 'New'), p.hidden && h('span', { class: 'badge hid' }, 'Hidden'), p.page && h('span', { class: 'badge' }, p.page === 'published' ? 'Page' : 'Page draft')),
       h('div', { class: 'body' },
         field('name', 'Name'), field('url', 'Link'), field('live', 'Live link (optional)'),
         field('website', 'Website blurb', true), field('readme', 'GitHub README line', true),
+        h('div', { class: 'row page-row' },
+          h('span', { class: 'meta' }, p.page === 'published' ? ['Page: ', h('a', { href: `/projects/${p.slug}.html`, target: '_blank', rel: 'noopener' }, `/projects/${p.slug}.html`)] : p.page ? 'Page: draft, not on the site' : 'No page yet'),
+          h('span', { class: 'spacer' }),
+          h('button', { class: 'btn', type: 'button', onclick: () => openPage(p) }, p.page ? 'Edit page' : 'Write page')),
         h('div', { class: 'row' },
           h('button', { class: 'btn', type: 'button', disabled: i === 0, 'aria-label': `Move ${p.name} up`, onclick: () => move(i, -1) }, '↑ Up'),
           h('button', { class: 'btn', type: 'button', disabled: i === L.length - 1, 'aria-label': `Move ${p.name} down`, onclick: () => move(i, 1) }, '↓ Down'),
-          h('button', { class: 'btn', type: 'button', onclick: () => { p.hidden = !p.hidden; drawProjects(); } }, p.hidden ? 'Unhide' : 'Hide'),
+          h('button', { class: 'btn', type: 'button', onclick: async () => {
+            if (!p.hidden && p.page === 'published' && !(await confirmBox(`Hide "${p.name}"?\n\nIts page comes down from the site when you click Save changes. The text is kept as a draft.`, 'Hide'))) return;
+            p.hidden = !p.hidden; drawProjects();
+          } }, p.hidden ? 'Unhide' : 'Hide'),
           p.new && h('button', { class: 'btn', type: 'button', onclick: () => { p.new = false; drawProjects(); } }, 'Reviewed')),
         h('div', { class: 'row' },
           h('button', { class: 'btn', type: 'button', onclick: async () => {
@@ -446,7 +461,7 @@ function drawProjects() {
           } }, 'Copy LinkedIn text'),
           h('span', { class: 'spacer' }),
           h('button', { class: 'btn danger', type: 'button', onclick: async () => {
-            const msg = `Delete "${p.name}" from the site?\n\nIt is removed from the Projects page and the GitHub README, and the hourly sync will not add it back. Hide it instead if you might want it again.\n\nOld versions stay in the website repository's public Git history.\n\nClick Save changes to apply.`;
+            const msg = `Delete "${p.name}" from the site?\n\nIt is removed from the Projects page and the GitHub README, and the hourly sync will not add it back. Hide it instead if you might want it again.${p.page ? `\n\nIts ${p.page === 'published' ? 'published page' : 'draft page'} and pictures are deleted with it, which cannot be undone. Hiding keeps the text as a draft.` : ''}\n\nOld versions stay in the website repository's public Git history.\n\nClick Save changes to apply.`;
             if (!(await confirmBox(msg, 'Delete'))) return;
             L.splice(L.indexOf(p), 1); pj.open.delete(p.slug); drawProjects();
           } }, 'Delete'))));
@@ -475,6 +490,8 @@ const saveProjects = () => act(async () => {
   track({ mode: 'projects', items: r.projects.filter((p) => !p.hidden), verb: 'Saved' });
   if (r.readme.problem) notice('warn', `Saved. The GitHub README was not updated: ${r.readme.problem}`);
   else follow('readme', 'GitHub README', r.readme.after).catch(fail); // not awaited: the buttons come back while it runs
+  if (r.pagesDown.length) notice('ok', r.pagesDown.map((x) => (x.how === 'hidden' ? `"${x.name}": its page came down and is kept as a draft.` : `"${x.name}": its page was deleted.`)).join(' '));
+  for (const w of r.warnings) notice('warn', w);
 });
 
 /* ---------- sync now: start the workflows, show how they get on ---------- */
@@ -531,10 +548,11 @@ async function fetchText(url) {
 async function isLive(j) {
   if (j.mode === 'projects') { // the saved list, rendered exactly as the build renders it
     const page = await fetchText('/projects.html');
-    return page.status === 200 && (j.items.length ? page.text.includes(j.items.map(projectItem).join('\n')) : !page.text.includes('<li id='));
+    return page.status === 200 && (j.items.length ? page.text.includes(j.items.map((p) => projectItem(p, { page: p.page === 'published' })).join('\n')) : !page.text.includes('<li id='));
   }
-  const [page, list] = [await fetchText(`/notes/${j.slug}.html`), await fetchText('/notes.html')];
-  const linked = list.text.includes(`href="/notes/${j.slug}.html"`);
+  const space = j.space || 'notes'; // a project page is linked from the Projects page, a note from the Notes page
+  const [page, list] = [await fetchText(`/${space}/${j.slug}.html`), await fetchText(space === 'projects' ? '/projects.html' : '/notes.html')];
+  const linked = list.text.includes(`href="/${space}/${j.slug}.html"`);
   if (j.mode === 'gone') return page.status === 404 && list.status === 200 && !linked;
   // the page must hold THIS version: same rendering as the build, not just "the URL loads"
   return page.status === 200 && linked
@@ -543,7 +561,7 @@ async function isLive(j) {
     && page.text.includes(renderBody(j.body));
 }
 function track(j) {
-  const link = j.mode === 'projects' ? '/projects.html' : `/notes/${j.slug}.html`;
+  const link = j.mode === 'projects' ? '/projects.html' : `/${j.space || 'notes'}/${j.slug}.html`;
   const el = notice('info keep', `${j.verb}. Waiting for the site to rebuild…`);
   const set = (cls, ...kids) => { el.className = `notice ${cls} keep`; el.replaceChildren(...kids.flat(), h('button', { class: 'linklike x', type: 'button', onclick: () => el.remove() }, 'Dismiss')); };
   (async () => {

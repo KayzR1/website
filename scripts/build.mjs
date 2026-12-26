@@ -57,10 +57,50 @@ ${main}
 `;
 }
 
+// ---------- pages written in /admin: notes/<slug>.md and projects/<slug>.md ----------
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function parsePage(dir, file) {
+  const slug = file.replace(/\.md$/, '');
+  if (!fmt.SLUG_RE.test(slug) || slug.length > fmt.MAX_SLUG) throw new Error('file name must be a lowercase slug');
+  const { title, date, body } = fmt.parse(fs.readFileSync(path.join(root, dir, file), 'utf8'));
+  const [y, mo, d] = date.split('-');
+  const shown = d ? `${MONTHS[+mo - 1]} ${+d}, ${y}` : `${MONTHS[+mo - 1]} ${y}`;
+  const first = plain(firstText(body));
+  const preview = first.length > 160 ? first.slice(0, 160).replace(/\s+\S*$/, '') + '…' : first;
+  return { slug, title, date, shown, body, preview };
+}
+// one bad page is skipped with a warning; it never stops the others from building
+const pagesIn = (dir) => (fs.existsSync(path.join(root, dir)) ? fs.readdirSync(path.join(root, dir)) : []).filter((f) => f.endsWith('.md')).flatMap((f) => {
+  try { return [parsePage(dir, f)]; } catch (e) { console.log(`::warning file=${dir}/${f}::Skipped ${dir}/${f}: ${e.message}`); return []; }
+});
+const removeStale = (dir, keep) => { for (const f of fs.existsSync(path.join(root, dir)) ? fs.readdirSync(path.join(root, dir)) : []) if (f.endsWith('.html') && !keep.some((n) => `${n.slug}.html` === f)) fs.unlinkSync(path.join(root, dir, f)); };
+
 // ---------- projects ----------
 const data = JSON.parse(read('projects.json'));
 const shown = projects.visible(data); // hidden projects stay in projects.json but not on the site
-const items = shown.map(projectItem).join('\n');
+
+// A project page shows only while its project is shown: hiding or deleting the project takes the page down at the next build.
+const projectPages = pagesIn('projects').filter((n) => {
+  if (shown.some((p) => p.slug === n.slug)) return true;
+  console.log(`::warning file=projects/${n.slug}.md::Skipped projects/${n.slug}.md: no shown project has this address`); return false;
+}).sort((a, b) => a.slug.localeCompare(b.slug));
+removeStale('projects', projectPages);
+for (const n of projectPages) {
+  const p = shown.find((x) => x.slug === n.slug);
+  write(`projects/${n.slug}.html`, page({
+    title: `${n.title} · Kartavya Hirani`,
+    description: n.preview || projectsDescription([p]),
+    path: `/projects/${n.slug}.html`, cur: 'projects',
+    main: `    <article class="note-page">
+      <time datetime="${n.date}" class="meta">${n.shown}</time>
+      <h1 class="note-title">${inline(n.title)}</h1>
+${renderBody(n.body)}
+      <p class="more"><a href="/projects.html">All projects</a> · <a href="${esc(p.url)}">${esc(p.name)} on GitHub</a>${p.live ? ` · <a href="${esc(p.live)}">Try it live</a>` : ''}</p>
+    </article>`,
+  }));
+}
+
+const items = shown.map((p) => projectItem(p, { page: projectPages.some((n) => n.slug === p.slug) })).join('\n');
 write('projects.html', page({
   title: 'Projects · Kartavya Hirani',
   description: projectsDescription(shown),
@@ -73,25 +113,8 @@ ${items}
 }));
 
 // ---------- notes ----------
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-function parseNote(file) {
-  const slug = file.replace(/\.md$/, '');
-  if (!fmt.SLUG_RE.test(slug) || slug.length > fmt.MAX_SLUG) throw new Error('file name must be a lowercase slug');
-  const { title, date, body } = fmt.parse(fs.readFileSync(path.join(root, 'notes', file), 'utf8'));
-  const [y, mo, d] = date.split('-');
-  const shown = d ? `${MONTHS[+mo - 1]} ${+d}, ${y}` : `${MONTHS[+mo - 1]} ${y}`;
-  const first = plain(firstText(body));
-  const preview = first.length > 160 ? first.slice(0, 160).replace(/\s+\S*$/, '') + '…' : first;
-  return { slug, title, date, shown, body, preview };
-}
-// one bad note is skipped with a warning; it never stops the others from building
-const notes = fs.readdirSync(path.join(root, 'notes')).filter((f) => f.endsWith('.md')).flatMap((f) => {
-  try { return [parseNote(f)]; } catch (e) { console.log(`::warning file=notes/${f}::Skipped notes/${f}: ${e.message}`); return []; }
-}).sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
-
-// remove stale generated note pages
-const outDir = path.join(root, 'notes');
-for (const f of fs.readdirSync(outDir)) if (f.endsWith('.html') && !notes.some((n) => `${n.slug}.html` === f)) fs.unlinkSync(path.join(outDir, f));
+const notes = pagesIn('notes').sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
+removeStale('notes', notes);
 
 for (const n of notes) {
   write(`notes/${n.slug}.html`, page({
@@ -120,7 +143,7 @@ ${notes.map((n) => `    <article class="note" id="${esc(n.slug)}">
 }));
 
 // ---------- sitemap ----------
-const urls = ['/', '/projects.html', '/notes.html', ...notes.map((n) => `/notes/${n.slug}.html`)];
+const urls = ['/', '/projects.html', ...projectPages.map((n) => `/projects/${n.slug}.html`), '/notes.html', ...notes.map((n) => `/notes/${n.slug}.html`)];
 write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((u) => `<url><loc>${cfg.origin}${u}</loc></url>`).join('\n')}
@@ -128,4 +151,4 @@ ${urls.map((u) => `<url><loc>${cfg.origin}${u}</loc></url>`).join('\n')}
 `);
 // ---------- feed ----------
 write('feed.xml', feedXml({ origin: cfg.origin, title: 'Kartavya Hirani: Notes', description: 'Half-finished ideas from Kartavya Hirani.', notes }));
-console.log(`built ${shown.length} projects, ${notes.length} notes`);
+console.log(`built ${shown.length} projects, ${notes.length} notes, ${projectPages.length} project pages`);

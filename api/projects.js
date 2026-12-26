@@ -5,6 +5,8 @@ const { ApiError, json, fail, applySecurity, checkRead, checkWrite, readJson } =
 const { requireSession } = require('./_lib/session');
 const gh = require('./_lib/github');
 const wfs = require('./_lib/workflows');
+const core = require('./_lib/notes-core');
+const { forSpace } = require('./_lib/spaces');
 
 const FILE = 'projects.json';
 const SHA = /^[0-9a-f]{40}$/;
@@ -14,7 +16,40 @@ async function load(c, token) {
   if (!file) throw new ApiError(404, 'not_found', 'projects.json was not found.');
   try { return { sha: file.sha, data: JSON.parse(file.text) }; } catch { throw new ApiError(422, 'unreadable', 'projects.json is not valid JSON. Fix it on GitHub.'); }
 }
-const reply = (c, sha, data) => ({ sha, origin: c.origin, projects: data.projects.map(pf.view) });
+
+// slug -> 'published' | 'draft', for the project pages that exist
+async function pageStatus(c, token) {
+  const cs = forSpace(c, 'projects');
+  const names = async (t) => (await gh.listDir(cs, token, t, t.dir, true)).filter((f) => f.name.endsWith('.md')).map((f) => f.name.slice(0, -3));
+  const out = {};
+  for (const slug of await names(cs.drafts)) out[slug] = 'draft';
+  for (const slug of await names(cs.site)) out[slug] = 'published';
+  return out;
+}
+const reply = (c, sha, data, pages) => ({ sha, origin: c.origin, projects: data.projects.map((p) => ({ ...pf.view(p), page: pages[p.slug] || null })) });
+
+// Hiding a project takes its page down (the text is kept as a draft); deleting it removes the page, its draft and its pictures.
+// The build also skips the page of a hidden or missing project, so a failure here never leaves it on the site.
+async function takeDownPages(c, token, before, after) {
+  const cs = forSpace(c, 'projects'); const now = new Map(after.projects.map((p) => [p.slug, p]));
+  const down = [], warnings = [];
+  for (const p of before.projects) {
+    const n = now.get(p.slug); const how = !n ? 'deleted' : n.hidden && !p.hidden ? 'hidden' : null;
+    if (!how) continue;
+    const at = (t) => gh.getFile(cs, token, t, core.pathOf(t, p.slug));
+    try {
+      const [pub, draft] = [await at(cs.site), await at(cs.drafts)];
+      if (how === 'hidden' && pub) { const r = await core.write(cs, token, { action: 'unpublish', slug: p.slug, sha: pub.sha }); if (r.warning) warnings.push(r.warning); }
+      if (how === 'deleted') {
+        for (const [kind, f] of [['note', pub], ['draft', draft]]) if (f) { const r = await core.write(cs, token, { action: 'delete', kind, slug: p.slug, sha: f.sha }); if (r.warning) warnings.push(r.warning); }
+      }
+      if (how === 'deleted' ? pub || draft : pub) down.push({ slug: p.slug, name: p.name, how });
+    } catch (e) {
+      warnings.push(`The page of "${p.name}" could not be ${how === 'hidden' ? 'moved to drafts' : 'deleted'}${e instanceof ApiError ? ` (${e.message})` : ''}. The site will not show it anyway.`);
+    }
+  }
+  return { down, warnings };
+}
 
 module.exports = async function handler(req, res) {
   try {
@@ -25,7 +60,7 @@ module.exports = async function handler(req, res) {
     else if (req.method === 'POST') checkWrite(req);
     else throw new ApiError(405, 'method', 'Method not allowed.');
     const s = await requireSession(req, res, c);
-    if (req.method === 'GET') { const { sha, data } = await load(c, s.at); return json(res, 200, reply(c, sha, data)); }
+    if (req.method === 'GET') { const { sha, data } = await load(c, s.at); return json(res, 200, reply(c, sha, data, await pageStatus(c, s.at))); }
 
     const b = await readJson(req);
     if (b.action !== 'save') throw new ApiError(400, 'bad_request', 'Unknown action.');
@@ -34,11 +69,12 @@ module.exports = async function handler(req, res) {
     if (sha !== b.sha) throw new ApiError(409, 'conflict', 'projects.json changed on GitHub since you opened it. Nothing was overwritten.');
     let next;
     try { next = pf.applyEdit(data, b.projects); } catch (e) { if (e instanceof pf.ProjectError) throw new ApiError(400, 'invalid', e.message); throw e; }
-    if (JSON.stringify(next) === JSON.stringify(data)) return json(res, 200, { ...reply(c, sha, data), changed: false });
+    if (JSON.stringify(next) === JSON.stringify(data)) return json(res, 200, { ...reply(c, sha, data, await pageStatus(c, s.at)), changed: false });
     const newSha = await gh.putFile(c, s.at, c.site, FILE, pf.serialize(next), 'Edit projects', sha); // GitHub checks the version again here
     // The README in KayzR1/KayzR1 follows projects.json. A refusal here (say, Actions not allowed yet) never undoes the save.
     let readme;
     try { readme = await wfs.start(c, s.at, c.workflows.readme); } catch (e) { readme = { problem: e instanceof ApiError ? e.message : 'The README update could not be started.' }; }
-    return json(res, 200, { ...reply(c, newSha, next), changed: true, readme });
+    const pages = await takeDownPages(c, s.at, data, next);
+    return json(res, 200, { ...reply(c, newSha, next, await pageStatus(c, s.at)), changed: true, readme, pagesDown: pages.down, warnings: pages.warnings });
   } catch (e) { fail(res, e); }
 };

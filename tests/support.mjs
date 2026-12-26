@@ -109,14 +109,14 @@ export async function startMock() {
           if (has && b.sha !== cur) return send(409, { message: `${p} does not match ${cur}` });
           if (!has && b.sha) return send(422, { message: 'sha given for a missing file' });
           const bytes = Buffer.from(b.content, 'base64'); const text = p.includes('/img/') ? bytes : bytes.toString('utf8'); files.set(p, text); // pictures stay binary
-          if (key === 'site' && (p.startsWith('notes/') || p === 'projects.json') && s.onSiteWrite) s.onSiteWrite();
+          if (key === 'site' && (p.startsWith('notes/') || p.startsWith('projects/') || p === 'projects.json') && s.onSiteWrite) s.onSiteWrite();
           return send(has ? 200 : 201, { content: { sha: gitSha(text), path: p } });
         }
         if (req.method === 'DELETE') {
           if (!has) return send(404, { message: 'Not Found' });
           if (b.sha !== cur) return send(409, { message: `${p} does not match ${cur}` });
           files.delete(p);
-          if (key === 'site' && (p.startsWith('notes/') || p === 'projects.json') && s.onSiteWrite) s.onSiteWrite();
+          if (key === 'site' && (p.startsWith('notes/') || p.startsWith('projects/') || p === 'projects.json') && s.onSiteWrite) s.onSiteWrite();
           return send(200, { commit: {} });
         }
       }
@@ -140,15 +140,18 @@ export async function startSite(mock, { buildDelayMs = 300 } = {}) {
   const handlers = { admin: require('../api/admin.js'), notes: require('../api/notes.js'), projects: require('../api/projects.js'), images: require('../api/images.js'), sync: require('../api/sync.js'), auth: require('../api/auth/[action].js') };
 
   let building = null, again = false;
+  const rebuildNow = () => { // what the Build pages workflow does: the sources on GitHub, then scripts/build.mjs
+    for (const sub of ['notes', 'projects']) {
+      if (!fs.existsSync(path.join(dir, sub))) continue;
+      for (const f of fs.readdirSync(path.join(dir, sub)).filter((f) => f.endsWith('.md'))) fs.unlinkSync(path.join(dir, sub, f));
+      fs.rmSync(path.join(dir, sub, 'img'), { recursive: true, force: true });
+    }
+    for (const [p, t] of mock.files.site) if (p.startsWith('notes/') || p.startsWith('projects/') || p === 'projects.json') { fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true }); fs.writeFileSync(path.join(dir, p), t); }
+    execFileSync('node', ['scripts/build.mjs'], { cwd: dir, stdio: 'pipe' });
+  };
   const rebuild = () => {
-    const run = () => {
-      for (const f of fs.readdirSync(path.join(dir, 'notes')).filter((f) => f.endsWith('.md'))) fs.unlinkSync(path.join(dir, 'notes', f));
-      fs.rmSync(path.join(dir, 'notes', 'img'), { recursive: true, force: true });
-      for (const [p, t] of mock.files.site) if (p.startsWith('notes/') || p === 'projects.json') { fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true }); fs.writeFileSync(path.join(dir, p), t); }
-      execFileSync('node', ['scripts/build.mjs'], { cwd: dir, stdio: 'pipe' });
-    };
     if (building) { again = true; return; }
-    building = setTimeout(() => { building = null; run(); if (again) { again = false; rebuild(); } }, buildDelayMs);
+    building = setTimeout(() => { building = null; rebuildNow(); if (again) { again = false; rebuild(); } }, buildDelayMs);
   };
   mock.onSiteWrite = rebuild;
 
@@ -163,7 +166,7 @@ export async function startSite(mock, { buildDelayMs = 300 } = {}) {
     res.writeHead(200, h); res.end(fs.readFileSync(file));
   });
   const port = await listen(srv);
-  const site = { url: `http://127.0.0.1:${port}`, dir, origin: `http://127.0.0.1:${port}`, rebuildNow: () => { for (const f of fs.readdirSync(path.join(dir, 'notes')).filter((f) => f.endsWith('.md'))) fs.unlinkSync(path.join(dir, 'notes', f)); fs.rmSync(path.join(dir, 'notes', 'img'), { recursive: true, force: true }); for (const [p2, t] of mock.files.site) if (p2.startsWith('notes/') || p2 === 'projects.json') { fs.mkdirSync(path.dirname(path.join(dir, p2)), { recursive: true }); fs.writeFileSync(path.join(dir, p2), t); } execFileSync('node', ['scripts/build.mjs'], { cwd: dir, stdio: 'pipe' }); }, close: () => new Promise((r) => { srv.closeAllConnections?.(); srv.close(r); }) };
+  const site = { url: `http://127.0.0.1:${port}`, dir, origin: `http://127.0.0.1:${port}`, rebuildNow, close: () => new Promise((r) => { srv.closeAllConnections?.(); srv.close(r); }) };
   const secret = crypto.randomBytes(32).toString('base64');
   Object.assign(process.env, {
     ADMIN_SITE_ORIGIN: site.origin, ADMIN_GITHUB_API: mock.url, ADMIN_GITHUB_WEB: mock.url,

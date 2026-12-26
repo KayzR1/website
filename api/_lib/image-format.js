@@ -9,7 +9,7 @@ const MAX_SIDE = 4096;
 const MAX_PER_NOTE = 20;
 const NOTE = '[a-z0-9]+(?:-[a-z0-9]+)*';
 const NAME_RE = /^[a-f0-9]{16}\.(?:jpg|png)$/;
-const IMG = new RegExp(`!\\[([^\\]]*)\\]\\(\\/notes\\/img\\/(${NOTE})\\/([a-f0-9]{16}\\.(?:jpg|png))\\)`, 'g');
+const IMG = new RegExp(`!\\[([^\\]]*)\\]\\(\\/(notes|projects)\\/img\\/(${NOTE})\\/([a-f0-9]{16}\\.(?:jpg|png))\\)`, 'g');
 class ImageError extends Error {}
 
 function jpeg(b) {
@@ -72,7 +72,7 @@ function inspect(buf) {
   return { ext: isJpeg ? 'jpg' : 'png', type: isJpeg ? 'image/jpeg' : 'image/png', ...size };
 }
 
-// every note picture a note's text points at (not in code), as { note, name }: same rules as scripts/markdown.mjs imageRefs
+// every picture a page's text points at (not in code), as { space, note, name }: same rules as scripts/markdown.mjs imageRefs
 function scan(md) {
   const text = []; let code = false;
   for (const line of String(md).replace(/\r\n/g, '\n').split('\n')) { // same fence rules as the renderer
@@ -80,8 +80,10 @@ function scan(md) {
     if (/^ {0,3}```\s*([A-Za-z0-9_+#.-]*)[^`]*$/.test(line)) { code = true; continue; }
     text.push(line);
   }
-  return [...text.join('\n').replace(/`[^`]+`/g, ' ').matchAll(IMG)].map((m) => ({ note: m[2], name: m[3] }));
+  return [...text.join('\n').replace(/`[^`]+`/g, ' ').matchAll(IMG)].map((m) => ({ space: m[2], note: m[3], name: m[4] }));
 }
-const refs = (md, slug) => [...new Set(scan(md).filter((r) => r.note === slug).map((r) => r.name))];
-const foreign = (md, slug) => scan(md).filter((r) => r.note !== slug).length;
+// space is 'notes' or 'projects': a picture belongs to one page of one of them
+const mine = (r, slug, space) => r.note === slug && r.space === space;
+const refs = (md, slug, space) => [...new Set(scan(md).filter((r) => mine(r, slug, space)).map((r) => r.name))];
+const foreign = (md, slug, space) => scan(md).filter((r) => !mine(r, slug, space)).length;
 module.exports = { MAX_BYTES, MAX_SIDE, MAX_PER_NOTE, NAME_RE, ImageError, inspect, refs, foreign };

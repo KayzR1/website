@@ -29,8 +29,8 @@ const warn = (n, where, slug) => (n ? `${n} picture${n > 1 ? 's' : ''} could not
 
 // before the note text is published: the pictures it uses must be public. Throws (and changes nothing public) if one is missing.
 async function promote(c, token, slug, body) {
-  if (imgfmt.foreign(body, slug)) throw new ApiError(400, 'image_foreign', 'This note shows a picture that belongs to another note. Remove it, or add the picture to this note again.');
-  const want = imgfmt.refs(body, slug); if (!want.length) return;
+  if (imgfmt.foreign(body, slug, c.site.dir)) throw new ApiError(400, 'image_foreign', 'This page shows a picture that belongs to another page. Remove it, or add the picture to this page again.');
+  const want = imgfmt.refs(body, slug, c.site.dir); if (!want.length) return;
   const { pub, priv } = repos(c);
   const have = new Set((await list(c, token, pub, slug)).map((f) => f.name)), staged = new Set((await list(c, token, priv, slug)).map((f) => f.name));
   const missing = want.filter((n) => !have.has(n) && !staged.has(n));
@@ -40,7 +40,7 @@ async function promote(c, token, slug, body) {
 // after it is published: nothing stays in the private repo, and the public repo keeps only what the text uses
 async function afterPublish(c, token, slug, body) {
   const { pub, priv } = repos(c);
-  const failed = (await removeAll(c, token, priv, slug)) + (await removeAll(c, token, pub, slug, new Set(imgfmt.refs(body, slug))));
+  const failed = (await removeAll(c, token, priv, slug)) + (await removeAll(c, token, pub, slug, new Set(imgfmt.refs(body, slug, c.site.dir))));
   return warn(failed, 'the repositories', slug);
 }
 // unpublish: the pictures go back to the private repo with the note, before anything is deleted
