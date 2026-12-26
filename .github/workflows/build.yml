@@ -3,14 +3,20 @@ name: Build pages
 on:
   push:
     branches: [main]
-    paths: ['projects.json', 'notes/*.md', 'scripts/**']
+    paths: ['projects.json', 'notes/*.md', 'scripts/**', 'api/_lib/note-format.js']
 permissions:
   contents: write
+# One build at a time. Quick back-to-back publishes queue instead of colliding.
+concurrency:
+  group: build-pages
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }} # always the newest main, so a queued run never builds a stale commit
       - uses: actions/setup-node@v7
         with:
           node-version: 22

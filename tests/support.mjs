@@ -1,0 +1,173 @@
+// Test harness: a mock GitHub (OAuth with PKCE and single-use refresh tokens, plus the Contents API)
+// and a local server that mounts the real api/ handlers and serves the site with vercel.json headers.
+import http from 'node:http';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const gitSha = (text) => { const b = Buffer.from(text); return crypto.createHash('sha1').update(`blob ${b.length}\0`).update(b).digest('hex'); };
+const rnd = (n = 9) => crypto.randomBytes(n).toString('hex');
+export const CLIENT_ID = 'Iv1.mockclient', CLIENT_SECRET = 'mock-client-secret-do-not-leak', ALLOWED = 75103095;
+
+const listen = (srv) => new Promise((r) => srv.listen(0, '127.0.0.1', () => r(srv.address().port)));
+const readBody = async (req) => { const c = []; for await (const x of req) c.push(x); return Buffer.concat(c).toString('utf8'); };
+
+export async function startMock() {
+  const s = {
+    files: { site: new Map(), drafts: new Map() },
+    tokens: new Map(), refresh: new Map(), codes: new Map(), log: [], grants: [],
+    user: { id: ALLOWED, login: 'KayzR1' }, accessTtl: 28800, failRevoke: false, onSiteWrite: null, refreshDelayMs: 0,
+    writes: () => s.log.filter((l) => l.method === 'PUT' || l.method === 'DELETE'),
+    put: (repo, p, text) => s.files[repo].set(p, text),
+    expireAccess: () => { for (const t of s.tokens.values()) t.exp = Date.now() - 1000; },
+  };
+  const issue = (user, ttl) => {
+    const at = 'ghu_mock' + rnd(), rt = 'ghr_mock' + rnd();
+    s.tokens.set(at, { user, exp: Date.now() + ttl * 1000, revoked: false, rt });
+    s.refresh.set(rt, { user, exp: Date.now() + 15897600e3 });
+    return { access_token: at, expires_in: ttl, refresh_token: rt, refresh_token_expires_in: 15897600, token_type: 'bearer', scope: '' };
+  };
+  const authed = (req) => { const t = s.tokens.get((req.headers.authorization || '').replace(/^Bearer /, '')); return t && !t.revoked && t.exp > Date.now() ? t : null; };
+
+  const srv = http.createServer(async (req, res) => {
+    const u = new URL(req.url, 'http://x'); const send = (st, o, h = {}) => { res.writeHead(st, { 'content-type': 'application/json', ...h }); res.end(o === undefined ? '' : JSON.stringify(o)); };
+    try {
+      if (u.pathname === '/login/oauth/authorize') {
+        if (u.searchParams.get('client_id') !== CLIENT_ID || u.searchParams.get('code_challenge_method') !== 'S256' || !u.searchParams.get('code_challenge')) return send(400, { message: 'bad authorize request' });
+        const code = rnd(); s.codes.set(code, { user: s.user, challenge: u.searchParams.get('code_challenge'), redirect: u.searchParams.get('redirect_uri') });
+        return send(302, undefined, { location: `${u.searchParams.get('redirect_uri')}?code=${code}&state=${encodeURIComponent(u.searchParams.get('state'))}` });
+      }
+      if (u.pathname === '/login/oauth/access_token') {
+        const b = JSON.parse(await readBody(req));
+        if (b.client_id !== CLIENT_ID || b.client_secret !== CLIENT_SECRET) return send(200, { error: 'incorrect_client_credentials' });
+        if (b.grant_type === 'refresh_token') {
+          if (s.refreshDelayMs) await new Promise((r) => setTimeout(r, s.refreshDelayMs));
+          const r = s.refresh.get(b.refresh_token);
+          if (!r || r.exp < Date.now()) return send(200, { error: 'bad_refresh_token' });
+          s.refresh.delete(b.refresh_token); // single use, like GitHub
+          s.log.push({ method: 'REFRESH' });
+          return send(200, issue(r.user, s.accessTtl));
+        }
+        const c = s.codes.get(b.code); s.codes.delete(b.code); // single use
+        const ok = c && c.redirect === b.redirect_uri && b.code_verifier && crypto.createHash('sha256').update(b.code_verifier).digest('base64url') === c.challenge;
+        return send(200, ok ? issue(c.user, s.accessTtl) : { error: 'bad_verification_code' });
+      }
+      if (u.pathname === '/user') { const t = authed(req); return t ? send(200, t.user) : send(401, { message: 'Bad credentials' }); }
+      let m;
+      if ((m = u.pathname.match(/^\/applications\/([^/]+)\/grant$/)) && req.method === 'DELETE') {
+        const want = 'Basic ' + Buffer.from(`${CLIENT_ID}:${CLIENT_SECRET}`).toString('base64');
+        if (req.headers.authorization !== want || m[1] !== CLIENT_ID) return send(401, { message: 'bad app credentials' });
+        if (s.failRevoke) return send(500, { message: 'boom' });
+        const b = JSON.parse(await readBody(req)); const t = s.tokens.get(b.access_token);
+        if (!t) return send(404, { message: 'Not Found' });
+        for (const [k, v] of s.tokens) if (v.user === t.user) v.revoked = true;
+        for (const [k, v] of s.refresh) if (v.user === t.user) s.refresh.delete(k);
+        s.grants.push(b.access_token.slice(0, 8)); return send(204);
+      }
+      if ((m = u.pathname.match(/^\/repos\/([^/]+)\/([^/]+)\/contents\/(.+)$/))) {
+        const repoName = `${m[1]}/${m[2]}`; const p = decodeURIComponent(m[3]);
+        s.log.push({ method: req.method, repo: repoName, path: p });
+        if (!authed(req)) return send(401, { message: 'Bad credentials' });
+        const key = repoName === 'KayzR1/website' ? 'site' : repoName === 'KayzR1/website-drafts' ? 'drafts' : null;
+        if (!key) return send(404, { message: 'Not Found' });
+        const files = s.files[key];
+        if (req.method === 'GET') {
+          if (files.has(p)) { const t = files.get(p); return send(200, { type: 'file', name: path.basename(p), path: p, sha: gitSha(t), content: Buffer.from(t).toString('base64').replace(/(.{60})/g, '$1\n') }); }
+          const kids = [...files.keys()].filter((k) => k.startsWith(p + '/') && !k.slice(p.length + 1).includes('/'));
+          if (!kids.length) return send(404, { message: 'Not Found' });
+          return send(200, kids.map((k) => ({ type: 'file', name: path.basename(k), path: k, sha: gitSha(files.get(k)) })));
+        }
+        const b = JSON.parse(await readBody(req));
+        if (key === 'site' && b.branch && b.branch !== 'main') return send(422, { message: 'bad branch' });
+        const has = files.has(p), cur = has ? gitSha(files.get(p)) : null;
+        if (req.method === 'PUT') {
+          if (has && !b.sha) return send(422, { message: 'Invalid request.\n\n"sha" wasn\'t supplied.' });
+          if (has && b.sha !== cur) return send(409, { message: `${p} does not match ${cur}` });
+          if (!has && b.sha) return send(422, { message: 'sha given for a missing file' });
+          const text = Buffer.from(b.content, 'base64').toString('utf8'); files.set(p, text);
+          if (key === 'site' && p.startsWith('notes/') && s.onSiteWrite) s.onSiteWrite();
+          return send(has ? 200 : 201, { content: { sha: gitSha(text), path: p } });
+        }
+        if (req.method === 'DELETE') {
+          if (!has) return send(404, { message: 'Not Found' });
+          if (b.sha !== cur) return send(409, { message: `${p} does not match ${cur}` });
+          files.delete(p);
+          if (key === 'site' && p.startsWith('notes/') && s.onSiteWrite) s.onSiteWrite();
+          return send(200, { commit: {} });
+        }
+      }
+      send(404, { message: 'Not Found' });
+    } catch (e) { send(500, { message: String(e) }); }
+  });
+  const port = await listen(srv);
+  s.url = `http://127.0.0.1:${port}`; s.close = () => new Promise((r) => { srv.closeAllConnections?.(); srv.close(r); });
+  for (const f of fs.readdirSync(path.join(repoRoot, 'notes')).filter((f) => f.endsWith('.md'))) s.put('site', `notes/${f}`, fs.readFileSync(path.join(repoRoot, 'notes', f), 'utf8'));
+  return s;
+}
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.xml': 'application/xml', '.txt': 'text/plain' };
+
+export async function startSite(mock, { buildDelayMs = 300 } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'site-'));
+  fs.cpSync(repoRoot, dir, { recursive: true, filter: (p) => !/[\\/](\.git|node_modules|tests)([\\/]|$)/.test(p) });
+  const vercel = JSON.parse(fs.readFileSync(path.join(repoRoot, 'vercel.json'), 'utf8'));
+  const headerRules = vercel.headers.map((h) => ({ re: new RegExp('^' + h.source.replace('(.*)', '.*') + '$'), headers: h.headers }));
+  const handlers = { admin: require('../api/admin.js'), notes: require('../api/notes.js'), auth: require('../api/auth/[action].js') };
+
+  let building = null, again = false;
+  const rebuild = () => {
+    const run = () => {
+      for (const f of fs.readdirSync(path.join(dir, 'notes')).filter((f) => f.endsWith('.md'))) fs.unlinkSync(path.join(dir, 'notes', f));
+      for (const [p, t] of mock.files.site) if (p.startsWith('notes/')) fs.writeFileSync(path.join(dir, p), t);
+      execFileSync('node', ['scripts/build.mjs'], { cwd: dir, stdio: 'pipe' });
+    };
+    if (building) { again = true; return; }
+    building = setTimeout(() => { building = null; run(); if (again) { again = false; rebuild(); } }, buildDelayMs);
+  };
+  mock.onSiteWrite = rebuild;
+
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x'); const p = u.pathname;
+    const route = p === '/admin' || p === '/admin/' ? handlers.admin : p.startsWith('/api/auth/') ? handlers.auth : p === '/api/notes' ? handlers.notes : null;
+    if (route) return route(req, res);
+    let file = path.join(dir, decodeURIComponent(p === '/' ? '/index.html' : p));
+    if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('not found'); }
+    const h = { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' };
+    for (const r of headerRules) if (r.re.test(p)) for (const x of r.headers) h[x.key] = x.value;
+    res.writeHead(200, h); res.end(fs.readFileSync(file));
+  });
+  const port = await listen(srv);
+  const site = { url: `http://127.0.0.1:${port}`, dir, origin: `http://127.0.0.1:${port}`, rebuildNow: () => { for (const f of fs.readdirSync(path.join(dir, 'notes')).filter((f) => f.endsWith('.md'))) fs.unlinkSync(path.join(dir, 'notes', f)); for (const [p2, t] of mock.files.site) if (p2.startsWith('notes/')) fs.writeFileSync(path.join(dir, p2), t); execFileSync('node', ['scripts/build.mjs'], { cwd: dir, stdio: 'pipe' }); }, close: () => new Promise((r) => { srv.closeAllConnections?.(); srv.close(r); }) };
+  const secret = crypto.randomBytes(32).toString('base64');
+  Object.assign(process.env, {
+    ADMIN_SITE_ORIGIN: site.origin, ADMIN_GITHUB_API: mock.url, ADMIN_GITHUB_WEB: mock.url,
+    GITHUB_APP_CLIENT_ID: CLIENT_ID, GITHUB_APP_CLIENT_SECRET: CLIENT_SECRET, SESSION_SECRET: secret, ALLOWED_GITHUB_USER_ID: String(ALLOWED),
+  });
+  site.secret = secret;
+  return site;
+}
+
+// A minimal cookie jar (Node's fetch has none).
+export class Jar {
+  constructor() { this.c = new Map(); }
+  take(res) { for (const line of res.headers.getSetCookie()) { const [kv, ...attrs] = line.split(';'); const i = kv.indexOf('='); const name = kv.slice(0, i).trim(), val = kv.slice(i + 1).trim(); const dead = attrs.some((a) => /^\s*max-age=0\s*$/i.test(a)); dead ? this.c.delete(name) : this.c.set(name, val); } }
+  header() { return [...this.c].map(([k, v]) => `${k}=${v}`).join('; '); }
+  get(name) { return this.c.get(name); }
+}
+export async function signIn(site, mock, jar = new Jar()) {
+  let r = await fetch(`${site.url}/api/auth/login`, { redirect: 'manual', headers: { cookie: jar.header() } }); jar.take(r);
+  const authorize = r.headers.get('location');
+  r = await fetch(authorize, { redirect: 'manual' });
+  const callback = r.headers.get('location');
+  r = await fetch(callback, { redirect: 'manual', headers: { cookie: jar.header() } }); jar.take(r);
+  return { jar, res: r, authorize, callback };
+}
+export const api = (site, jar, p, body, extra = {}) => fetch(`${site.url}${p}`, body === undefined
+  ? { headers: { cookie: jar.header(), ...extra } }
+  : { method: 'POST', headers: { cookie: jar.header(), origin: site.origin, 'content-type': 'application/json', 'x-admin': '1', ...extra }, body: JSON.stringify(body) });

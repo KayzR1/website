@@ -3,7 +3,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { esc, inline, render, plain } from './markdown.mjs';
+import { createRequire } from 'node:module';
+import { esc, inline, renderBody, plain, firstText } from './markdown.mjs';
+
+const fmt = createRequire(import.meta.url)('../api/_lib/note-format.js'); // same rules the admin enforces
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8'));
@@ -64,20 +67,19 @@ ${items}
 // ---------- notes ----------
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function parseNote(file) {
-  const raw = fs.readFileSync(path.join(root, 'notes', file), 'utf8').replace(/\r\n/g, '\n');
-  const m = raw.match(/^---\n([\s\S]*?)\n---\n+([\s\S]*)$/);
-  if (!m) throw new Error(`${file}: missing front matter (--- title/date ---)`);
-  const meta = Object.fromEntries(m[1].split('\n').map((l) => { const i = l.indexOf(':'); return [l.slice(0, i).trim(), l.slice(i + 1).trim()]; }));
-  if (!meta.title || !/^\d{4}-\d{2}(-\d{2})?$/.test(meta.date || '')) throw new Error(`${file}: needs title and date (YYYY-MM or YYYY-MM-DD)`);
-  const [y, mo, d] = meta.date.split('-');
+  const slug = file.replace(/\.md$/, '');
+  if (!fmt.SLUG_RE.test(slug) || slug.length > fmt.MAX_SLUG) throw new Error('file name must be a lowercase slug');
+  const { title, date, body } = fmt.parse(fs.readFileSync(path.join(root, 'notes', file), 'utf8'));
+  const [y, mo, d] = date.split('-');
   const shown = d ? `${MONTHS[+mo - 1]} ${+d}, ${y}` : `${MONTHS[+mo - 1]} ${y}`;
-  const body = m[2].trim();
-  const first = plain(body.split(/\n{2,}/)[0]);
+  const first = plain(firstText(body));
   const preview = first.length > 160 ? first.slice(0, 160).replace(/\s+\S*$/, '') + '…' : first;
-  return { slug: file.replace(/\.md$/, ''), title: meta.title, date: meta.date, shown, body, preview };
+  return { slug, title, date, shown, body, preview };
 }
-const notes = fs.readdirSync(path.join(root, 'notes')).filter((f) => f.endsWith('.md')).map(parseNote)
-  .sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
+// one bad note is skipped with a warning; it never stops the others from building
+const notes = fs.readdirSync(path.join(root, 'notes')).filter((f) => f.endsWith('.md')).flatMap((f) => {
+  try { return [parseNote(f)]; } catch (e) { console.log(`::warning file=notes/${f}::Skipped notes/${f}: ${e.message}`); return []; }
+}).sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
 
 // remove stale generated note pages
 const outDir = path.join(root, 'notes');
@@ -91,7 +93,7 @@ for (const n of notes) {
     main: `    <article class="note-page">
       <time datetime="${n.date}" class="meta">${n.shown}</time>
       <h1 class="note-title">${inline(n.title)}</h1>
-${render(n.body).map((b) => '      ' + b).join('\n')}
+${renderBody(n.body)}
       <p class="more"><a href="/notes.html">All notes</a></p>
     </article>`,
   }));

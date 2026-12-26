@@ -9,3 +9,13 @@ Personal site for kartavyahirani.com. Plain HTML, CSS and JavaScript, no build s
 - `books.html`, `movies.html`, `thoughts.html`: redirects for old links.
 - `sitemap.xml`, `robots.txt`: for search engines.
 
+## Private notes editor (`/admin`)
+
+Not linked from the site. Sign in with a GitHub App, write notes in Markdown, publish.
+
+- `api/`: three small Vercel functions (`admin`, `auth/[action]`, `notes`), no dependencies. `api/_lib/note-format.js` holds the title, date and slug rules, shared with `scripts/build.mjs`.
+- `admin/`: the editor (`app.js`, `app.css`). Published notes are written to `notes/<slug>.md`; drafts go to the private `KayzR1/website-drafts` repo. The `Build pages` workflow makes the pages.
+- `vercel.json`: security headers for `/admin` and `/api`, and the `/admin` rewrite. Nothing else.
+- Vercel environment variables (Production only): `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `SESSION_SECRET` (`openssl rand -base64 32`), `ALLOWED_GITHUB_USER_ID`.
+- Tests: `node --test tests/admin.test.mjs` (mock GitHub, no network, no secrets).
+

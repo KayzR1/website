@@ -1,0 +1,25 @@
+'use strict';
+// Read at call time. The ADMIN_* overrides exist for local tests and are never set on Vercel.
+function cfg() {
+  return {
+    origin: process.env.ADMIN_SITE_ORIGIN || 'https://kartavyahirani.com',
+    ghApi: process.env.ADMIN_GITHUB_API || 'https://api.github.com',
+    ghWeb: process.env.ADMIN_GITHUB_WEB || 'https://github.com',
+    clientId: process.env.GITHUB_APP_CLIENT_ID || '',
+    clientSecret: process.env.GITHUB_APP_CLIENT_SECRET || '',
+    sessionSecret: process.env.SESSION_SECRET || '',
+    allowedId: process.env.ALLOWED_GITHUB_USER_ID || '',
+    site: { owner: 'KayzR1', repo: 'website', branch: 'main', dir: 'notes' },
+    drafts: { owner: 'KayzR1', repo: 'website-drafts', branch: null, dir: 'drafts' },
+    sessionMs: 24 * 3600 * 1000,
+  };
+}
+function missing(c) {
+  const out = [];
+  if (!c.clientId) out.push('GITHUB_APP_CLIENT_ID');
+  if (!c.clientSecret) out.push('GITHUB_APP_CLIENT_SECRET');
+  if (!c.sessionSecret || Buffer.from(c.sessionSecret, 'base64').length !== 32) out.push('SESSION_SECRET (32 random bytes, base64)');
+  if (!/^\d+$/.test(c.allowedId)) out.push('ALLOWED_GITHUB_USER_ID (numeric)');
+  return out;
+}
+module.exports = { cfg, missing };
