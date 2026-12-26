@@ -1,4 +1,4 @@
-// Cockpit. All GitHub access happens on the server; this page never sees a token.
+// Cortex. All GitHub access happens on the server; this page never sees a token.
 // Everything user-visible is set with textContent, and the preview uses the same renderer as the published notes.
 import { render, renderBody, inline, IMAGE_SRC } from '/scripts/markdown.mjs';
 import { scrub } from '/scripts/image-scrub.mjs';

@@ -24,7 +24,7 @@ const head = (title) => `<!DOCTYPE html>
 function messagePage(res, status, title, text, link) {
   send(res, status, 'text/html; charset=utf-8', `${head(title)}
 <body>
-  <header><span class="name">Cockpit</span></header>
+  <header><span class="name">Cortex</span></header>
   <main class="page admin"><h1>${esc(title)}</h1><p class="lead">${esc(text)}</p>${link ? `<p><a class="btn primary" href="${esc(link.href)}">${esc(link.label)}</a></p>` : ''}</main>
 </body>
 </html>
@@ -33,10 +33,10 @@ function messagePage(res, status, title, text, link) {
 const signInPage = (res) => messagePage(res, 200, 'Sign in', 'Private page. Sign in with GitHub to write notes.', { href: '/api/auth/login', label: 'Sign in with GitHub' });
 
 function shell(res) {
-  send(res, 200, 'text/html; charset=utf-8', `${head('Cockpit')}
+  send(res, 200, 'text/html; charset=utf-8', `${head('Cortex')}
 <body>
   <header>
-    <span class="name">Cockpit</span>
+    <span class="name">Cortex</span>
     <nav aria-label="Admin"><span id="who" class="meta"></span><button type="button" id="signout" class="linklike">Sign out</button></nav>
   </header>
   <div id="status" class="status" aria-live="polite"></div>
