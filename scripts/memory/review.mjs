@@ -64,7 +64,7 @@ ${entries.map(present).join('\n\n')}`;
 
 function parseVerdict(valid) {
   return (json) => {
-    const o = replyJson(json); const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+    const o = replyJson(json); const clean = (s) => String(s ?? '').replace(/[`*<>\[\]]/g, '').replace(/\s+/g, ' ').trim(); // quoted code names lose their backticks; the words stay
     const reason = clean(o.reason);
     if (!reason || reason.length > 400) throw new GeminiError('the reason has an odd length');
     if (o.post !== true) return { post: false, reason };
@@ -73,7 +73,6 @@ function parseVerdict(valid) {
     const out = { post: true, reason, ids: [...new Set(ids)], title: clean(o.title), why, question: clean(o.question), concrete: o.concrete, score: o.score };
     if (!out.ids.length || out.ids.length > cf.LIMITS.entries || out.ids.some((i) => !valid.has(i))) throw new GeminiError('the story names entries that do not exist');
     if (!out.title || out.title.length > cf.LIMITS.title || !out.question || out.question.length > cf.LIMITS.question || !why.length || why.length > cf.LIMITS.why || why.some((w) => w.length > cf.LIMITS.whyItem)) throw new GeminiError('the story has an odd shape');
-    if (/[<>`*\[\]]/.test(out.title + why.join('') + out.question)) throw new GeminiError('the story has markup');
     if (!Number.isInteger(out.score) || !Number.isInteger(out.concrete) || out.score < 1 || out.score > 10 || out.concrete < 1 || out.concrete > 5) throw new GeminiError('the scores are not numbers in range');
     return out;
   };

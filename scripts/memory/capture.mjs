@@ -99,10 +99,9 @@ const TYPES = ['shipped', 'fixed', 'started', 'released', 'learned'];
 function parseEntry(json) {
   const o = replyJson(json);
   if (o.log === false) return { log: false };
-  const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const clean = (s) => String(s || '').replace(/[`*<>\[\]]/g, '').replace(/\s+/g, ' ').trim(); // models like to quote code names in backticks: the words stay, the markup goes
   const title = clean(o.title), facts = (Array.isArray(o.facts) ? o.facts : []).map(clean).filter(Boolean);
   if (title.length < 8 || title.length > 140 || facts.length > 5 || facts.some((f) => f.length > 300) || !TYPES.includes(o.type)) throw new GeminiError('entry has an odd shape');
-  if (/[<>`*\[\]]/.test(title + facts.join(''))) throw new GeminiError('entry has markup');
   return { log: true, title, facts, type: o.type };
 }
 async function describe(a) {

@@ -77,9 +77,14 @@ test('entries already used in a candidate, deleted entries and entries older tha
 });
 
 test('a verdict naming entries that do not exist, or with markup, is rejected and nothing is stored', async () => {
-  for (const o of [{ entry_ids: ['made-up-id'] }, { entry_ids: [] }, { title: 'Did **bold** things' }, { question: '' }, { score: 11 }, { why: [] }, { concrete: 'high' }]) {
+  for (const o of [{ entry_ids: ['made-up-id'] }, { entry_ids: [] }, { question: '' }, { score: 11 }, { why: [] }, { concrete: 'high' }]) {
     behave = () => ({ status: 200, body: YES(o) }); const r = await run(); assert.equal(r.code, 0); assert.deepEqual(cands(), []); assert.ok(!fs.existsSync(path.join(tmp, 'memory', 'review.json')), JSON.stringify(o));
   }
+});
+
+test('quoted code names keep their words but lose the markup', async () => {
+  behave = () => ({ status: 200, body: YES({ title: 'Making `Skylane` handle **300** drones', question: 'What surprised you about `grid[i]`?', why: ['Went from `40` to 300'] }) }); await run();
+  const [c] = cands(); assert.equal(c.title, 'Making Skylane handle 300 drones'); assert.equal(c.question, 'What surprised you about gridi?'); assert.deepEqual(c.why, ['Went from 40 to 300']);
 });
 
 test('a Gemini outage changes nothing and tries again next run; a bad key or no key turns the run red', async () => {

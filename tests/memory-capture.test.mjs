@@ -112,8 +112,13 @@ test('a bad key stops at once and the run goes red; a missing key does too', asy
   r = await run({ GEMINI_API_KEY: '' }); assert.equal(r.code, 1); assert.match(r.out, /GEMINI_API_KEY is not set/);
 });
 
-test('a reply with markup or the wrong shape is rejected, not stored', async () => {
-  for (const bad of [{ log: true, type: 'shipped', title: 'Did **bold** things', facts: [] }, { log: true, type: 'nonsense', title: 'A fine long title', facts: [] }, { log: true, type: 'fixed', title: 'short', facts: [] }]) {
+test('quoted code names keep their words but lose the markup', async () => {
+  behave = () => ({ status: 200, body: reply({ log: true, type: 'shipped', title: 'Added `ORCA` planning to **Skylane** [beta] <fast>', facts: ['Uses `grid[i]` lookups'] }) });
+  await run(); const [e] = month(); assert.equal(e.title, 'Added ORCA planning to Skylane beta fast'); assert.deepEqual(e.facts, ['Uses gridi lookups']);
+});
+
+test('a reply with the wrong shape is rejected, not stored', async () => {
+  for (const bad of [{ log: true, type: 'nonsense', title: 'A fine long title', facts: [] }, { log: true, type: 'fixed', title: 'short', facts: [] }]) {
     behave = () => ({ status: 200, body: reply(bad) }); await run(); assert.ok(!fs.existsSync(path.join(tmp, 'memory', '2026-12.json')));
   }
 });
