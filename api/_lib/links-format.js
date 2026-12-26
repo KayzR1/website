@@ -7,7 +7,7 @@ const vf = require('./vectors-format');
 //     week      a weekly summary is tied to the entries of its week
 //   meaning (a trained embedding model, see scripts/memory/embed.mjs):
 //     similar   two pieces whose meaning is close, whatever words they use, each piece keeping its best matches
-const LIMITS = { entries: 120, label: 70, snippet: 220, similar: 2, minSimilarity: 0.7 };
+const LIMITS = { entries: 120, label: 70, snippet: 220, similar: 2, minSimilarity: 0.12 };
 const clip = (t, n) => { const x = t.replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x; };
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -31,13 +31,17 @@ function build(pieces, vectors) {
     for (const e of nodes) if (e.kind === 'entry' && e.type !== 'week' && e.date >= m[1] && e.date <= wk.date) link(at.get(wk.key), at.get(e.key), 'week', 1);
   }
   if (vectors) {
+    // Embeddings of one person's writing all lean the same way (everything is about their projects, so raw cosines are 0.7 to 0.97).
+    // Subtracting the average vector first leaves what makes each piece different, and then closeness means something.
+    const used = nodes.map((n) => (n.kind === 'project' || n.type === 'week' ? null : vectors.items.get(n.key))); const have = used.filter(Boolean);
+    const mean = new Float64Array(vectors.dims); for (const v of have) for (let i = 0; i < mean.length; i++) mean[i] += v.u[i] / have.length;
+    const centred = used.map((v) => (v ? Float64Array.from(v.u, (x, i) => x - mean[i]) : null));
     const best = nodes.map(() => []);
     for (let a = 0; a < nodes.length; a++) for (let b = a + 1; b < nodes.length; b++) {
-      const A = nodes[a], B = nodes[b], va = vectors.items.get(A.key), vb = vectors.items.get(B.key);
-      if (!va || !vb || A.kind === 'project' || B.kind === 'project') continue;           // projects are tied by the rules above
-      if (A.type === 'week' || B.type === 'week') continue;                                // a summary repeats its entries
+      const A = nodes[a], B = nodes[b];
+      if (!centred[a] || !centred[b]) continue;                                            // no vector yet, a project or a summary
       if (A.kind === 'entry' && B.kind === 'entry' && A.repo && A.repo === B.repo) continue; // already one project
-      const sc = vf.cosine(va.u, vb.u); if (sc < LIMITS.minSimilarity) continue;
+      const sc = vf.cosine(centred[a], centred[b]); if (sc < LIMITS.minSimilarity) continue;
       best[a].push([sc, b]); best[b].push([sc, a]);
     }
     best.forEach((list, a) => list.sort((x, y) => y[0] - x[0]).slice(0, LIMITS.similar).forEach(([sc, b]) => link(a, b, 'similar', Math.round(sc * 100) / 100)));

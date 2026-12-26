@@ -29,9 +29,14 @@ describe('the rules', () => {
   });
   const vec = V({ 'e:e1': A, 'e:e3': A2, 'e:e2': B, 'n:n1': A2, 'e:e5': C, 'e:week:2026-12-14': A, 'p:skylane': A, 'p:heelsville': B });
   const gm = lf.build([...proj, note, ...entries], vec);
-  it('links pieces whose meaning is close, whatever words they use, by a trained embedding model', () => {
+  it('links pieces whose meaning is close, whatever words they use, by a trained embedding model (after removing what all pieces share)', () => {
     const sim = kinds(gm, 'similar'); assert.ok(sim.includes('e1 - e3')); assert.ok(sim.includes('e3 - n1')); assert.ok(sim.includes('e1 - n1')); assert.ok(!sim.some((k) => k.includes('e5') || k.includes('e2'))); assert.equal(gm.meaning, true);
     assert.ok(gm.edges.filter((e) => e.kind === 'similar').every((e) => e.w >= lf.LIMITS.minSimilarity && e.w <= 1));
+  });
+  it('does not link everything just because all vectors lean the same way', () => {
+    const lean = (x) => [10, ...x]; const ents = ['a1x', 'b1x', 'c1x', 'd1x'].map((id, i) => P('entry', id, id, 't', { date: `2026-12-0${i + 1}`, type: 'note' }));
+    const g2 = lf.build(ents, V({ 'e:a1x': lean([1, 0, 0, 0, 0, 0, 0].slice(0, 7)), 'e:b1x': lean([0, 1, 0, 0, 0, 0, 0]), 'e:c1x': lean([0, 0, 1, 0, 0, 0, 0]), 'e:d1x': lean([1, 0.1, 0, 0, 0, 0, 0]) }));
+    const sim = kinds(g2, 'similar'); assert.deepEqual(sim, ['a1x - d1x']);
   });
   it('never links a summary or a project by meaning, nor two entries of one project, and keeps only the best matches', () => {
     const sim = kinds(gm, 'similar'); assert.ok(sim.every((k) => !k.includes('week:2026-12-14') && !k.includes('skylane') && !k.includes('heelsville')));
@@ -69,9 +74,9 @@ describe('the endpoint', () => {
     assert.equal(g.meaning, false); assert.equal(mock.writes().length, 0); assert.equal((await fetch(`${site.url}/api/links`)).status, 401); assert.equal((await api(site, jar, '/api/links', {})).status, 405);
   });
   it('uses memory/vectors.json when it exists, and survives a damaged one', async () => {
-    mock.put('drafts', 'memory/2026-12.json', mf.serializeMonth([E({ id: 'aa1', title: 'Radar noise', repo: null, type: 'daily' }), E({ id: 'aa2', title: 'Sensor uncertainty', repo: null, type: 'daily' })]));
-    mock.put('drafts', 'memory/vectors.json', vf.serialize({ model: 'm', dims: 8, items: new Map([['e:aa1', { h: 'x', b64: vf.pack(A) }], ['e:aa2', { h: 'x', b64: vf.pack(A2) }]]) }));
-    let g = await (await api(site, jar, '/api/links')).json(); assert.equal(g.meaning, true); assert.ok(g.edges.some((e) => e.kind === 'similar'));
+    mock.put('drafts', 'memory/2026-12.json', mf.serializeMonth([E({ id: 'aa1', title: 'Radar noise', repo: null, type: 'daily' }), E({ id: 'aa2', title: 'Sensor uncertainty', repo: null, type: 'daily' }), E({ id: 'aa3', title: 'Gardening', repo: null, type: 'daily' }), E({ id: 'aa4', title: 'Cooking', repo: null, type: 'daily' })]));
+    mock.put('drafts', 'memory/vectors.json', vf.serialize({ model: 'm', dims: 8, items: new Map([['e:aa1', { h: 'x', b64: vf.pack(A) }], ['e:aa2', { h: 'x', b64: vf.pack(A2) }], ['e:aa3', { h: 'x', b64: vf.pack(B) }], ['e:aa4', { h: 'x', b64: vf.pack(C) }]]) }));
+    let g = await (await api(site, jar, '/api/links')).json(); assert.equal(g.meaning, true); const sim = g.edges.filter((e) => e.kind === 'similar').map((e) => [g.nodes[e.a].id, g.nodes[e.b].id].sort().join('-')); assert.ok(sim.includes('aa1-aa2')); assert.ok(!sim.some((k) => /aa3|aa4/.test(k) && /aa1|aa2/.test(k)));
     mock.put('drafts', 'memory/vectors.json', '{broken'); g = await (await api(site, jar, '/api/links')).json(); assert.equal(g.meaning, false); assert.ok(g.nodes.length > 0);
   });
 });
