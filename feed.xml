@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>Kartavya Hirani: Notes</title>
+    <link>https://kartavyahirani.com/notes.html</link>
+    <description>Half-finished ideas from Kartavya Hirani.</description>
+    <language>en-us</language>
+    <lastBuildDate>Tue, 01 Dec 2026 12:00:00 GMT</lastBuildDate>
+    <atom:link href="https://kartavyahirani.com/feed.xml" rel="self" type="application/rss+xml"/>
+    <item>
+      <title>No one is flying the drones</title>
+      <link>https://kartavyahirani.com/notes/no-one-is-flying-the-drones.html</link>
+      <guid isPermaLink="true">https://kartavyahirani.com/notes/no-one-is-flying-the-drones.html</guid>
+      <pubDate>Tue, 01 Dec 2026 12:00:00 GMT</pubDate>
+      <description>In Skylane there is no air traffic controller. Every drone runs the same loop: sense, believe, think, plan, act. It senses through noisy radar and lossy Remote ID, keeps its own table of what it thinks is nearby, and picks its next move from that.</description>
+      <content:encoded><![CDATA[      <p>In <a href="https://github.com/KayzR1/skylane">Skylane</a> there is no air traffic controller. Every drone runs the same loop: sense, believe, think, plan, act. It senses through noisy radar and lossy Remote ID, keeps its own table of what it thinks is nearby, and picks its next move from that.</p>
+      <p>Drones never read each other’s state. The only way one learns about another is through its own sensors, so it dodges where it thinks you are, not where you are. That makes the failures honest, and a lot more fun to debug.</p>]]></content:encoded>
+    </item>
+    <item>
+      <title>The value of curiosity</title>
+      <link>https://kartavyahirani.com/notes/the-value-of-curiosity.html</link>
+      <guid isPermaLink="true">https://kartavyahirani.com/notes/the-value-of-curiosity.html</guid>
+      <pubDate>Sat, 01 Nov 2025 12:00:00 GMT</pubDate>
+      <description>Most people chase answers, but curiosity is about finding better questions. Sometimes the process of wondering is the point.</description>
+      <content:encoded><![CDATA[      <p>Most people chase answers, but curiosity is about finding better questions. Sometimes the process of wondering is the point.</p>]]></content:encoded>
+    </item>
+    <item>
+      <title>Why I like building things</title>
+      <link>https://kartavyahirani.com/notes/why-i-like-building-things.html</link>
+      <guid isPermaLink="true">https://kartavyahirani.com/notes/why-i-like-building-things.html</guid>
+      <pubDate>Wed, 01 Oct 2025 12:00:00 GMT</pubDate>
+      <description>Making something from scratch is a kind of clarity. It forces you to translate thought into form. That’s why I keep building.</description>
+      <content:encoded><![CDATA[      <p>Making something from scratch is a kind of clarity. It forces you to translate thought into form. That’s why I keep building.</p>]]></content:encoded>
+    </item>
+  </channel>
+</rss>

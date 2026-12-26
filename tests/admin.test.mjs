@@ -375,7 +375,7 @@ describe('script injection and unsafe links', () => {
   it('published pages are safe even for hostile notes', () => {
     const { dir } = buildIn({ 'evil.md': note('</title><script>alert(1)</script> <img src=x onerror=alert(2)>', '2026-01-02', '<script>alert(3)</script>\n\n[a](javascript:alert(4)) [b](data:text/html,x) [c](https://ok.example)\n\n```\n<script>alert(5)</script>\n```\n\n1. <b>x</b>\n2. y') });
     for (const f of ['notes/evil.html', 'notes.html']) {
-      const t = fs.readFileSync(path.join(dir, f), 'utf8'); assert.doesNotMatch(t, /<script/i, f); assert.doesNotMatch(t, /<img[^>]*onerror/i, f); assert.doesNotMatch(t, /href="(javascript|data):/i, f); assert.doesNotMatch(t, /<b>x/i, f);
+      const t = fs.readFileSync(path.join(dir, f), 'utf8').replace('<script defer src="/_vercel/insights/script.js"></script>', ''); assert.doesNotMatch(t, /<script/i, f); /* the one script every page has is from Vercel, removed above */ assert.doesNotMatch(t, /<img[^>]*onerror/i, f); assert.doesNotMatch(t, /href="(javascript|data):/i, f); assert.doesNotMatch(t, /<b>x/i, f);
     }
     assert.match(fs.readFileSync(path.join(dir, 'notes/evil.html'), 'utf8'), /href="https:\/\/ok\.example"/); assert.match(fs.readFileSync(path.join(dir, 'sitemap.xml'), 'utf8'), /notes\/evil\.html/);
   });
@@ -408,9 +408,9 @@ describe('headers, cookies and secrets', () => {
     assert.doesNotMatch(t, /<script(?![^>]*\ssrc=)/i); assert.doesNotMatch(t, /\sstyle=/i); assert.doesNotMatch(t, /\son[a-z]+=/i);
     for (const f of ['admin/app.js']) assert.doesNotMatch(fs.readFileSync(path.join(repoRoot, f), 'utf8'), /\beval\(|new Function|document\.write|insertAdjacentHTML|outerHTML/);
   });
-  it('vercel.json: rewrites /admin, covers /admin, /admin/* and /api/*, plus only the three old-page redirects', () => {
+  it('vercel.json: rewrites /admin, covers /admin, /admin/* and /api/* (and sets the feed content type), plus only the three old-page redirects', () => {
     const v = JSON.parse(fs.readFileSync(path.join(repoRoot, 'vercel.json'), 'utf8'));
-    assert.deepEqual(v.headers.map((h) => h.source).sort(), ['/admin', '/admin/(.*)', '/api/(.*)']); assert.ok(v.rewrites.every((r) => r.destination === '/api/admin')); assert.deepEqual(Object.keys(v).sort(), ['headers', 'redirects', 'rewrites']); assert.deepEqual(v.redirects.map((r) => r.source).sort(), ['/books.html', '/movies.html', '/thoughts.html']);
+    assert.deepEqual(v.headers.map((h) => h.source).sort(), ['/admin', '/admin/(.*)', '/api/(.*)', '/feed.xml']); assert.ok(v.rewrites.every((r) => r.destination === '/api/admin')); assert.deepEqual(Object.keys(v).sort(), ['headers', 'redirects', 'rewrites']); assert.deepEqual(v.redirects.map((r) => r.source).sort(), ['/books.html', '/movies.html', '/thoughts.html']);
   });
   it('nothing on the site links to /admin', () => {
     for (const f of fs.readdirSync(repoRoot).filter((f) => /\.(html|xml|txt|js|json)$/.test(f) && f !== 'vercel.json')) assert.doesNotMatch(fs.readFileSync(path.join(repoRoot, f), 'utf8'), /\/admin\b/i, f);

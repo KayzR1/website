@@ -1,4 +1,4 @@
-// Generates projects.html, notes.html, notes/*.html and sitemap.xml from
+// Generates projects.html, notes.html, notes/*.html, sitemap.xml and feed.xml from
 // projects.json and notes/*.md. No dependencies. Run: node scripts/build.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { esc, inline, renderBody, plain, firstText } from './markdown.mjs';
 import { projectItem, projectsDescription } from './projects-html.mjs';
+import { feedXml } from './feed.mjs';
 
 const require = createRequire(import.meta.url);
 const fmt = require('../api/_lib/note-format.js'); // same rules the admin enforces
@@ -21,6 +22,11 @@ const FOOTER = `<footer>
     <a href="https://github.com/KayzR1">github</a><span>|</span><a href="mailto:kartu.hirani@gmail.com">email</a><span>|</span><a href="tel:+19848376828">(984) 837 6828</a>
   </footer>`;
 
+// on every public page, and nowhere in /admin: the feed link, and Vercel Web Analytics (a script Vercel serves from this
+// site once Analytics is switched on for the project; until then it is a harmless 404)
+const HEAD_LINKS = `  <link rel="alternate" type="application/rss+xml" title="Kartavya Hirani: Notes" href="/feed.xml">
+  <script defer src="/_vercel/insights/script.js"></script>`;
+
 function page({ title, description, path: p, cur, main }) {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -35,6 +41,7 @@ function page({ title, description, path: p, cur, main }) {
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500&amp;display=swap">
   <link rel="stylesheet" href="/style.css">
+${HEAD_LINKS}
 </head>
 <body>
   <header>
@@ -119,4 +126,6 @@ write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 ${urls.map((u) => `<url><loc>${cfg.origin}${u}</loc></url>`).join('\n')}
 </urlset>
 `);
+// ---------- feed ----------
+write('feed.xml', feedXml({ origin: cfg.origin, title: 'Kartavya Hirani: Notes', description: 'Half-finished ideas from Kartavya Hirani.', notes }));
 console.log(`built ${shown.length} projects, ${notes.length} notes`);
