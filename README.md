@@ -46,6 +46,10 @@ A plain log of what you did, kept in the private `website-drafts` repo as `memor
 
 The box at the top of the Log tab searches everything you have: all months of log entries, your notes and your public project descriptions (`/api/search`, read only, owner only). Every word must appear; title matches rank first; deleted entries and hidden projects never show. Clicking a log hit opens its month.
 
+### Ask my memory
+
+Under the search box, type a question ("what did I build for the drone project?"). `/api/ask` collects the pieces most likely to answer it (word matches across entries, notes and project descriptions, plus your newest entries), sends only those to Gemini with the instruction to answer from them alone, and shows the answer with its sources. The sources listed are the ones the code sent, never text the model wrote; if memory does not contain the answer it says so. It needs `GEMINI_API_KEY` as a **Production** variable in Vercel (the same key as the private repo's secret); without it the box says what to add. This is the only place a Gemini key lives on Vercel, and the key is never logged or returned. The function allows 30 seconds (`vercel.json`), with one 12-second try per model.
+
 ### Posts: is anything worth a LinkedIn post?
 
 After each daily capture, `scripts/memory/review.mjs` looks at the new entries from the last 21 days and asks Gemini one strict question: is there a story with something concrete (a number, a before and after, a demo, a result), a decision or failure, and a takeaway, that is not a repeat? Most weeks the answer is no, and then it only records why (`memory/review.json`, shown at the top of the Posts tab). The bar is checked in code (score at least 7 of 10, concreteness at least 3 of 5), at most one candidate is made per 7 days, and entries already used are never offered twice. A candidate (`memory/candidates.json`) keeps a copy of the facts it is based on, taken from your entries, plus one question. On the Posts tab you answer it in a sentence or two, or mark it as not a post. Nothing is posted for you.

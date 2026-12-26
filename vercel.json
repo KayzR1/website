@@ -1,4 +1,7 @@
 {
+  "functions": {
+    "api/ask.js": { "maxDuration": 30 }
+  },
   "redirects": [
     {
       "source": "/books.html",

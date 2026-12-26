@@ -650,7 +650,18 @@ function searchBox() {
   };
   input.addEventListener('input', () => { clearTimeout(input._t); input._t = setTimeout(go, 300); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(input._t); go(); } });
-  return h('section', { class: 'search' }, input, out);
+  const aq = h('input', { type: 'text', id: 'ask-q', maxlength: 300, 'aria-label': 'Ask your memory a question', placeholder: 'Or ask a question: what did I build for…?' });
+  const aout = h('div', { class: 'ask-answer', id: 'ask-answer', 'aria-live': 'polite' });
+  const askBtn = h('button', { class: 'btn', type: 'button', id: 'ask-go', onclick: async () => {
+    const question = aq.value.trim(); if (question.length < 3 || askBtn.disabled) return;
+    askBtn.disabled = true; askBtn.textContent = 'Thinking…'; aout.replaceChildren();
+    try {
+      const d = await request('/api/ask', { question });
+      aout.replaceChildren(h('p', { class: 'ask-text' }, d.answer), d.sources.length ? h('ul', { class: 'ask-sources' }, d.sources.map((x) => h('li', { class: 'meta' }, `[${x.n}] ${{ entry: 'Log', note: 'Note', project: 'Project' }[x.kind]}${x.date ? ` · ${x.date.length === 10 ? prettyDate(x.date) : x.date}` : ''} · ${x.title}`))) : null);
+    } catch (e) { aout.replaceChildren(h('p', { class: 'meta' }, e.message)); } finally { if (askBtn.isConnected) { askBtn.disabled = false; askBtn.textContent = 'Ask'; } }
+  } }, 'Ask');
+  aq.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); askBtn.click(); } });
+  return h('section', { class: 'search' }, input, out, h('div', { class: 'row ask-row' }, aq, askBtn), aout);
 }
 const leaveDraft = async () => !logDirty() || confirmBox('You have an unsaved daily log. Leave and lose it?', 'Discard it').then((ok) => { if (ok) { log.draft.text = ''; clearRescueLog(); } return ok; });
 
