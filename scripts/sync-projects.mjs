@@ -3,8 +3,10 @@
 // Never touches an existing entry. Anything that fails is skipped and retried next run.
 //
 // Env: GEMINI_API_KEY (required), GITHUB_TOKEN (recommended)
-//      DRY_RUN=1   -> print what would happen, write/create nothing
-//      ONLY=a,b    -> only consider these repo names (manual runs / tests)
+//      DRY_RUN=1   -> print what would happen; write nothing, open no issue
+//      ONLY=a,b    -> only these repo names. Skips the "already known/hidden" check,
+//                     so it works on hidden repos. Still refuses private, fork, archived.
+// Missing GEMINI_API_KEY is not an error: the run warns and exits 0.
 //      PROJECTS_FILE=path -> alternate projects.json (tests)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +16,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8'));
 const file = process.env.PROJECTS_FILE || path.join(root, 'projects.json');
 const DRY = !!process.env.DRY_RUN;
-const GH = 'https://api.github.com';
+const GH = process.env.GITHUB_API_URL || 'https://api.github.com';
+const GEMINI = process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com';
 const ghHeaders = { Accept: 'application/vnd.github+json', 'User-Agent': 'projects-sync', ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) };
 
 const gh = async (p, init = {}) => {
@@ -66,7 +69,7 @@ README:
 """
 ${text.slice(0, 20000)}
 """`;
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${cfg.geminiModel}:generateContent`;
+  const url = `${GEMINI}/v1beta/models/${cfg.geminiModel}:generateContent`;
   const r = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
@@ -110,10 +113,16 @@ async function ensureIssue(p) {
 }
 
 async function main() {
-  if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not set');
+  if (!process.env.GEMINI_API_KEY) return console.log('::warning::GEMINI_API_KEY is not set, so nothing was checked. Add it under Settings > Secrets and variables > Actions.');
+  if (DRY && !process.env.ONLY) throw new Error('A dry run needs a repo name');
   const data = JSON.parse(fs.readFileSync(file, 'utf8'));
   const known = new Set([...data.known, ...data.projects.map((p) => p.repo).filter(Boolean)].map((s) => s.toLowerCase()));
-  const fresh = (await listRepos()).filter((r) => !r.private && !r.fork && !known.has(r.full_name.toLowerCase()));
+  const skip = (r) => r.private ? 'private' : r.fork ? 'a fork' : r.archived ? 'archived' : !process.env.ONLY && known.has(r.full_name.toLowerCase()) ? 'already known' : null;
+  const fresh = [];
+  for (const r of await listRepos()) {
+    const why = skip(r);
+    if (!why) fresh.push(r); else if (process.env.ONLY) console.log(`${r.name}: not eligible, it is ${why}`);
+  }
   if (!fresh.length) return console.log('No new repos.');
   console.log(`New candidates: ${fresh.map((r) => r.name).join(', ')}`);
 
@@ -126,7 +135,7 @@ async function main() {
       const live = liveOf(repo.homepage || '');
       const entry = { slug: slugify(repo.name), name: repo.name, repo: repo.full_name, url: repo.html_url, live, website: blurbs.website, readme: blurbs.readme };
       if (data.projects.some((p) => p.slug === entry.slug)) entry.slug += '-2';
-      if (DRY) { console.log('DRY RUN entry:\n' + JSON.stringify(entry, null, 2) + '\nDRY RUN issue:\n' + issueFor(entry).body); added.push(entry); continue; }
+      if (DRY) { console.log(`\n===== DRY RUN: ${repo.name} (nothing is saved) =====\n\nWebsite blurb:\n${entry.website}${entry.live ? ` Try it live (${entry.live}).` : ''}\n\nREADME blurb:\n${entry.readme}\n\nIssue title:\n${issueFor(entry).title}\n\nIssue body (LinkedIn text is in the code block):\n${issueFor(entry).body}\n\nProjects.json entry:\n${JSON.stringify(entry, null, 2)}`); added.push(entry); continue; }
       console.log(`${repo.name}: issue ${await ensureIssue(entry)}`);
       added.push(entry);
     } catch (e) {

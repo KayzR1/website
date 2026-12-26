@@ -4,8 +4,8 @@ on:
     - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
-      only:
-        description: 'Only consider these repo names (comma separated). Leave empty for all.'
+      dry_run_repo:
+        description: 'Dry run: repo name (e.g. pallas). Prints the blurbs and LinkedIn text in the log. Changes nothing.'
         required: false
 permissions:
   contents: write
@@ -25,11 +25,14 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
-          ONLY: ${{ inputs.only }}
+          ONLY: ${{ inputs.dry_run_repo }}
+          DRY_RUN: ${{ inputs.dry_run_repo != '' && '1' || '' }}
         run: node scripts/sync-projects.mjs
       - name: Rebuild pages
+        if: ${{ inputs.dry_run_repo == '' }}
         run: node scripts/build.mjs
       - name: Commit and push if anything changed
+        if: ${{ inputs.dry_run_repo == '' }}
         run: |
           if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard)" ]; then echo "No changes."; exit 0; fi
           git config user.name "github-actions[bot]"
