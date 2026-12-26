@@ -1,7 +1,7 @@
 {
   "id": "/admin",
-  "name": "Notes admin",
-  "short_name": "Notes",
+  "name": "Cockpit",
+  "short_name": "Cockpit",
   "description": "Private notes editor",
   "start_url": "/admin",
   "scope": "/",
