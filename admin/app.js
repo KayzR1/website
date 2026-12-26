@@ -605,7 +605,7 @@ async function showLog(month) {
 const reloadLog = async () => { const keep = log && log.draft; const m = log && log.month; await showLog(m); if (keep && log) { log.draft = keep; drawLog(); } };
 function drawLog() {
   const { limits: L, draft } = log;
-  const text = h('textarea', { id: 'log-text', maxlength: L.detail, spellcheck: 'true', placeholder: 'What did you do today? Type, or tap the microphone on your keyboard and just talk.', 'aria-label': 'Daily log', oninput: () => { draft.text = text.value; refresh(); } });
+  const text = h('textarea', { id: 'log-text', maxlength: L.detail, spellcheck: 'true', 'aria-label': 'Daily log', oninput: () => { draft.text = text.value; refresh(); } });
   text.value = draft.text;
   const date = h('input', { type: 'date', id: 'log-date', value: draft.date, max: log.today, 'aria-label': 'Date of the daily log', oninput: () => { draft.date = date.value; refresh(); } });
   const save = h('button', { class: 'btn primary', type: 'button', onclick: saveDaily }, 'Save daily log');
