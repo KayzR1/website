@@ -665,47 +665,89 @@ function searchBox() {
 /* ---------- the map: how everything connects ---------- */
 const SVGNS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}, ...kids) => { const el = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); el.append(...kids.filter(Boolean)); return el; };
-const MAP_W = 460, MAP_H = 440;
-function layout(nodes, edges) { // a small force simulation, run once: connected nodes pull together, all nodes push apart
-  const n = nodes.length; const p = nodes.map((_, i) => ({ x: MAP_W / 2 + Math.cos(i * 2.399) * (40 + i * 2.2), y: MAP_H / 2 + Math.sin(i * 2.399) * (40 + i * 2.2), vx: 0, vy: 0 }));
-  for (let step = 0; step < 260; step++) {
-    const cool = 1 - step / 260;
-    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { let dx = p[i].x - p[j].x, dy = p[i].y - p[j].y; const d2 = dx * dx + dy * dy + 0.01, f = 1800 / d2, d = Math.sqrt(d2); dx /= d; dy /= d; p[i].vx += dx * f; p[i].vy += dy * f; p[j].vx -= dx * f; p[j].vy -= dy * f; }
-    for (const e of edges) { const a = p[e.a], b = p[e.b]; const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1, f = (d - (e.kind === 'similar' ? 90 : 50)) * 0.02; a.vx += (dx / d) * f; a.vy += (dy / d) * f; b.vx -= (dx / d) * f; b.vy -= (dy / d) * f; }
-    for (const q of p) { q.vx += (MAP_W / 2 - q.x) * 0.004; q.vy += (MAP_H / 2 - q.y) * 0.004; q.x = Math.min(MAP_W - 14, Math.max(14, q.x + Math.max(-12, Math.min(12, q.vx)) * cool)); q.y = Math.min(MAP_H - 14, Math.max(14, q.y + Math.max(-12, Math.min(12, q.vy)) * cool)); q.vx *= 0.6; q.vy *= 0.6; }
+// A brain seen from the side, facing left. Each kind of memory is stored in the region that does that kind of work. It is a
+// picture, not neuroscience: frontal = planning and building, temporal = knowledge and language, parietal = putting things
+// together, occipital = what you took in from the world, hippocampus = new memories, cerebellum = practice and refining.
+const BRAIN_W = 460, BRAIN_H = 340;
+const OUTLINE = 'M 38 170 C 20 110 55 52 125 38 C 180 14 270 8 335 38 C 405 62 448 120 440 180 C 434 222 400 238 360 232 C 335 228 318 240 296 238 C 270 236 262 222 236 226 C 205 232 190 250 160 244 C 120 238 52 222 38 170 Z';
+const REGIONS = {
+  frontal: { name: 'Frontal lobe', does: 'planning and building', cx: 112, cy: 138, rx: 76, ry: 78 },
+  parietal: { name: 'Parietal lobe', does: 'putting things together', cx: 250, cy: 76, rx: 84, ry: 44 },
+  occipital: { name: 'Occipital lobe', does: 'what you took in from the world', cx: 375, cy: 148, rx: 56, ry: 66 },
+  temporal: { name: 'Temporal lobe', does: 'knowledge and language', cx: 238, cy: 196, rx: 96, ry: 30 },
+  hippocampus: { name: 'Hippocampus', does: 'new memories', cx: 236, cy: 140, rx: 46, ry: 26 },
+  cerebellum: { name: 'Cerebellum', does: 'practice and refining', cx: 362, cy: 276, rx: 58, ry: 28 },
+};
+const TYPE_REGION = { started: 'frontal', shipped: 'frontal', released: 'frontal', fixed: 'cerebellum', learned: 'temporal', note: 'temporal', competition: 'occipital', hackathon: 'occipital', event: 'occipital', win: 'occipital', daily: 'hippocampus', week: 'parietal' };
+const regionOf = (n) => (n.kind === 'project' ? 'frontal' : n.kind === 'note' ? 'temporal' : TYPE_REGION[n.type] || 'temporal');
+function layout(nodes, edges) { // a small force simulation, run once: every dot stays inside its region; connected dots pull together
+  const reg = nodes.map(regionOf), n = nodes.length;
+  const p = nodes.map((_, i) => { const R = REGIONS[reg[i]], a = i * 2.399; return { x: R.cx + Math.cos(a) * R.rx * 0.5, y: R.cy + Math.sin(a) * R.ry * 0.5, vx: 0, vy: 0 }; });
+  for (let step = 0; step < 220; step++) {
+    const cool = 1 - step / 220;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { let dx = p[i].x - p[j].x, dy = p[i].y - p[j].y; const d2 = dx * dx + dy * dy + 0.01, f = 90 / d2, d = Math.sqrt(d2); dx /= d; dy /= d; p[i].vx += dx * f; p[i].vy += dy * f; p[j].vx -= dx * f; p[j].vy -= dy * f; }
+    for (const e of edges) { const a = p[e.a], b = p[e.b], dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1, f = d * 0.004; a.vx += (dx / d) * f * d * 0.2; a.vy += (dy / d) * f * d * 0.2; b.vx -= (dx / d) * f * d * 0.2; b.vy -= (dy / d) * f * d * 0.2; }
+    nodes.forEach((_, i) => {
+      const q = p[i], R = REGIONS[reg[i]]; q.vx += (R.cx - q.x) * 0.01; q.vy += (R.cy - q.y) * 0.01;
+      q.x += Math.max(-4, Math.min(4, q.vx)) * cool; q.y += Math.max(-4, Math.min(4, q.vy)) * cool; q.vx *= 0.6; q.vy *= 0.6;
+      const ex = (q.x - R.cx) / (R.rx - 9), ey = (q.y - R.cy) / (R.ry - 9), m = Math.hypot(ex, ey); if (m > 1) { q.x = R.cx + ex / m * (R.rx - 9); q.y = R.cy + ey / m * (R.ry - 9); } // stay inside the region
+    });
   }
-  return p;
+  return { pos: p, reg };
 }
 function mapSection() {
   const box = h('div', { class: 'map-box' });
   let loaded = false;
   const draw = (g) => {
     if (!g.nodes.length) { box.replaceChildren(h('p', { class: 'meta' }, 'Nothing to connect yet.')); return; }
-    const pos = layout(g.nodes, g.edges); let sel = null;
-    const info = h('div', { class: 'map-info', 'aria-live': 'polite' });
-    const lines = g.edges.map((e) => svg('line', { class: `edge ${e.kind}`, x1: pos[e.a].x.toFixed(1), y1: pos[e.a].y.toFixed(1), x2: pos[e.b].x.toFixed(1), y2: pos[e.b].y.toFixed(1) }));
-    const dots = g.nodes.map((n, i) => {
-      const r = n.kind === 'project' ? 14 : n.kind === 'note' ? 10 : n.type === 'week' ? 10 : 7 + Math.min(n.degree, 4) * 0.6;
-      const el = svg('circle', { class: `node ${n.kind}${n.type === 'week' ? ' week' : ''}`, cx: pos[i].x.toFixed(1), cy: pos[i].y.toFixed(1), r, tabindex: 0, role: 'button', 'aria-label': `${n.kind === 'entry' ? TYPE_LABEL[n.type] : n.kind}: ${n.label}` });
-      el.addEventListener('click', () => pick(i)); el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(i); } });
+    const { pos, reg } = layout(g.nodes, g.edges); const info = h('div', { class: 'map-info', 'aria-live': 'polite' });
+    let selNode = null, selRegion = null;
+    const WHY = { project: 'same project', mention: 'mentions', week: 'same week', similar: 'similar meaning' };
+    const shapes = Object.entries(REGIONS).map(([key, R]) => {
+      const el = svg('ellipse', { class: `region ${key}`, cx: R.cx, cy: R.cy, rx: R.rx, ry: R.ry, tabindex: 0, role: 'button', 'aria-label': `${R.name}: ${R.does}` });
+      el.addEventListener('click', (ev) => { ev.stopPropagation(); pickRegion(key); }); el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pickRegion(key); } });
       return el;
     });
-    const labels = g.nodes.map((n, i) => (n.kind === 'project' ? svg('text', { class: 'tag', x: (pos[i].x + 18).toFixed(1), y: (pos[i].y + 4).toFixed(1) }, n.label) : null)).filter(Boolean);
-    const pick = (i) => {
-      sel = i; const n = g.nodes[i]; const near = g.edges.filter((e) => e.a === i || e.b === i).map((e) => ({ j: e.a === i ? e.b : e.a, kind: e.kind }));
-      const hot = new Set([i, ...near.map((x) => x.j)]);
+    const names = Object.entries(REGIONS).map(([key, R]) => svg('text', { class: 'rname', x: R.cx, y: R.cy - R.ry + 13, 'text-anchor': 'middle' }, R.name.replace(' lobe', '')));
+    const curve = (a, b) => { const mx = (pos[a].x + pos[b].x) / 2, my = (pos[a].y + pos[b].y) / 2, dx = pos[b].x - pos[a].x, dy = pos[b].y - pos[a].y; return `M ${pos[a].x.toFixed(1)} ${pos[a].y.toFixed(1)} Q ${(mx - dy * 0.18).toFixed(1)} ${(my + dx * 0.18).toFixed(1)} ${pos[b].x.toFixed(1)} ${pos[b].y.toFixed(1)}`; };
+    const lines = g.edges.map((e) => svg('path', { class: `edge ${e.kind}`, d: curve(e.a, e.b), fill: 'none' }));
+    const dots = g.nodes.map((n, i) => {
+      const r = n.kind === 'project' ? 8 : n.kind === 'note' ? 6 : n.type === 'week' ? 6 : 4 + Math.min(n.degree, 4) * 0.45;
+      const el = svg('circle', { class: `node ${n.kind}${n.type === 'week' ? ' week' : ''}`, cx: pos[i].x.toFixed(1), cy: pos[i].y.toFixed(1), r, tabindex: 0, role: 'button', 'aria-label': `${n.kind === 'entry' ? TYPE_LABEL[n.type] : n.kind}: ${n.label}` });
+      el.append(svg('title', {}, n.label)); // the name on hover
+      el.addEventListener('click', (ev) => { ev.stopPropagation(); pickNode(i); }); el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pickNode(i); } });
+      return el;
+    });
+    const mark = svg('text', { class: 'tag', 'text-anchor': 'middle' }); // the name of the picked dot
+    const clear = () => { mark.textContent = ''; selNode = null; selRegion = null; dots.forEach((d) => d.classList.remove('sel', 'dim')); lines.forEach((l) => l.classList.remove('dim', 'hot')); shapes.forEach((r) => r.classList.remove('sel', 'dim')); info.replaceChildren(); };
+    const pickNode = (i) => {
+      clear(); selNode = i; const n = g.nodes[i]; const near = g.edges.filter((e) => e.a === i || e.b === i).map((e) => ({ j: e.a === i ? e.b : e.a, kind: e.kind })); const hot = new Set([i, ...near.map((x) => x.j)]);
       dots.forEach((d, k) => { d.classList.toggle('sel', k === i); d.classList.toggle('dim', !hot.has(k)); });
+      mark.setAttribute('x', Math.min(BRAIN_W - 60, Math.max(60, pos[i].x)).toFixed(1)); mark.setAttribute('y', (pos[i].y - 10).toFixed(1)); mark.textContent = n.label.length > 28 ? `${n.label.slice(0, 27)}…` : n.label;
       lines.forEach((l, k) => { const e = g.edges[k]; l.classList.toggle('dim', e.a !== i && e.b !== i); l.classList.toggle('hot', e.a === i || e.b === i); });
-      const WHY = { project: 'same project', mention: 'mentions', week: 'same week', similar: 'talks about similar things' };
+      shapes.forEach((r) => r.classList.toggle('sel', r.classList.contains(reg[i])));
       info.replaceChildren(
-        h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, n.kind === 'entry' ? TYPE_LABEL[n.type] : n.kind === 'note' ? 'Note' : 'Project'), n.date ? h('span', { class: 'meta' }, n.date.length === 10 ? prettyDate(n.date) : n.date) : null),
+        h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, n.kind === 'entry' ? TYPE_LABEL[n.type] : n.kind === 'note' ? 'Note' : 'Project'), h('span', { class: 'meta' }, REGIONS[reg[i]].name), n.date ? h('span', { class: 'meta' }, n.date.length === 10 ? prettyDate(n.date) : n.date) : null),
         h('p', { class: 'entry-title' }, n.label), n.snippet ? h('p', { class: 'meta' }, n.snippet) : null,
         n.kind === 'entry' ? h('button', { class: 'btn', type: 'button', onclick: async () => { if (await leaveDraft()) showLog(n.date.slice(0, 7)); } }, 'Open in the log') : null,
-        near.length ? h('ul', { class: 'map-near' }, near.map((x) => h('li', {}, h('button', { class: 'linklike', type: 'button', onclick: () => pick(x.j) }, g.nodes[x.j].label), h('span', { class: 'meta' }, ` ${WHY[x.kind]}`)))) : h('p', { class: 'meta' }, 'Nothing connects to this yet.'));
+        near.length ? h('ul', { class: 'map-near' }, near.map((x) => h('li', {}, h('button', { class: 'linklike', type: 'button', onclick: () => pickNode(x.j) }, g.nodes[x.j].label), h('span', { class: 'meta' }, ` ${WHY[x.kind]}, ${REGIONS[reg[x.j]].name.toLowerCase()}`)))) : h('p', { class: 'meta' }, 'Nothing connects to this yet.'));
     };
-    const board = svg('svg', { class: 'map', viewBox: `0 0 ${MAP_W} ${MAP_H}`, role: 'group', 'aria-label': 'Map of how your memory connects' }, ...lines, ...dots, ...labels);
-    board.addEventListener('click', (ev) => { if (ev.target === board && sel !== null) { sel = null; dots.forEach((d) => d.classList.remove('sel', 'dim')); lines.forEach((l) => l.classList.remove('dim', 'hot')); info.replaceChildren(); } });
-    box.replaceChildren(board, info, h('p', { class: 'meta map-key' }, `${g.nodes.length} things, ${g.edges.length} connections. Tap a dot.`));
+    const pickRegion = (key) => {
+      clear(); selRegion = key; const inside = g.nodes.map((_, i) => i).filter((i) => reg[i] === key);
+      dots.forEach((d, k) => d.classList.toggle('dim', reg[k] !== key)); lines.forEach((l, k) => { const e = g.edges[k]; l.classList.toggle('dim', reg[e.a] !== key && reg[e.b] !== key); l.classList.toggle('hot', reg[e.a] === key || reg[e.b] === key); });
+      shapes.forEach((r) => { r.classList.toggle('sel', r.classList.contains(key)); r.classList.toggle('dim', !r.classList.contains(key)); });
+      info.replaceChildren(h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, REGIONS[key].name), h('span', { class: 'meta' }, `${REGIONS[key].does}, ${inside.length} ${inside.length === 1 ? 'memory' : 'memories'}`)),
+        inside.length ? h('ul', { class: 'map-near' }, inside.slice(0, 40).map((i) => h('li', {}, h('button', { class: 'linklike', type: 'button', onclick: () => pickNode(i) }, g.nodes[i].label)))) : h('p', { class: 'meta' }, 'Nothing stored here yet.'));
+    };
+    const board = svg('svg', { class: 'map brain', viewBox: `0 0 ${BRAIN_W} ${BRAIN_H}`, role: 'group', 'aria-label': 'Your memory stored in the regions of a brain' },
+      svg('defs', {}, svg('clipPath', { id: 'brain-clip' }, svg('path', { d: OUTLINE }))),
+      svg('path', { class: 'stem', d: 'M 258 232 C 262 266 266 292 274 324 L 298 324 C 292 294 288 264 284 234 Z' }),
+      svg('path', { class: 'cerebrum', d: OUTLINE }),
+      svg('g', { 'clip-path': 'url(#brain-clip)' }, ...shapes.filter((r) => !r.classList.contains('cerebellum'))),
+      ...shapes.filter((r) => r.classList.contains('cerebellum')),
+      svg('path', { class: 'cerebrum-line', d: OUTLINE }), ...names, ...lines, ...dots, mark);
+    board.addEventListener('click', () => { if (selNode !== null || selRegion !== null) clear(); });
+    box.replaceChildren(board, info, h('p', { class: 'meta map-key' }, `${g.nodes.length} things, ${g.edges.length} connections. Tap a region or a dot.`));
   };
   return h('details', { class: 'map-details', ontoggle: async (ev) => {
     if (!ev.currentTarget.open || loaded) return; loaded = true; box.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
