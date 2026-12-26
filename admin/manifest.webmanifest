@@ -2,7 +2,7 @@
   "id": "/admin",
   "name": "Cortex",
   "short_name": "Cortex",
-  "description": "Private notes editor",
+  "description": "Your second brain",
   "start_url": "/admin",
   "scope": "/",
   "display": "standalone",

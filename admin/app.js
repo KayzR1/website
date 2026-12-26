@@ -695,37 +695,56 @@ function layout(nodes, edges) { // a small force simulation, run once: every dot
   }
   return { pos: p, reg };
 }
+function flatBrain(g, pos, reg, pickNode, pickRegion, pickNothing) { // the same brain drawn flat, for a phone that cannot do WebGL
+  const shapes = Object.entries(REGIONS).map(([key, R]) => {
+    const el = svg('ellipse', { class: `region ${key}`, cx: R.cx, cy: R.cy, rx: R.rx, ry: R.ry, tabindex: 0, role: 'button', 'aria-label': `${R.name}: ${R.does}` });
+    el.addEventListener('click', (ev) => { ev.stopPropagation(); pickRegion(key); }); el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pickRegion(key); } });
+    return el;
+  });
+  const names = Object.entries(REGIONS).map(([, R]) => svg('text', { class: 'rname', x: R.cx, y: R.cy - R.ry + 13, 'text-anchor': 'middle' }, R.name.replace(' lobe', '')));
+  const curve = (a, b) => { const mx = (pos[a].x + pos[b].x) / 2, my = (pos[a].y + pos[b].y) / 2, dx = pos[b].x - pos[a].x, dy = pos[b].y - pos[a].y; return `M ${pos[a].x.toFixed(1)} ${pos[a].y.toFixed(1)} Q ${(mx - dy * 0.18).toFixed(1)} ${(my + dx * 0.18).toFixed(1)} ${pos[b].x.toFixed(1)} ${pos[b].y.toFixed(1)}`; };
+  const lines = g.edges.map((e) => svg('path', { class: `edge ${e.kind}`, d: curve(e.a, e.b), fill: 'none' }));
+  const dots = g.nodes.map((n, i) => {
+    const r = n.kind === 'project' ? 8 : n.kind === 'note' || n.type === 'week' ? 6 : 4 + Math.min(n.degree, 4) * 0.45;
+    const el = svg('circle', { class: `node ${n.kind}${n.type === 'week' ? ' week' : ''}`, cx: pos[i].x.toFixed(1), cy: pos[i].y.toFixed(1), r, tabindex: 0, role: 'button', 'aria-label': `${n.kind === 'entry' ? TYPE_LABEL[n.type] : n.kind}: ${n.label}` });
+    el.append(svg('title', {}, n.label));
+    el.addEventListener('click', (ev) => { ev.stopPropagation(); pickNode(i); }); el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pickNode(i); } });
+    return el;
+  });
+  const mark = svg('text', { class: 'tag', 'text-anchor': 'middle' });
+  const board = svg('svg', { class: 'map brain', viewBox: `0 0 ${BRAIN_W} ${BRAIN_H}`, role: 'group', 'aria-label': 'Your memory stored in the regions of a brain' },
+    svg('defs', {}, svg('clipPath', { id: 'brain-clip' }, svg('path', { d: OUTLINE }))),
+    svg('path', { class: 'stem', d: 'M 258 232 C 262 266 266 292 274 324 L 298 324 C 292 294 288 264 284 234 Z' }),
+    svg('path', { class: 'cerebrum', d: OUTLINE }),
+    svg('g', { 'clip-path': 'url(#brain-clip)' }, ...shapes.filter((r) => !r.classList.contains('cerebellum'))),
+    ...shapes.filter((r) => r.classList.contains('cerebellum')),
+    svg('path', { class: 'cerebrum-line', d: OUTLINE }), ...names, ...lines, ...dots, mark);
+  board.addEventListener('click', pickNothing);
+  return { el: board,
+    clear() { mark.textContent = ''; dots.forEach((d) => d.classList.remove('sel', 'dim')); lines.forEach((l) => l.classList.remove('dim', 'hot')); shapes.forEach((r) => r.classList.remove('sel', 'dim')); },
+    node(i, hot) {
+      dots.forEach((d, k) => { d.classList.toggle('sel', k === i); d.classList.toggle('dim', !hot.has(k)); });
+      mark.setAttribute('x', Math.min(BRAIN_W - 60, Math.max(60, pos[i].x)).toFixed(1)); mark.setAttribute('y', (pos[i].y - 10).toFixed(1)); mark.textContent = g.nodes[i].label.length > 28 ? `${g.nodes[i].label.slice(0, 27)}…` : g.nodes[i].label;
+      lines.forEach((l, k) => { const e = g.edges[k]; l.classList.toggle('dim', e.a !== i && e.b !== i); l.classList.toggle('hot', e.a === i || e.b === i); });
+      shapes.forEach((r) => r.classList.toggle('sel', r.classList.contains(reg[i])));
+    },
+    region(key) {
+      dots.forEach((d, k) => d.classList.toggle('dim', reg[k] !== key)); lines.forEach((l, k) => { const e = g.edges[k]; l.classList.toggle('dim', reg[e.a] !== key && reg[e.b] !== key); l.classList.toggle('hot', reg[e.a] === key || reg[e.b] === key); });
+      shapes.forEach((r) => { r.classList.toggle('sel', r.classList.contains(key)); r.classList.toggle('dim', !r.classList.contains(key)); });
+    } };
+}
 function mapSection() {
   const box = h('div', { class: 'map-box' });
   let loaded = false;
-  const draw = (g) => {
+  const WHY = { project: 'same project', mention: 'mentions', week: 'same week', similar: 'similar meaning' };
+  const draw = async (g) => {
     if (!g.nodes.length) { box.replaceChildren(h('p', { class: 'meta' }, 'Nothing to connect yet.')); return; }
-    const { pos, reg } = layout(g.nodes, g.edges); const info = h('div', { class: 'map-info', 'aria-live': 'polite' });
-    let selNode = null, selRegion = null;
-    const WHY = { project: 'same project', mention: 'mentions', week: 'same week', similar: 'similar meaning' };
-    const shapes = Object.entries(REGIONS).map(([key, R]) => {
-      const el = svg('ellipse', { class: `region ${key}`, cx: R.cx, cy: R.cy, rx: R.rx, ry: R.ry, tabindex: 0, role: 'button', 'aria-label': `${R.name}: ${R.does}` });
-      el.addEventListener('click', (ev) => { ev.stopPropagation(); pickRegion(key); }); el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pickRegion(key); } });
-      return el;
-    });
-    const names = Object.entries(REGIONS).map(([key, R]) => svg('text', { class: 'rname', x: R.cx, y: R.cy - R.ry + 13, 'text-anchor': 'middle' }, R.name.replace(' lobe', '')));
-    const curve = (a, b) => { const mx = (pos[a].x + pos[b].x) / 2, my = (pos[a].y + pos[b].y) / 2, dx = pos[b].x - pos[a].x, dy = pos[b].y - pos[a].y; return `M ${pos[a].x.toFixed(1)} ${pos[a].y.toFixed(1)} Q ${(mx - dy * 0.18).toFixed(1)} ${(my + dx * 0.18).toFixed(1)} ${pos[b].x.toFixed(1)} ${pos[b].y.toFixed(1)}`; };
-    const lines = g.edges.map((e) => svg('path', { class: `edge ${e.kind}`, d: curve(e.a, e.b), fill: 'none' }));
-    const dots = g.nodes.map((n, i) => {
-      const r = n.kind === 'project' ? 8 : n.kind === 'note' ? 6 : n.type === 'week' ? 6 : 4 + Math.min(n.degree, 4) * 0.45;
-      const el = svg('circle', { class: `node ${n.kind}${n.type === 'week' ? ' week' : ''}`, cx: pos[i].x.toFixed(1), cy: pos[i].y.toFixed(1), r, tabindex: 0, role: 'button', 'aria-label': `${n.kind === 'entry' ? TYPE_LABEL[n.type] : n.kind}: ${n.label}` });
-      el.append(svg('title', {}, n.label)); // the name on hover
-      el.addEventListener('click', (ev) => { ev.stopPropagation(); pickNode(i); }); el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pickNode(i); } });
-      return el;
-    });
-    const mark = svg('text', { class: 'tag', 'text-anchor': 'middle' }); // the name of the picked dot
-    const clear = () => { mark.textContent = ''; selNode = null; selRegion = null; dots.forEach((d) => d.classList.remove('sel', 'dim')); lines.forEach((l) => l.classList.remove('dim', 'hot')); shapes.forEach((r) => r.classList.remove('sel', 'dim')); info.replaceChildren(); };
+    const { pos, reg } = layout(g.nodes, g.edges); const info = h('div', { class: 'map-info', 'aria-live': 'polite' }), chips = h('div', { class: 'region-chips' });
+    let view = null;
+    const pickNothing = () => { view.clear(); info.replaceChildren(); chips.querySelectorAll('.on').forEach((c) => c.classList.remove('on')); };
     const pickNode = (i) => {
-      clear(); selNode = i; const n = g.nodes[i]; const near = g.edges.filter((e) => e.a === i || e.b === i).map((e) => ({ j: e.a === i ? e.b : e.a, kind: e.kind })); const hot = new Set([i, ...near.map((x) => x.j)]);
-      dots.forEach((d, k) => { d.classList.toggle('sel', k === i); d.classList.toggle('dim', !hot.has(k)); });
-      mark.setAttribute('x', Math.min(BRAIN_W - 60, Math.max(60, pos[i].x)).toFixed(1)); mark.setAttribute('y', (pos[i].y - 10).toFixed(1)); mark.textContent = n.label.length > 28 ? `${n.label.slice(0, 27)}…` : n.label;
-      lines.forEach((l, k) => { const e = g.edges[k]; l.classList.toggle('dim', e.a !== i && e.b !== i); l.classList.toggle('hot', e.a === i || e.b === i); });
-      shapes.forEach((r) => r.classList.toggle('sel', r.classList.contains(reg[i])));
+      pickNothing(); const n = g.nodes[i]; const near = g.edges.filter((e) => e.a === i || e.b === i).map((e) => ({ j: e.a === i ? e.b : e.a, kind: e.kind }));
+      view.node(i, new Set([i, ...near.map((x) => x.j)]));
       info.replaceChildren(
         h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, n.kind === 'entry' ? TYPE_LABEL[n.type] : n.kind === 'note' ? 'Note' : 'Project'), h('span', { class: 'meta' }, REGIONS[reg[i]].name), n.date ? h('span', { class: 'meta' }, n.date.length === 10 ? prettyDate(n.date) : n.date) : null),
         h('p', { class: 'entry-title' }, n.label), n.snippet ? h('p', { class: 'meta' }, n.snippet) : null,
@@ -733,25 +752,30 @@ function mapSection() {
         near.length ? h('ul', { class: 'map-near' }, near.map((x) => h('li', {}, h('button', { class: 'linklike', type: 'button', onclick: () => pickNode(x.j) }, g.nodes[x.j].label), h('span', { class: 'meta' }, ` ${WHY[x.kind]}, ${REGIONS[reg[x.j]].name.toLowerCase()}`)))) : h('p', { class: 'meta' }, 'Nothing connects to this yet.'));
     };
     const pickRegion = (key) => {
-      clear(); selRegion = key; const inside = g.nodes.map((_, i) => i).filter((i) => reg[i] === key);
-      dots.forEach((d, k) => d.classList.toggle('dim', reg[k] !== key)); lines.forEach((l, k) => { const e = g.edges[k]; l.classList.toggle('dim', reg[e.a] !== key && reg[e.b] !== key); l.classList.toggle('hot', reg[e.a] === key || reg[e.b] === key); });
-      shapes.forEach((r) => { r.classList.toggle('sel', r.classList.contains(key)); r.classList.toggle('dim', !r.classList.contains(key)); });
+      pickNothing(); view.region(key); chips.querySelector(`.${key}`).classList.add('on'); const inside = g.nodes.map((_, i) => i).filter((i) => reg[i] === key);
       info.replaceChildren(h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, REGIONS[key].name), h('span', { class: 'meta' }, `${REGIONS[key].does}, ${inside.length} ${inside.length === 1 ? 'memory' : 'memories'}`)),
         inside.length ? h('ul', { class: 'map-near' }, inside.slice(0, 40).map((i) => h('li', {}, h('button', { class: 'linklike', type: 'button', onclick: () => pickNode(i) }, g.nodes[i].label)))) : h('p', { class: 'meta' }, 'Nothing stored here yet.'));
     };
-    const board = svg('svg', { class: 'map brain', viewBox: `0 0 ${BRAIN_W} ${BRAIN_H}`, role: 'group', 'aria-label': 'Your memory stored in the regions of a brain' },
-      svg('defs', {}, svg('clipPath', { id: 'brain-clip' }, svg('path', { d: OUTLINE }))),
-      svg('path', { class: 'stem', d: 'M 258 232 C 262 266 266 292 274 324 L 298 324 C 292 294 288 264 284 234 Z' }),
-      svg('path', { class: 'cerebrum', d: OUTLINE }),
-      svg('g', { 'clip-path': 'url(#brain-clip)' }, ...shapes.filter((r) => !r.classList.contains('cerebellum'))),
-      ...shapes.filter((r) => r.classList.contains('cerebellum')),
-      svg('path', { class: 'cerebrum-line', d: OUTLINE }), ...names, ...lines, ...dots, mark);
-    board.addEventListener('click', () => { if (selNode !== null || selRegion !== null) clear(); });
-    box.replaceChildren(board, info, h('p', { class: 'meta map-key' }, `${g.nodes.length} things, ${g.edges.length} connections. Tap a region or a dot.`));
+    for (const key of Object.keys(REGIONS)) chips.append(h('button', { class: `chip ${key}`, type: 'button', onclick: () => pickRegion(key) }, REGIONS[key].name.replace(' lobe', '')));
+    // the 3D brain when the phone can do WebGL, otherwise the flat one
+    let tools = null, board = null;
+    try {
+      const { createBrain } = await import('/admin/brain3d.mjs'); const canvas = h('canvas', { class: 'brain3d', tabindex: 0, role: 'img', 'aria-label': 'A 3D brain holding your memories. Drag to turn it, pinch to zoom, tap a dot or a lobe.' });
+      const nodes3 = g.nodes.map((n, i) => ({ region: reg[i], kind: n.kind, degree: n.degree, week: n.type === 'week' }));
+      board = h('div', { class: 'brain3d-wrap' }, canvas); box.replaceChildren(board);
+      const api = createBrain(canvas, { nodes: nodes3, edges: g.edges, onNode: pickNode, onRegion: pickRegion, onClear: pickNothing });
+      if (!api) throw new Error('no webgl');
+      view = { el: board, clear: () => api.clear(), node: (i) => api.select(i), region: (k) => api.focus(k) };
+      let cut = false; tools = h('div', { class: 'brain-tools' },
+        h('button', { class: 'btn', type: 'button', onclick: (ev) => { cut = !cut; api.cut(cut); ev.currentTarget.textContent = cut ? 'Close it' : 'Cut open'; if (cut) pickRegion('hippocampus'); } }, 'Cut open'),
+        h('button', { class: 'btn', type: 'button', onclick: () => { cut = false; api.cut(false); tools.firstChild.textContent = 'Cut open'; api.reset(); pickNothing(); } }, 'Reset view'));
+    } catch { board = null; }
+    if (!board) { const flat = flatBrain(g, pos, reg, pickNode, pickRegion, () => { if (view) pickNothing(); }); view = flat; box.replaceChildren(flat.el); }
+    box.append(...[tools, chips, info, h('p', { class: 'meta map-key' }, `${g.nodes.length} things, ${g.edges.length} connections. ${tools ? 'Drag to turn it, pinch to zoom, tap a dot.' : 'Tap a region or a dot.'}`)].filter(Boolean));
   };
   return h('details', { class: 'map-details', ontoggle: async (ev) => {
     if (!ev.currentTarget.open || loaded) return; loaded = true; box.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
-    try { draw(await request('/api/links')); } catch (e) { loaded = false; box.replaceChildren(h('p', { class: 'meta' }, e.message)); }
+    try { await draw(await request('/api/links')); } catch (e) { loaded = false; box.replaceChildren(h('p', { class: 'meta' }, e.message)); }
   } }, h('summary', {}, 'Map of connections'), box);
 }
 const leaveDraft = async () => !logDirty() || confirmBox('You have an unsaved daily log. Leave and lose it?', 'Discard it').then((ok) => { if (ok) { log.draft.text = ''; clearRescueLog(); } return ok; });

@@ -227,3 +227,14 @@ select { font:inherit; font-size:1rem; color:var(--ink); background:#fbf9f4; bor
 @keyframes signal { to { stroke-dashoffset:-12; } }
 @media (prefers-reduced-motion:reduce) { .brain .edge.similar.hot { animation:none; } .brain .region { transition:none; } }
 .brain .tag { font-size:11px; font-weight:600; fill:var(--ink); paint-order:stroke; stroke:#fbf9f4; stroke-width:3px; pointer-events:none; }
+
+.brain3d-wrap { position:relative; width:100%; aspect-ratio:1 / .82; background:radial-gradient(ellipse at 50% 40%, #fbf9f4 0%, #efeadd 100%); border:1px solid var(--line); }
+.brain3d { width:100%; height:100%; display:block; cursor:grab; touch-action:none; }
+.brain3d:active { cursor:grabbing; }
+.brain3d:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.brain-tools { display:flex; gap:.5rem; margin:.6rem 0 0; }
+.region-chips { display:flex; flex-wrap:wrap; gap:.4rem; margin:.6rem 0; }
+.chip { font:inherit; font-size:.8rem; padding:.3rem .65rem .3rem .5rem; border:1px solid var(--line); background:transparent; color:var(--ink); cursor:pointer; display:inline-flex; align-items:center; gap:.4rem; }
+.chip::before { content:''; width:.65rem; height:.65rem; border-radius:50%; background:var(--c, #999); }
+.chip.on { background:var(--ink); color:var(--bg); }
+.chip.frontal { --c:#dea35c; } .chip.parietal { --c:#739ed1; } .chip.occipital { --c:#bd6ea3; } .chip.temporal { --c:#78b380; } .chip.hippocampus { --c:#ed7061; } .chip.cerebellum { --c:#9492bd; }
