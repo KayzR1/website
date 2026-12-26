@@ -1,5 +1,5 @@
 {
-  "geminiModel": "gemini-3.8-flash",
+  "geminiModels": ["gemini-3.8-flash", "gemini-3.6-flash"],
   "owner": "KayzR1",
   "siteRepo": "KayzR1/website",
   "origin": "https://kartavyahirani.com"
