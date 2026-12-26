@@ -6,8 +6,6 @@
 
 // ---------- the regions (shared with scripts/build-brain.mjs) ----------
 export const REGION_KEYS = ['frontal', 'parietal', 'occipital', 'temporal', 'hippocampus', 'cerebellum'];
-// muted tints that sit on the site's cream paper (#f4f1ea) next to its ink (#1a1916) and blue accent (#2f5fd0)
-export const COLORS = { frontal: [0.72, 0.51, 0.29], parietal: [0.36, 0.50, 0.77], occipital: [0.60, 0.37, 0.53], temporal: [0.37, 0.56, 0.40], hippocampus: [0.77, 0.34, 0.29], cerebellum: [0.48, 0.47, 0.63] };
 export const REG_ID = { frontal: 0, parietal: 1, occipital: 2, temporal: 3, hippocampus: 4, cerebellum: 5, stem: 6 };
 
 // a is the front-to-back position (front +1), y is up. Which lobe a point of the cortex belongs to.
@@ -24,11 +22,11 @@ export function lobeOf(a, y) { const w = lobeWeights(a, y); return w.indexOf(Mat
 // ---------- reading the saved brain ----------
 export function parseMesh(buffer) {
   const view = new DataView(buffer);
-  if (buffer.byteLength < 8 || String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3)) !== 'BRN3') throw new Error('Not a brain file.');
+  if (buffer.byteLength < 8 || String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3)) !== 'BRN4') throw new Error('Not a brain file.');
   const hl = view.getUint32(4, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 8, hl))), V = head.vertices, base = 8 + hl;
-  if (!Number.isInteger(V) || V < 1 || base + V * 14 !== buffer.byteLength) throw new Error('Damaged brain file.');
-  const pos = new Int16Array(buffer, base, V * 3), col = new Uint8Array(buffer, base + V * 6, V * 3), nrm = new Int8Array(buffer, base + V * 9, V * 3), reg = new Uint8Array(buffer, base + V * 12, V), fold = new Uint8Array(buffer, base + V * 13, V);
-  return { count: V, pos: Float32Array.from(pos, (v) => v / head.scale), col: Float32Array.from(col, (v) => v / 255), nrm: Float32Array.from(nrm, (v) => v / 127), reg: Float32Array.from(reg), fold: Float32Array.from(fold, (v) => v / 255),
+  if (!Number.isInteger(V) || V < 1 || base + V * 11 !== buffer.byteLength) throw new Error('Damaged brain file.');
+  const pos = new Int16Array(buffer, base, V * 3), nrm = new Int8Array(buffer, base + V * 6, V * 3), reg = new Uint8Array(buffer, base + V * 9, V), fold = new Uint8Array(buffer, base + V * 10, V);
+  return { count: V, pos: Float32Array.from(pos, (v) => v / head.scale), nrm: Float32Array.from(nrm, (v) => v / 127), reg: Float32Array.from(reg), fold: Float32Array.from(fold, (v) => v / 255),
     anchors: Object.fromEntries(REGION_KEYS.map((k) => [k, (head.anchors[k] || []).map((a) => ({ p: a.slice(0, 3), n: a.slice(3, 6) }))])) };
 }
 let meshPromise = null; // the file is fetched once per visit
@@ -60,7 +58,7 @@ const xform = (m, p) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] *
 
 // ---------- shaders: everything is added onto a dark screen, so it glows like a hologram ----------
 const INK = 'vec3(0.102, 0.098, 0.086)', ACCENT = 'vec3(0.184, 0.373, 0.816)', PAPER = 'vec3(0.957, 0.945, 0.918)'; // the site's ink, blue accent and cream
-const CLOUD_VS = `attribute vec3 aPos; attribute vec3 aNrm; attribute vec3 aCol; attribute float aReg; attribute float aFold;
+const CLOUD_VS = `attribute vec3 aPos; attribute vec3 aNrm; attribute float aReg; attribute float aFold;
 uniform mat4 uMVP; uniform mat4 uRot; uniform float uDpr; uniform float uTime; uniform float uFocus; uniform float uDist; varying vec3 vCol; varying float vGlow; varying vec3 vModel; varying float vReg;
 void main(){
   vec4 p = uMVP * vec4(aPos, 1.0);
@@ -69,8 +67,8 @@ void main(){
   float facing = (mat3(uRot) * aNrm).z, seen = smoothstep(-0.12, 0.3, facing), rim = pow(1.0 - clamp(abs(facing), 0.0, 1.0), 2.0);
   float ink = ((0.42 + 0.58 * (1.0 - crown)) * (0.7 + 0.3 * facing) + 0.25 * rim) * depthFade * seen; // furrows are the dark engraved lines
   float s = (2.0 + 0.4 * sweep) * uDpr * (3.4 / p.w);
-  vec3 tint = mix(${INK}, aCol, 0.3);
-  if (uFocus > -0.5) { float on = 1.0 - min(1.0, abs(aReg - uFocus)); ink *= mix(0.10, 1.25, on); tint = mix(tint, aCol, on * 0.8); s *= mix(0.6, 1.15, on); }
+  vec3 tint = ${INK};
+  if (uFocus > -0.5) { float on = 1.0 - min(1.0, abs(aReg - uFocus)); ink *= mix(0.10, 1.25, on); tint = mix(tint, ${ACCENT}, on); s *= mix(0.6, 1.15, on); }
   vCol = mix(tint, ${ACCENT}, clamp(sweep, 0.0, 1.0)); vGlow = ink + 0.6 * sweep * seen; vModel = aPos; vReg = aReg; gl_PointSize = s; gl_Position = p; }`;
 const CLOUD_FS = `precision mediump float; varying vec3 vCol; varying float vGlow; varying vec3 vModel; varying float vReg; uniform float uCut;
 void main(){
@@ -122,12 +120,12 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
   if (!canvas.isConnected) return null;
   const U = (p, names) => Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(p, n)])), A = (p, n) => gl.getAttribLocation(p, n);
   const uM = U(progCloud, ['uMVP', 'uRot', 'uDpr', 'uCut', 'uFocus', 'uTime', 'uDist']), uE = U(progEdge, ['uMVP', 'uRes', 'uWidth', 'uTime', 'uCut']), uP = U(progPt, ['uMVP', 'uDpr', 'uTime', 'uCut', 'uDist']);
-  const cloud = { pos: buf(gl, geo.pos), nrm: buf(gl, geo.nrm), col: buf(gl, geo.col), reg: buf(gl, geo.reg), fold: buf(gl, geo.fold) };
+  const cloud = { pos: buf(gl, geo.pos), nrm: buf(gl, geo.nrm), reg: buf(gl, geo.reg), fold: buf(gl, geo.fold) };
 
   // memories sit on the surface, lifted a little so the folds do not hide them
   const place = placeNodes(nodes.map((n) => n.region), geo.anchors);
   const at = place.map((q, i) => (nodes[i].region === 'hippocampus' ? q.p : q.p.map((v, k) => v + q.n[k] * 0.05)));
-  const ptCol = nodes.map((n) => (n.kind === 'project' ? [0.102, 0.098, 0.086] : COLORS[n.region] || [0.5, 0.5, 0.5])), ptSize = nodes.map((n) => (n.kind === 'project' ? 20 : n.kind === 'note' || n.week ? 16 : 12 + Math.min(n.degree || 0, 4)));
+  const ptCol = nodes.map(() => [0.102, 0.098, 0.086]), ptSize = nodes.map((n) => (n.kind === 'project' ? 20 : n.kind === 'note' || n.week ? 16 : 12 + Math.min(n.degree || 0, 4)));
   const state = new Float32Array(nodes.length);
   const ptPos = buf(gl, new Float32Array(at.flat())), ptC = buf(gl, new Float32Array(ptCol.flat())), ptS = buf(gl, new Float32Array(ptSize)), ptState = buf(gl, state, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
 
@@ -217,7 +215,7 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
     camera(); gl.viewport(0, 0, W, H); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.depthMask(false); // everything is added onto the dark screen: a cloud of light, nothing solid
     gl.useProgram(progCloud); gl.uniformMatrix4fv(uM.uMVP, false, mvp); gl.uniformMatrix4fv(uM.uRot, false, rot); gl.uniform1f(uM.uDpr, dpr); gl.uniform1f(uM.uCut, cut); gl.uniform1f(uM.uFocus, focus); gl.uniform1f(uM.uTime, time); gl.uniform1f(uM.uDist, dist);
-    attr(progCloud, 'aPos', cloud.pos, 3); attr(progCloud, 'aNrm', cloud.nrm, 3); attr(progCloud, 'aCol', cloud.col, 3); attr(progCloud, 'aReg', cloud.reg, 1); attr(progCloud, 'aFold', cloud.fold, 1); gl.drawArrays(gl.POINTS, 0, geo.count);
+    attr(progCloud, 'aPos', cloud.pos, 3); attr(progCloud, 'aNrm', cloud.nrm, 3); attr(progCloud, 'aReg', cloud.reg, 1); attr(progCloud, 'aFold', cloud.fold, 1); gl.drawArrays(gl.POINTS, 0, geo.count);
     gl.useProgram(progEdge); gl.uniformMatrix4fv(uE.uMVP, false, mvp); gl.uniform2f(uE.uRes, W / dpr, H / dpr); gl.uniform1f(uE.uWidth, 1.2); gl.uniform1f(uE.uTime, time); gl.uniform1f(uE.uCut, cut);
     gl.bindBuffer(gl.ARRAY_BUFFER, eBuf); const set = (n, size, off) => { const l = A(progEdge, n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 40, off); };
     set('aPos', 3, 0); set('aOther', 3, 12); set('aSide', 1, 24); set('aT', 1, 28); set('aKind', 1, 32); set('aState', 1, 36); gl.drawArrays(gl.TRIANGLES, 0, eCount);

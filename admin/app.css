@@ -210,13 +210,13 @@ select { font:inherit; font-size:1rem; color:var(--ink); background:#fbf9f4; bor
 .brain .cerebrum { fill:#f1ece0; }
 .brain .cerebrum-line { fill:none; stroke:var(--ink); stroke-width:1.6; pointer-events:none; }
 .brain .region { stroke:rgba(26,25,22,.18); stroke-width:1; cursor:pointer; transition:opacity .2s; }
-.brain .region.frontal { fill:rgba(184,131,74,.22); }
-.brain .region.parietal { fill:rgba(91,127,196,.22); }
-.brain .region.occipital { fill:rgba(154,95,134,.22); }
-.brain .region.temporal { fill:rgba(95,143,103,.22); }
-.brain .region.hippocampus { fill:rgba(196,87,74,.28); }
-.brain .region.cerebellum { fill:rgba(122,121,160,.26); stroke:var(--ink); stroke-width:1.2; }
-.brain .region.sel { stroke:var(--ink); stroke-width:2; }
+.brain .region.frontal { fill:rgba(26,25,22,.05); }
+.brain .region.parietal { fill:rgba(26,25,22,.05); }
+.brain .region.occipital { fill:rgba(26,25,22,.05); }
+.brain .region.temporal { fill:rgba(26,25,22,.05); }
+.brain .region.hippocampus { fill:rgba(26,25,22,.05); }
+.brain .region.cerebellum { fill:rgba(26,25,22,.05); stroke:var(--ink); stroke-width:1.2; }
+.brain .region.sel { stroke:var(--accent); stroke-width:2; fill:rgba(47,95,208,.16); }
 .brain .region.dim { opacity:.35; }
 .brain .region:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .brain .rname { font-size:9.5px; letter-spacing:.06em; text-transform:uppercase; fill:rgba(26,25,22,.55); pointer-events:none; }
@@ -235,6 +235,6 @@ select { font:inherit; font-size:1rem; color:var(--ink); background:#fbf9f4; bor
 .brain-tools { display:flex; gap:.5rem; margin:.6rem 0 0; }
 .region-chips { display:flex; flex-wrap:wrap; gap:.4rem; margin:.6rem 0; }
 .chip { font:inherit; font-size:.8rem; padding:.3rem .65rem .3rem .5rem; border:1px solid var(--line); background:transparent; color:var(--ink); cursor:pointer; display:inline-flex; align-items:center; gap:.4rem; }
-.chip::before { content:''; width:.65rem; height:.65rem; border-radius:50%; background:var(--c, #999); }
+.chip::before { content:''; width:.65rem; height:.65rem; border-radius:50%; background:var(--ink); }
 .chip.on { background:var(--ink); color:var(--bg); }
-.chip.frontal { --c:#b8834a; } .chip.parietal { --c:#5b7fc4; } .chip.occipital { --c:#9a5f86; } .chip.temporal { --c:#5f8f67; } .chip.hippocampus { --c:#c4574a; } .chip.cerebellum { --c:#7a79a0; }
+.chip.on::before { background:#5b86e8; }

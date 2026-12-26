@@ -2,12 +2,12 @@
 // (a test fails if the committed file is out of date). The shape is generated here, in code: two hemispheres with winding
 // furrows, a cerebellum, a brain stem and two hippocampi. The page draws it as a cloud of glowing particles, so only a thinned
 // set of surface points is saved (denser where the surface is crowded, so the cloud looks even).
-// File: 'BRN3', u32 length of a JSON header, the header (padded to 4 bytes), then for all particles: positions (int16 x3,
-// 1/16000 units), colour (uint8 x3), surface direction (int8 x3), region (uint8), fold (uint8: 255 = crown, low = furrow).
+// File: 'BRN4', u32 length of a JSON header, the header (padded to 4 bytes), then for all particles: positions (int16 x3,
+// 1/16000 units), surface direction (int8 x3), region (uint8), fold (uint8: 255 = crown, low = furrow). No colour is saved: the page draws every particle in one ink.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REGION_KEYS, COLORS, REG_ID, lobeWeights, lobeOf, sm, sylvianY, centralA } from '../admin/brain3d.mjs';
+import { REGION_KEYS, REG_ID, lobeWeights, lobeOf, sm, sylvianY, centralA } from '../admin/brain3d.mjs';
 
 // ---------- a little noise ----------
 function hash(x, y, z) { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 2147483647); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
@@ -50,11 +50,11 @@ function hemiPoint(theta, phi, s) { // side s = +1 / -1; returns { p: [x,y,z] (x
   return { p: [-(a + (nx / nl) * d), y + (ny / nl) * d, z + (nz / nl) * d], a, y, folds, lat, groove: Math.max(syl, cen) };
 }
 
-function grid(nu, nv, fn, flip = false) { // vertices from fn(u in [0,1], v in [0,1]) -> {p, color, reg, fold}; returns indexed triangles
-  const pos = [], col = [], reg = [], fold = [], idx = [];
-  for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const r = fn(i / nu, j === nv ? 0 : j / nv); pos.push(...r.p); col.push(...r.color); reg.push(r.reg); fold.push(r.fold ?? 1); }
+function grid(nu, nv, fn, flip = false) { // vertices from fn(u in [0,1], v in [0,1]) -> {p, reg, fold}; returns indexed triangles
+  const pos = [], reg = [], fold = [], idx = [];
+  for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const r = fn(i / nu, j === nv ? 0 : j / nv); pos.push(...r.p); reg.push(r.reg); fold.push(r.fold ?? 1); }
   for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * (nv + 1) + j, b = a + 1, c = a + nv + 1, d = c + 1; if (flip) idx.push(a, b, c, b, d, c); else idx.push(a, c, b, b, c, d); }
-  return { pos, col, reg, fold, idx, nu, nv, flip };
+  return { pos, reg, fold, idx, nu, nv, flip };
 }
 function normals(pos, idx) {
   const n = new Float32Array(pos.length);
@@ -68,19 +68,18 @@ function normals(pos, idx) {
   return n;
 }
 
-const lobeColor = (a, y) => { const w = lobeWeights(a, y); const c = [0, 0, 0]; ['frontal', 'parietal', 'occipital', 'temporal'].forEach((k, i) => { for (let m = 0; m < 3; m++) c[m] += COLORS[k][m] * w[i]; }); return c; };
 
 function tube(path, radii, around, steps) { // a tube along a list of points
-  const pos = [], col = [], reg = [], fold = [], idx = [], n = path.length;
+  const pos = [], reg = [], fold = [], idx = [], n = path.length;
   for (let i = 0; i < n; i++) {
     const p = path[i], q = path[Math.min(n - 1, i + 1)], o = path[Math.max(0, i - 1)]; let tx = q[0] - o[0], ty = q[1] - o[1], tz = q[2] - o[2]; const tl = Math.hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl;
     let ux = 0, uy = 0, uz = 1; if (Math.abs(tz) > 0.9) { ux = 1; uz = 0; }
     let bx = ty * uz - tz * uy, by = tz * ux - tx * uz, bz = tx * uy - ty * ux; const bl = Math.hypot(bx, by, bz) || 1; bx /= bl; by /= bl; bz /= bl;
     const cx = by * tz - bz * ty, cy = bz * tx - bx * tz, cz = bx * ty - by * tx;
-    for (let j = 0; j <= around; j++) { const ang = (j % around) / around * Math.PI * 2, r = radii[i]; pos.push(p[0] + (bx * Math.cos(ang) + cx * Math.sin(ang)) * r, p[1] + (by * Math.cos(ang) + cy * Math.sin(ang)) * r, p[2] + (bz * Math.cos(ang) + cz * Math.sin(ang)) * r); col.push(...steps.color(i / (n - 1))); reg.push(steps.reg); fold.push(1); }
+    for (let j = 0; j <= around; j++) { const ang = (j % around) / around * Math.PI * 2, r = radii[i]; pos.push(p[0] + (bx * Math.cos(ang) + cx * Math.sin(ang)) * r, p[1] + (by * Math.cos(ang) + cy * Math.sin(ang)) * r, p[2] + (bz * Math.cos(ang) + cz * Math.sin(ang)) * r); reg.push(steps.reg); fold.push(1); }
   }
   for (let i = 0; i < n - 1; i++) for (let j = 0; j < around; j++) { const a = i * (around + 1) + j, b = a + 1, c = a + around + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
-  return { pos, col, reg, fold, idx, nu: n - 1, nv: around, flip: false };
+  return { pos, reg, fold, idx, nu: n - 1, nv: around, flip: false };
 }
 const catmull = (pts, per) => { const out = []; for (let i = 0; i < pts.length - 1; i++) { const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)]; for (let k = 0; k < per; k++) { const t = k / per, t2 = t * t, t3 = t2 * t; out.push([0, 1, 2].map((m) => 0.5 * ((2 * p1[m]) + (-p0[m] + p2[m]) * t + (2 * p0[m] - 5 * p1[m] + 4 * p2[m] - p3[m]) * t2 + (-p0[m] + 3 * p1[m] - 3 * p2[m] + p3[m]) * t3))); } } out.push(pts.at(-1)); return out; };
 
@@ -89,8 +88,8 @@ export function buildGeometry(detail = 1.9) {
   const nu = Math.round(128 * detail), nv = Math.round(176 * detail), parts = [], anchors = Object.fromEntries(REGION_KEYS.map((k) => [k, []]));
   for (const s of [1, -1]) {
     const gm = grid(nu, nv, (u, v) => {
-      const h = hemiPoint(u * Math.PI, v * Math.PI * 2, s), base = lobeColor(h.a, h.y), shade = (0.42 + 0.66 * sm(0.05, 0.6, h.folds)) * (1 - 0.35 * h.groove);
-      return { p: h.p, color: base, reg: lobeOf(h.a, h.y), fold: (shade / 1.08) * (0.25 + 0.75 * h.lat) }; // the smooth inner wall between the hemispheres stays dim
+      const h = hemiPoint(u * Math.PI, v * Math.PI * 2, s), shade = (0.42 + 0.66 * sm(0.05, 0.6, h.folds)) * (1 - 0.35 * h.groove);
+      return { p: h.p, reg: lobeOf(h.a, h.y), fold: (shade / 1.08) * (0.25 + 0.75 * h.lat) }; // the smooth inner wall between the hemispheres stays dim
     }, s > 0);
     // the grid gives its own a and y per vertex; recompute them from the points for region lookups
     parts.push({ name: s > 0 ? 'left' : 'right', ...gm, nrm: normals(gm.pos, gm.idx) });
@@ -100,14 +99,14 @@ export function buildGeometry(detail = 1.9) {
   }
   // cerebellum: a flattened ellipsoid with fine parallel ridges
   const cb = grid(40, 56, (u, v) => { const th = u * Math.PI, ph = v * Math.PI * 2, dx = Math.cos(th), dy = Math.sin(th) * Math.cos(ph), dz = Math.sin(th) * Math.sin(ph); const rid = 0.014 * Math.sin(64 * (dy * 0.17 + dx * 0.06)), r = 1 + rid;
-    return { p: [-(-0.60 + 0.32 * dx * r), -0.50 + 0.18 * dy * r, 0.44 * dz * r], color: COLORS.cerebellum, fold: 0.78 + 0.22 * Math.sin(64 * (dy * 0.17 + dx * 0.06)) ** 2, reg: REG_ID.cerebellum }; }, true);
+    return { p: [-(-0.60 + 0.32 * dx * r), -0.50 + 0.18 * dy * r, 0.44 * dz * r], fold: 0.78 + 0.22 * Math.sin(64 * (dy * 0.17 + dx * 0.06)) ** 2, reg: REG_ID.cerebellum }; }, true);
   parts.push({ name: 'cerebellum', ...cb, nrm: normals(cb.pos, cb.idx) });
   for (let i = 0; i < cb.pos.length; i += 9) anchors.cerebellum.push({ p: [cb.pos[i], cb.pos[i + 1], cb.pos[i + 2]] });
   const stemPath = catmull([[0.12, -0.28, 0], [0.20, -0.42, 0], [0.30, -0.62, 0], [0.34, -0.9, 0]], 8), stemR = stemPath.map((_, i) => 0.105 - 0.04 * (i / stemPath.length));
-  const st = tube(stemPath, stemR, 20, { color: () => [0.86, 0.80, 0.72], reg: REG_ID.stem }); parts.push({ name: 'stem', ...st, nrm: normals(st.pos, st.idx) });
+  const st = tube(stemPath, stemR, 20, { reg: REG_ID.stem }); parts.push({ name: 'stem', ...st, nrm: normals(st.pos, st.idx) });
   for (const s of [1, -1]) {
     const path = catmull([[-0.28, -0.30, s * 0.31], [-0.05, -0.37, s * 0.28], [0.20, -0.29, s * 0.26], [0.42, -0.08, s * 0.19], [0.50, 0.04, s * 0.14]], 10), r = path.map((_, i) => 0.058 - 0.026 * (i / path.length));
-    const hp = tube(path, r, 14, { color: (t) => COLORS.hippocampus.map((c) => c * (0.85 + 0.15 * t)), reg: REG_ID.hippocampus }); parts.push({ name: 'hippocampus', ...hp, nrm: normals(hp.pos, hp.idx) });
+    const hp = tube(path, r, 14, { reg: REG_ID.hippocampus }); parts.push({ name: 'hippocampus', ...hp, nrm: normals(hp.pos, hp.idx) });
     path.forEach((p, i) => { if (i % 4 === 0) anchors.hippocampus.push({ p }); });
   }
   // places for memories: farthest-point picks from each lobe's side surface, so dots spread out
@@ -133,16 +132,16 @@ export function buildFile() {
       take.push([p, i * cols + j]);
     }
   });
-  const V = take.length, pos = new Int16Array(V * 3), col = new Uint8Array(V * 3), nrm = new Int8Array(V * 3), reg = new Uint8Array(V), fold = new Uint8Array(V);
+  const V = take.length, pos = new Int16Array(V * 3), nrm = new Int8Array(V * 3), reg = new Uint8Array(V), fold = new Uint8Array(V);
   take.forEach(([p, v], o) => { // a tiny jitter on each position hides the grid rows
-    for (let k = 0; k < 3; k++) { pos[o * 3 + k] = Math.round((p.pos[v * 3 + k] + (rand(o, k, 99) - 0.5) * 0.016) * POS_SCALE);  col[o * 3 + k] = Math.round(Math.min(1, p.col[v * 3 + k]) * 255); nrm[o * 3 + k] = Math.round(p.nrm[v * 3 + k] * 127); }
+    for (let k = 0; k < 3; k++) { pos[o * 3 + k] = Math.round((p.pos[v * 3 + k] + (rand(o, k, 99) - 0.5) * 0.016) * POS_SCALE); nrm[o * 3 + k] = Math.round(p.nrm[v * 3 + k] * 127); }
     reg[o] = p.reg[v]; fold[o] = Math.round(Math.min(1, Math.max(0, p.fold[v])) * 255);
   });
   const keepAnchors = (list) => { const step = Math.max(1, Math.ceil(list.length / MAX_ANCHORS)); return list.filter((_, i) => i % step === 0).map((a) => [...a.p, ...(a.n || [0, 0, 1])].map((v) => Math.round(v * 1000) / 1000)); };
   const header = JSON.stringify({ vertices: V, scale: POS_SCALE, anchors: Object.fromEntries(REGION_KEYS.map((k) => [k, keepAnchors(anchors[k])])) });
   const hb = Buffer.from(header, 'utf8'), pad = (4 - (hb.length % 4)) % 4, head = Buffer.alloc(8 + hb.length + pad, 0x20);
-  head.write('BRN3', 0, 'ascii'); head.writeUInt32LE(hb.length + pad, 4); hb.copy(head, 8);
-  return Buffer.concat([head, Buffer.from(pos.buffer), Buffer.from(col), Buffer.from(nrm.buffer), Buffer.from(reg), Buffer.from(fold)]);
+  head.write('BRN4', 0, 'ascii'); head.writeUInt32LE(hb.length + pad, 4); hb.copy(head, 8);
+  return Buffer.concat([head, Buffer.from(pos.buffer), Buffer.from(nrm.buffer), Buffer.from(reg), Buffer.from(fold)]);
 }
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const OUT = path.join(here, '..', 'admin', 'brain.bin');
