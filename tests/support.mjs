@@ -113,7 +113,7 @@ export async function startMock() {
   return s;
 }
 
-const MIME = { '.jpg': 'image/jpeg', '.png': 'image/png', '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.xml': 'application/xml', '.txt': 'text/plain' };
+const MIME = { '.webmanifest': 'application/manifest+json', '.jpg': 'image/jpeg', '.png': 'image/png', '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.xml': 'application/xml', '.txt': 'text/plain' };
 
 export async function startSite(mock, { buildDelayMs = 300 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'site-'));

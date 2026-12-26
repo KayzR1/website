@@ -2,6 +2,8 @@
 // Everything user-visible is set with textContent, and the preview uses the same renderer as the published notes.
 import { render, renderBody, inline, IMAGE_SRC } from '/scripts/markdown.mjs';
 import { scrub } from '/scripts/image-scrub.mjs';
+import { createAutosaver } from '/admin/autosave.mjs';
+import { slugify, ideaDraft } from '/admin/idea.mjs';
 import { projectItem } from '/scripts/projects-html.mjs';
 import { linkedinText } from '/scripts/linkedin.mjs';
 
@@ -21,11 +23,14 @@ const h = (tag, props = {}, ...kids) => {
 const ACTIONS_URL = 'https://github.com/KayzR1/website/actions';
 const VERIFY_MS = Number(sessionStorage.getItem('admin:verifyMs')) || 5 * 60 * 1000; // test hook, harmless
 const POLL_MS = Number(sessionStorage.getItem('admin:pollMs')) || 4000;
-const RESCUE = 'admin:rescue', RESCUE_PJ = 'admin:rescue-projects';
+const RESCUE = 'admin:rescue', RESCUE_PJ = 'admin:rescue-projects'; // RESCUE (the open note) lives in localStorage so a closed or discarded tab keeps it
+const LOCAL_MS = Number(sessionStorage.getItem('admin:localAutosaveMs')) || 1500, SERVER_MS = Number(sessionStorage.getItem('admin:serverAutosaveMs')) || 60000; // test hooks, harmless
 const main = $('#app'), statusBox = $('#status');
 let ed = null;       // the open note: { kind: new|draft|note, slug, sha, f: fields, orig: snapshot, slugTouched }
 let ended = false;   // session ended
 let busy = false;
+let auto = null;     // the autosaver of the open editor
+let autoRun = null;  // the drafts-repo autosave in flight, if any
 let pj = null;      // the open projects tab: { sha, origin, list: working copy, orig: snapshot, open: Set of expanded slugs }
 
 /* ---------- messages ---------- */
@@ -76,44 +81,51 @@ async function request(path, body, picture) {
 
 /* ---------- session end: keep the text ---------- */
 const hasContent = () => ed && (ed.f.title.trim() || ed.f.body.trim());
-function saveRescue() {
-  try { if (pjDirty()) sessionStorage.setItem(RESCUE_PJ, JSON.stringify({ sha: pj.sha, list: pj.list })); } catch { /* storage full or blocked */ }
-  if (!hasContent()) return;
-  try { sessionStorage.setItem(RESCUE, JSON.stringify({ kind: ed.kind, slug: ed.slug, sha: ed.sha, f: ed.f, orig: ed.orig, slugTouched: ed.slugTouched })); } catch { /* storage full or blocked */ }
+const edDirty = () => !!ed && (snap(ed.f) !== ed.orig || (ed.kind === 'new' && ed.slugTouched));
+function saveEdRescue() {
+  if (!ed) return;
+  if (!edDirty() || !hasContent()) return clearRescue();
+  try { localStorage.setItem(RESCUE, JSON.stringify({ kind: ed.kind, slug: ed.slug, sha: ed.sha, f: ed.f, orig: ed.orig, slugTouched: ed.slugTouched })); } catch { /* storage full or blocked */ }
 }
-const clearRescue = () => { try { sessionStorage.removeItem(RESCUE); } catch { /* ignore */ } };
+function savePjRescue() { try { if (pjDirty()) sessionStorage.setItem(RESCUE_PJ, JSON.stringify({ sha: pj.sha, list: pj.list })); } catch { /* storage full or blocked */ } }
+const clearRescue = () => { try { localStorage.removeItem(RESCUE); } catch { /* ignore */ } };
 const clearRescuePj = () => { try { sessionStorage.removeItem(RESCUE_PJ); } catch { /* ignore */ } };
 function sessionEnded() {
   if (ended) return;
   ended = true;
-  saveRescue();
+  auto?.flushLocal(); savePjRescue();
   notice('err keep', hasContent() || pjDirty() ? 'Your session ended. Your text is still on this screen and saved in this tab.' : 'Your session ended.',
     h('a', { class: 'btn primary', href: '/api/auth/login' }, 'Sign in again'));
   document.querySelectorAll('.actions button').forEach((b) => { b.disabled = true; });
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && isDirty()) saveRescue(); }); // phones discard background tabs
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); auto?.flushLocal(); savePjRescue(); return; } // phones discard background tabs
+  if (!ended && hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) request('/api/notes?op=me').catch(() => {}); // an app left open for hours: notice a finished session now, not on the next tap
+});
 
 /* ---------- unsaved text ---------- */
 const snap = (f) => JSON.stringify([f.title, f.date, f.monthOnly, f.body]);
 const pjSnap = (list) => JSON.stringify(list);
 const pjDirty = () => !!pj && pjSnap(pj.list) !== pj.orig;
-const isDirty = () => (!!ed && (snap(ed.f) !== ed.orig || (ed.kind === 'new' && ed.slugTouched))) || pjDirty();
+const isDirty = () => edDirty() || pjDirty();
 window.addEventListener('beforeunload', (e) => { if (isDirty() && !ended) { e.preventDefault(); e.returnValue = ''; } });
 async function leaveEditor() {
   if (isDirty() && !(await confirmBox('You have unsaved changes. Leave and lose them?', 'Discard changes'))) return false;
-  clearRescue(); ed = null; return true;
+  closeEditor(); return true;
 }
+
+function closeEditor() { auto?.stop(); auto = null; ed = null; clearRescue(); }
 
 /* ---------- helpers ---------- */
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const slugify = (s) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pretty = (d) => { const [y, m, x] = d.split('-'); return x ? `${MONTHS[+m - 1]} ${+x}, ${y}` : `${MONTHS[+m - 1]} ${y}`; };
 const fromFields = (f) => ({ title: f.title, date: f.monthOnly ? f.date.slice(0, 7) : f.date, body: f.body });
 
 /* ---------- list ---------- */
 async function showList() {
-  ed = null; clearRescue();
+  closeEditor();
   main.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
   let d;
   try { d = await request('/api/notes?op=list'); } catch (e) { return showFail(e); }
@@ -127,6 +139,7 @@ async function showList() {
     h('div', { class: 'bar' }, h('h1', {}, 'Notes'), h('div', { class: 'row' },
       h('button', { class: 'btn', type: 'button', onclick: showList }, 'Refresh'),
       h('button', { class: 'btn primary', type: 'button', onclick: () => startEditor({ kind: 'new', title: '', date: today(), body: '' }) }, 'New note'))),
+    ideaBox(new Set([...d.notes, ...d.drafts].map((n) => n.slug))),
     ...section('Published', d.notes, 'note'), ...section('Drafts', d.drafts, 'draft'));
 }
 const sectionTabs = (active) => h('nav', { class: 'sections', 'aria-label': 'Sections' },
@@ -136,6 +149,24 @@ async function goSection(name) {
   if (pjDirty() && !(await confirmBox('You have unsaved project changes. Leave and lose them?', 'Discard changes'))) return;
   pj = null; clearRescuePj();
   return name === 'notes' ? showList() : showProjects();
+}
+function ideaBox(taken) {
+  const input = h('input', { type: 'text', id: 'idea', maxlength: 120, autocomplete: 'off', enterkeyhint: 'done', placeholder: 'A line to remember' });
+  let working = false;
+  const save = async (ev) => {
+    ev.preventDefault(); if (working || ended) return;
+    const used = new Set(taken); let idea = ideaDraft(input.value, used, today());
+    if (!idea) return notice('warn', 'Type a line first.');
+    working = true; clearNotices();
+    try {
+      for (let tries = 0; ; tries++) {
+        try { await request('/api/notes', { action: 'save', slug: idea.slug, title: idea.title, date: idea.date, body: '' }); break; }
+        catch (e) { if (!['conflict', 'slug_taken'].includes(e.code) || tries >= 4) throw e; used.add(idea.slug); idea = ideaDraft(input.value, used, today()); } // that address appeared meanwhile
+      }
+      await showList(); notice('ok', `Saved as a draft: "${idea.title}".`);
+    } catch (e) { if (!ended) notice('err', e.message || 'Could not save the idea.'); } finally { working = false; }
+  };
+  return h('form', { class: 'idea', onsubmit: save }, h('label', { for: 'idea' }, 'Quick idea'), h('div', { class: 'field' }, input, h('button', { class: 'btn primary', type: 'submit' }, 'Save idea')));
 }
 function showFail(e) {
   main.replaceChildren(h('h1', {}, 'Could not load'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: showList }, 'Try again'));
@@ -163,12 +194,39 @@ function startEditor(n, restored) {
   drawEditor();
 }
 
+const timeNow = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+function renderState() {
+  const st = $('#state'); if (!st || !ed) return;
+  st.textContent = (ed.kind === 'new' ? 'New note' : ed.kind === 'draft' ? 'Draft' : 'Published') + (edDirty() ? ' · unsaved changes' : ed.autoAt ? ` · autosaved ${ed.autoAt}` : '') + (ed.autoErr ? ` · ${ed.autoErr}` : '');
+}
+// never for a published note, and only when the note could be saved as a draft right now
+const draftReady = () => { const v = fromFields(ed.f); return !!v.title.trim() && /^\d{4}-\d{2}(-\d{2})?$/.test(v.date) && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(ed.slug) && ed.slug.length <= 60; };
+const canAutosave = () => !!ed && !ended && !busy && ed.kind !== 'note' && !ed.autoHalt && edDirty() && draftReady();
+function autosaveDraft() {
+  const mine = ed, v = fromFields(mine.f), sentSnap = snap(mine.f);
+  autoRun = (async () => {
+    try {
+      const r = await request('/api/notes', { action: 'save', slug: mine.slug, title: v.title, date: v.date, body: v.body, sha: mine.kind === 'draft' ? mine.sha : undefined });
+      if (ed !== mine) return;
+      mine.kind = 'draft'; mine.sha = r.saved.sha; mine.orig = sentSnap; mine.slugTouched = false; mine.autoErr = ''; mine.autoAt = timeNow();
+      const slugBox = $('#f-slug'); if (slugBox) slugBox.readOnly = true; // the address is fixed once the draft exists
+      saveEdRescue(); // clears the browser copy unless more was typed meanwhile
+    } catch (e) {
+      if (ed !== mine || ended) return;
+      if (e.code === 'conflict' || e.code === 'slug_taken') { mine.autoHalt = true; mine.autoErr = 'autosave stopped: this note changed on GitHub (Save draft shows the details)'; }
+      else mine.autoErr = 'autosave failed, your text is kept in this browser';
+    } finally { autoRun = null; renderState(); }
+  })();
+  return autoRun;
+}
+
 function drawEditor() {
   const f = ed.f;
+  auto?.stop(); auto = createAutosaver({ localMs: LOCAL_MS, serverMs: SERVER_MS, quietMs: Math.min(5000, SERVER_MS), saveLocal: saveEdRescue, eligible: canAutosave, saveServer: autosaveDraft });
   const title = h('input', { type: 'text', id: 'f-title', value: f.title, maxlength: 120, autocomplete: 'off', oninput: () => { f.title = title.value; if (ed.kind === 'new' && !ed.slugTouched) { ed.slug = slugify(f.title); slug.value = ed.slug; } changed(); } });
   const date = h('input', { type: 'date', id: 'f-date', value: f.date, required: true, oninput: () => { f.date = date.value; changed(); } });
   const month = h('input', { type: 'checkbox', id: 'f-month', checked: f.monthOnly, onchange: () => { f.monthOnly = month.checked; changed(); } });
-  const slug = h('input', { type: 'text', id: 'f-slug', value: ed.slug, maxlength: 60, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', oninput: () => { ed.slug = slug.value; ed.slugTouched = true; changed(); } });
+  const slug = h('input', { type: 'text', id: 'f-slug', value: ed.slug, maxlength: 60, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', oninput: () => { if (ed.kind !== 'new') return; ed.slug = slug.value; ed.slugTouched = true; changed(); } });
   const body = h('textarea', { id: 'f-body', spellcheck: 'true', oninput: () => { f.body = body.value; changed(); } });
   body.value = f.body;
   const picker = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'offscreen', tabindex: '-1', 'aria-hidden': 'true', onchange: () => { const files = [...picker.files]; picker.value = ''; addPictures(files, body, changed); } });
@@ -201,17 +259,17 @@ function drawEditor() {
       ed.kind !== 'new' && btn('Delete', 'danger', remove)));
   main.replaceChildren(wrap);
   function tab(t) { wrap.dataset.tab = t; tabEdit.setAttribute('aria-selected', t === 'edit'); tabPrev.setAttribute('aria-selected', t === 'preview'); }
-  function changed() {
+  function changed(initial) {
     prev.replaceChildren(h('div', { class: 'meta' }, f.date ? pretty(f.monthOnly ? f.date.slice(0, 7) : f.date) : ''), h('h1', { class: 'note-title' }, f.title || 'Untitled'));
     const box = h('div'); box.innerHTML = render(f.body).join('\n'); // markup comes from the escaping renderer
     box.querySelectorAll('a').forEach((a) => { a.target = '_blank'; a.rel = 'noopener noreferrer'; }); // a click must not leave the editor
     box.querySelectorAll('img').forEach((im) => { const m = IMAGE_SRC.exec(im.getAttribute('src')); if (m) im.src = `/api/images?slug=${m[1]}&name=${m[2]}`; }); // not published yet: show it from the private copy
     prev.append(box);
-    const st = $('#state'); if (st) st.textContent = ed.kind === 'new' ? 'New note' : ed.kind === 'draft' ? 'Draft' : 'Published';
     const hint = $('#slug-hint'); if (hint) hint.textContent = `/notes/${ed.slug || '…'}.html`;
-    if (st && isDirty()) st.textContent += ' · unsaved changes';
+    renderState();
+    if (!initial) auto.touch();
   }
-  changed();
+  changed(true);
   title.focus({ preventScroll: true });
 }
 
@@ -280,7 +338,7 @@ function payload(extra) {
 async function act(fn) {
   if (busy || ended) return;
   busy = true; document.querySelectorAll('.actions button').forEach((b) => { b.disabled = true; });
-  try { await fn(); } catch (e) { fail(e); } finally { busy = false; if (!ended) document.querySelectorAll('.actions button').forEach((b) => { b.disabled = false; }); }
+  try { if (autoRun) await autoRun; await fn(); } catch (e) { fail(e); } finally { busy = false; if (!ended) document.querySelectorAll('.actions button').forEach((b) => { b.disabled = false; }); }
 }
 function fail(e) {
   if (!(e instanceof ApiErr) || ended) { if (!ended) notice('err', 'Something went wrong. Your text is still here.'); return; }
@@ -299,7 +357,7 @@ function fail(e) {
 function adopt(saved) { // the server's normalised copy becomes the baseline
   ed.kind = saved.kind; ed.slug = saved.slug; ed.sha = saved.sha;
   ed.f.title = saved.title; ed.f.body = saved.body; ed.f.date = saved.date.length === 7 ? saved.date + '-01' : saved.date; ed.f.monthOnly = saved.date.length === 7;
-  ed.orig = snap(ed.f); ed.slugTouched = false; clearRescue();
+  ed.orig = snap(ed.f); ed.slugTouched = false; ed.autoHalt = false; ed.autoErr = ''; clearRescue();
 }
 
 const saveDraft = () => act(async () => {
@@ -330,7 +388,7 @@ const remove = () => act(async () => {
   if (!(await confirmBox(msg, 'Delete'))) return;
   const { slug, kind } = ed; const title = ed.f.title;
   await request('/api/notes', { action: 'delete', kind, slug, sha: ed.sha });
-  ed.orig = snap(ed.f); clearRescue(); ed = null; await showList();
+  ed.orig = snap(ed.f); closeEditor(); await showList();
   notice('ok', `Deleted "${title}".`);
   if (live) track({ mode: 'gone', slug, title, verb: 'Deleted' });
 });
@@ -446,7 +504,7 @@ $('#signout').addEventListener('click', async () => {
   if (isDirty() && !ended && !(await confirmBox('You have unsaved changes. Sign out and lose them?', 'Sign out'))) return;
   let revoked = false;
   try { revoked = (await request('/api/auth/logout', {})).revoked; } catch { /* cookie is cleared server side when reachable */ }
-  ed = null; pj = null; ended = true; clearRescue(); clearRescuePj(); clearNotices();
+  closeEditor(); pj = null; ended = true; clearRescuePj(); clearNotices();
   $('#who').textContent = '';
   main.replaceChildren(h('h1', {}, 'Signed out'),
     h('p', { class: 'lead' }, revoked ? 'The GitHub token was revoked and this browser was signed out.' : 'This browser was signed out, but GitHub did not confirm the revoke. You can remove the app at github.com/settings/apps/authorizations.'),
@@ -460,9 +518,8 @@ $('#signout').addEventListener('click', async () => {
     $('#who').textContent = me.user.login;
   } catch { main.replaceChildren(h('h1', {}, 'Signed out'), h('p', { class: 'lead' }, 'Your session ended.'), h('a', { class: 'btn primary', href: '/api/auth/login' }, 'Sign in')); return; }
   let rescue = null;
-  try { rescue = JSON.parse(sessionStorage.getItem(RESCUE) || 'null'); } catch { /* ignore */ }
+  try { rescue = JSON.parse(localStorage.getItem(RESCUE) || 'null'); } catch { /* ignore */ }
   if (rescue && rescue.f) {
-    clearRescue(); // restored below, and the editor now guards it
     startEditor(rescue, true);
     notice('warn', 'Your unsaved text from before was restored. Save or publish it to keep it.');
   } else showList();
