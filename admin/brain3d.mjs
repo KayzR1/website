@@ -55,12 +55,13 @@ uniform mat4 uMVP; uniform mat4 uRot; uniform float uDpr; uniform float uK; unif
 void main(){
   vec4 p = uMVP * vec4(aPos, 1.0);
   float sweep = exp(-pow((aPos.y - (-0.75 + 1.7 * fract(uTime * 0.2))) / 0.008, 2.0));
-  float crown = pow(clamp((aFold - 0.35) / 0.65, 0.0, 1.0), 1.3), depthFade = clamp(0.5 - (p.w - uDist) * 1.6, 0.04, 1.0);
+  float crown = pow(clamp((aFold - 0.35) / 0.65, 0.0, 1.0), 1.3), depthFade = clamp(0.5 - (p.w - uDist) * 1.6, 0.04, 1.0), on = 0.0;
+  if (uFocus > -0.5) { on = 1.0 - min(1.0, abs(aReg - uFocus)); depthFade = mix(depthFade, 1.0, on); } // the picked part is shown clearly even when it is deep inside
   float facing = (mat3(uRot) * aNrm).z, seen = smoothstep(-0.12, 0.3, facing), rim = pow(1.0 - clamp(abs(facing), 0.0, 1.0), 2.0);
   float ink = ((0.26 + 0.60 * (1.0 - crown)) * (0.7 + 0.3 * facing) + 0.18 * rim) * depthFade * seen; // furrows are the dark engraved lines
   float s = (2.0 + 0.4 * sweep) * uK * uDpr * (3.4 / p.w);
   vec3 tint = ${INK};
-  if (uFocus > -0.5) { float on = 1.0 - min(1.0, abs(aReg - uFocus)); ink *= mix(0.10, 1.25, on); tint = mix(tint, ${ACCENT}, on); s *= mix(0.6, 1.15, on); }
+  if (uFocus > -0.5) { ink *= mix(0.10, 1.25, on); tint = mix(tint, ${ACCENT}, on); s *= mix(0.6, 1.15, on); }
   vCol = mix(tint, ${ACCENT}, clamp(sweep, 0.0, 1.0)); vGlow = ink + 0.6 * sweep * seen; vModel = aPos; vReg = aReg; gl_PointSize = s; gl_Position = p; }`;
 const CLOUD_FS = `precision mediump float; varying vec3 vCol; varying float vGlow; varying vec3 vModel; varying float vReg; uniform float uCut;
 void main(){
