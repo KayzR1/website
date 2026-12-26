@@ -89,7 +89,7 @@ async function main() {
 
   const used = new Set(cands.flatMap((c) => c.entries.map((e) => e.id)));
   const since = new Date(now.getTime() - WINDOW * DAY).toISOString().slice(0, 10);
-  const pool = loadEntries().filter((e) => !e.deleted && e.date >= since && !used.has(e.id));
+  const pool = loadEntries().filter((e) => !e.deleted && e.type !== 'week' && e.date >= since && !used.has(e.id)); // a weekly summary only repeats entries that are already here
   const fresh = pool.filter((e) => !review.lastReviewed || e.created > review.lastReviewed);
   if (!fresh.length) return console.log('Nothing new since the last check. Nothing to do.');
   if (DRY) console.log(`${fresh.length} new entries among ${pool.length} in the window.`);

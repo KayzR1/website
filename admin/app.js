@@ -591,7 +591,7 @@ const saveHomeReadme = () => act(async () => {
 });
 
 /* ---------- log: what you did, kept by the daily capture and by you ---------- */
-const TYPE_LABEL = { shipped: 'Shipped', fixed: 'Fixed', started: 'Started', released: 'Released', learned: 'Learned', competition: 'Competition', hackathon: 'Hackathon', event: 'Event', win: 'Win', daily: 'Daily log', note: 'Note' };
+const TYPE_LABEL = { shipped: 'Shipped', fixed: 'Fixed', started: 'Started', released: 'Released', learned: 'Learned', competition: 'Competition', hackathon: 'Hackathon', event: 'Event', win: 'Win', daily: 'Daily log', note: 'Note', week: 'Weekly summary' };
 const prettyDate = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 async function showLog(month) {
   main.replaceChildren(sectionTabs('log'), h('p', { class: 'meta' }, 'Loading…'));
@@ -679,7 +679,7 @@ function toggleMic(btn, area, draft, refresh, Speech) {
 
 function otherForm() {
   const f = { type: 'competition', date: log.today, title: '', facts: '', detail: '' };
-  const type = h('select', { id: 'other-type', 'aria-label': 'Type', onchange: () => { f.type = type.value; } }, log.types.filter((t) => t !== 'daily').map((t) => h('option', { value: t, selected: t === f.type }, TYPE_LABEL[t])));
+  const type = h('select', { id: 'other-type', 'aria-label': 'Type', onchange: () => { f.type = type.value; } }, log.types.filter((t) => t !== 'daily' && t !== 'week').map((t) => h('option', { value: t, selected: t === f.type }, TYPE_LABEL[t])));
   const date = h('input', { type: 'date', id: 'other-date', value: f.date, max: log.today, 'aria-label': 'Date', oninput: () => { f.date = date.value; refresh(); } });
   const title = h('input', { type: 'text', id: 'other-title', maxlength: log.limits.title, autocomplete: 'off', placeholder: 'What happened, in one line', 'aria-label': 'Title', oninput: () => { f.title = title.value; refresh(); } });
   const facts = h('textarea', { id: 'other-facts', 'aria-label': 'Facts, one per line', oninput: () => { f.facts = facts.value; } });
@@ -697,7 +697,7 @@ const splitFacts = (t) => t.split('\n').map((l) => l.trim()).filter(Boolean);
 function entryCard(e) {
   if (log.edit === e.id) return editCard(e);
   return h('article', { class: 'entry', 'data-id': e.id },
-    h('div', { class: 'entry-top' }, h('span', { class: `badge t-${e.type}` }, TYPE_LABEL[e.type]), e.repo ? h('span', { class: 'meta' }, e.repo.split('/')[1]) : null, e.source === 'github' ? h('span', { class: 'meta' }, 'from GitHub') : null, e.edited ? h('span', { class: 'meta' }, 'edited') : null),
+    h('div', { class: 'entry-top' }, h('span', { class: `badge t-${e.type}` }, TYPE_LABEL[e.type]), e.repo ? h('span', { class: 'meta' }, e.repo.split('/')[1]) : null, e.source === 'github' ? h('span', { class: 'meta' }, 'from GitHub') : e.source === 'auto' ? h('span', { class: 'meta' }, 'written for you') : null, e.edited ? h('span', { class: 'meta' }, 'edited') : null),
     e.type === 'daily' ? null : h('p', { class: 'entry-title' }, e.title),
     e.facts.length ? h('ul', { class: 'entry-facts' }, e.facts.map((f) => h('li', {}, f))) : null,
     e.detail && e.type === 'daily' ? h('p', { class: 'entry-title entry-said' }, e.detail) : null,

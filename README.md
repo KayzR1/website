@@ -42,6 +42,10 @@ A plain log of what you did, kept in the private `website-drafts` repo as `memor
 - **By hand:** the Log tab takes a daily log (type it, or use the microphone on your phone keyboard; a **Speak** button appears where the browser supports it) and entries for things no tool can see, like a competition or a hackathon. Entries can be edited or deleted. Saves check the file version, so a capture that ran meanwhile is never overwritten.
 - **One-time setup:** add `GEMINI_API_KEY` as a repository secret in `KayzR1/website-drafts` (Settings, Secrets and variables, Actions), and make sure the GitHub App is installed on `website-drafts` with Actions read and write, which Capture now needs.
 
+### Weekly summary
+
+Each run, `scripts/memory/weekly.mjs` looks at the last four finished weeks (Monday to Sunday). For a week with at least two entries and no summary yet, Gemini writes a title and three to six plain sentences from that week's entries only, and the result is refused if it has a number that is not in them. It is saved as an entry of type "Weekly summary" (labelled "written for you"), dated the Sunday, with the id `week:<Monday>`, so it is made once: delete it and it stays deleted. You can edit it, Search and Ask read it like any entry, and the post check ignores summaries because they only repeat entries already there.
+
 ### Search
 
 The box at the top of the Log tab searches everything you have: all months of log entries, your notes and your public project descriptions (`/api/search`, read only, owner only). Every word must appear; title matches rank first; deleted entries and hidden projects never show. Clicking a log hit opens its month.

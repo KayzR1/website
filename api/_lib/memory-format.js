@@ -1,7 +1,7 @@
 'use strict';
 // The memory: what you did, one entry each, kept per month in the private drafts repo (memory/YYYY-MM.json).
 // Shared by the admin API, the daily capture script and the tests, so what one writes the others can read.
-const TYPES = ['shipped', 'fixed', 'started', 'released', 'learned', 'competition', 'hackathon', 'event', 'win', 'daily', 'note'];
+const TYPES = ['shipped', 'fixed', 'started', 'released', 'learned', 'competition', 'hackathon', 'event', 'win', 'daily', 'note', 'week'];
 const LIMITS = { title: 140, fact: 300, facts: 8, detail: 4000, links: 5, link: 300 };
 const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -43,7 +43,7 @@ function cleanEntry(e) {
     detail: e.detail === undefined ? '' : text(e.detail, LIMITS.detail, 'The details', { multiline: true, empty: true }),
     repo: e.repo == null ? null : /^[\w.-]+\/[\w.-]+$/.test(e.repo) ? e.repo : bad('Bad repository name.'),
     links: links.map((l) => link(l)),
-    source: e.source === 'github' ? 'github' : 'manual',
+    source: e.source === 'github' || e.source === 'auto' ? e.source : 'manual', // github: captured from GitHub; auto: a summary the memory wrote itself
     created: typeof e.created === 'string' && !Number.isNaN(Date.parse(e.created)) ? new Date(e.created).toISOString() : bad('Bad created time.'),
   };
   if (e.edited === true) out.edited = true;
