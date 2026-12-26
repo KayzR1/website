@@ -34,7 +34,7 @@ let auto = null;     // the autosaver of the open editor
 let autoRun = null;  // the drafts-repo autosave in flight, if any
 let refreshButtons = () => {}; // the open tab's way to re-apply which of its buttons are enabled once an action ends
 let home = null;    // the open Home tab: { limits, site: { sha, list, orig }, readme: { sha, text, orig } or { problem } }
-let posts = null;   // the open Posts tab: { limits, sha, review, candidates, drafts: { id: unsaved answer } }
+let posts = null;   // the open Posts tab: { limits, sha, review, candidates, drafts: { id: unsaved answer, 'text:id': unsaved post, 'comment:id': unsaved first comment } }
 let log = null;     // the open Log tab: { types, limits, today, months, month, sha, entries, edit: id being edited, draft: { text, date } }
 let pj = null;      // the open projects tab: { sha, origin, list: working copy, orig: snapshot, open: Set of expanded slugs }
 
@@ -714,26 +714,52 @@ async function captureNow(btn, idle, onDone) {
 }
 
 /* ---------- posts: stories the memory thinks are worth a post ---------- */
+const POST_BADGE = { new: 'Worth a post', answered: 'Answered', drafted: 'Draft ready' };
 const CHECK_NOTE = { none: 'Nothing worth posting', 'below-bar': 'Nothing strong enough yet', candidate: 'Found a story worth a post' };
 async function showPosts() {
   main.replaceChildren(sectionTabs('posts'), h('p', { class: 'meta' }, 'Loading…'));
   let d;
   try { d = await request('/api/posts'); } catch (e) { return main.replaceChildren(sectionTabs('posts'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: showPosts }, 'Try again')); }
   let drafts = {};
-  try { const r = JSON.parse(sessionStorage.getItem(RESCUE_POSTS) || 'null'); if (r && typeof r === 'object') { drafts = Object.fromEntries(Object.entries(r).filter(([id, t]) => typeof t === 'string' && d.candidates.some((c) => c.id === id && c.status !== 'skipped'))); clearRescuePosts(); if (Object.keys(drafts).length) notice('warn', 'Your unsaved answers from before were restored. Save them to keep them.'); } } catch { /* ignore */ }
+  try { const r = JSON.parse(sessionStorage.getItem(RESCUE_POSTS) || 'null'); if (r && typeof r === 'object') { drafts = Object.fromEntries(Object.entries(r).filter(([id, t]) => typeof t === 'string' && d.candidates.some((c) => c.id === id.replace(/^(text|comment):/, '') && c.status !== 'skipped' && c.status !== 'posted'))); clearRescuePosts(); if (Object.keys(drafts).length) notice('warn', 'Your unsaved answers from before were restored. Save them to keep them.'); } } catch { /* ignore */ }
   posts = { ...d, drafts };
   drawPosts();
 }
 const reloadPosts = async () => { const keep = posts && posts.drafts; await showPosts(); if (keep && posts) { posts.drafts = { ...posts.drafts, ...keep }; drawPosts(); } };
 function drawPosts() {
   const { review, candidates, limits: L } = posts;
-  const live = candidates.filter((c) => c.status !== 'skipped'), skipped = candidates.filter((c) => c.status === 'skipped');
+  const live = candidates.filter((c) => c.status !== 'skipped' && c.status !== 'posted'), skipped = candidates.filter((c) => c.status === 'skipped'), posted = candidates.filter((c) => c.status === 'posted');
   const r = review.result;
   const status = r ? h('p', { class: 'meta' }, h('strong', {}, `${CHECK_NOTE[r.kind]}. `), `Last checked ${prettyDate(r.at.slice(0, 10))}. `, r.kind === 'candidate' ? '' : r.reason)
     : h('p', { class: 'meta' }, 'Not checked yet. It runs after each daily capture, or press Check now.');
   const refreshers = [];
   refreshButtons = () => refreshers.forEach((f) => f());
+  const run = (body, ok) => act(async () => { clearNotices(); const res = await request('/api/posts', { sha: posts.sha, ...body }); posts.sha = res.sha; posts.candidates = res.candidates; for (const k of ['text', 'comment']) delete posts.drafts[`${k}:${body.id}`]; drawPosts(); if (ok) notice('ok', ok); });
+  const copyBtn = (label, get, said) => h('button', { class: 'btn', type: 'button', onclick: async () => { const t = get(); if (!t) return notice('warn', 'There is nothing to copy yet.'); if (await copyText(t)) notice('ok', said); else notice('warn', 'Your browser would not copy it. Select the text and copy it by hand.'); } }, label);
+  const draftCard = (c) => {
+    const d = c.draft, tk = `text:${c.id}`, ck = `comment:${c.id}`;
+    const post = h('textarea', { id: `post-${c.id}`, class: 'post-text', rows: 12, maxlength: L.post, 'aria-label': 'The post', oninput: () => { track(tk, post.value, d.text); } });
+    const comment = h('textarea', { id: `comment-${c.id}`, class: 'post-comment', rows: 3, maxlength: L.comment, 'aria-label': 'First comment, where your links go', oninput: () => { track(ck, comment.value, d.comment); } });
+    post.value = posts.drafts[tk] ?? d.text; comment.value = posts.drafts[ck] ?? d.comment;
+    const count = h('span', { class: 'meta' }, '');
+    const track = (k, v, saved) => { if (v === saved) delete posts.drafts[k]; else posts.drafts[k] = v; refresh(); };
+    const save = h('button', { class: 'btn primary', type: 'button', onclick: () => run({ action: 'edit-draft', id: c.id, text: post.value, comment: comment.value }, 'Saved your edits.') }, 'Save my edits');
+    const refresh = () => { count.textContent = `${post.value.length} / ${L.post}`; save.disabled = post.value === d.text && comment.value === d.comment; done.disabled = !save.disabled || !post.value.trim(); };
+    const done = h('button', { class: 'btn', type: 'button', onclick: () => run({ action: 'posted', id: c.id }, 'Marked as posted.') }, 'I posted it');
+    refreshers.push(refresh);
+    const again = h('button', { class: 'btn', type: 'button', onclick: async () => { if (await confirmBox('Throw this draft away? The next run writes a new one from your answer.', 'Write again')) run({ action: 'redraft', id: c.id }, 'It will be rewritten on the next run. Press Write draft to do it now.'); } }, 'Write again');
+    const skip = h('button', { class: 'btn', type: 'button', onclick: async () => { if (await confirmBox('Mark this as not a post? It moves to Skipped, where you can bring it back.', 'Not a post')) run({ action: 'skip', id: c.id }); } }, 'Not a post');
+    const el = h('article', { class: 'entry story drafted', 'data-id': c.id },
+      h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, 'Draft ready'), h('span', { class: 'meta' }, `${d.edited ? 'edited by you' : 'first draft'}, ${prettyDate(d.created.slice(0, 10))}`)),
+      h('h3', { class: 'story-title' }, c.title),
+      h('label', { class: 'story-q', for: `post-${c.id}` }, 'The post. Change anything: it is yours.'), post, count,
+      h('label', { class: 'story-q', for: `comment-${c.id}` }, 'First comment. Your links go here, never in the post.'), comment,
+      h('div', { class: 'actions' }, save, copyBtn('Copy post', () => post.value, 'Post copied.'), copyBtn('Copy first comment', () => comment.value, 'First comment copied.'), done),
+      h('div', { class: 'actions' }, again, skip));
+    refresh(); return el;
+  };
   const card = (c) => {
+    if (c.status === 'drafted') return draftCard(c);
     const saved = c.answer, text = h('textarea', { id: `answer-${c.id}`, maxlength: L.answer, 'aria-label': `Your answer: ${c.question}`, placeholder: 'A sentence or two is plenty. Skip it if nothing comes to mind.', oninput: () => { const t = text.value; if (t === saved) delete posts.drafts[c.id]; else posts.drafts[c.id] = t; count.textContent = `${t.length} / ${L.answer}`; refresh(); } });
     text.value = posts.drafts[c.id] ?? saved;
     const count = h('span', { class: 'meta' }, `${text.value.length} / ${L.answer}`);
@@ -741,7 +767,7 @@ function drawPosts() {
     const refresh = () => { save.disabled = text.value.trim() === saved.trim(); }; refreshers.push(refresh); refresh();
     const skip = h('button', { class: 'btn', type: 'button', onclick: async () => { if (await confirmBox('Mark this as not a post? It moves to Skipped, where you can bring it back.', 'Not a post')) act(async () => { clearNotices(); const res = await request('/api/posts', { action: 'skip', sha: posts.sha, id: c.id }); posts.sha = res.sha; posts.candidates = res.candidates; delete posts.drafts[c.id]; drawPosts(); }); } }, 'Not a post');
     return h('article', { class: 'entry story', 'data-id': c.id },
-      h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, c.status === 'answered' ? 'Answered' : 'Worth a post'), h('span', { class: 'meta' }, `scored ${c.score} of 10`)),
+      h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, POST_BADGE[c.status]), h('span', { class: 'meta' }, `scored ${c.score} of 10`)),
       h('h3', { class: 'story-title' }, c.title),
       h('ul', { class: 'entry-facts' }, c.why.map((w) => h('li', {}, w))),
       h('details', { class: 'entry-detail story-evidence' }, h('summary', {}, `What it is based on (${c.entries.length})`),
@@ -749,7 +775,7 @@ function drawPosts() {
           e.facts.length ? h('ul', { class: 'entry-facts' }, e.facts.map((f) => h('li', {}, f))) : null,
           e.links.length ? h('p', { class: 'entry-links' }, e.links.map((l, i) => h('a', { href: l, target: '_blank', rel: 'noopener' }, e.links.length > 1 ? `Link ${i + 1}` : 'Link'))) : null))),
       h('label', { class: 'story-q', for: `answer-${c.id}` }, c.question), text, count,
-      h('div', { class: 'actions' }, save, skip));
+      h('div', { class: 'actions' }, save, c.status === 'answered' ? h('button', { class: 'btn', type: 'button', id: `write-${c.id}`, onclick: (ev) => captureNow(ev.currentTarget, 'Write draft', async () => { if (posts && !postsDirty()) await showPosts(); return 'The draft is ready.'; }) }, 'Write draft') : null, skip));
   };
   main.replaceChildren(
     sectionTabs('posts'),
@@ -757,6 +783,7 @@ function drawPosts() {
     h('p', { class: 'meta' }, 'A story shows up here only when the memory finds one with something concrete, a hard moment and a takeaway. Most weeks there is nothing, and that is fine.'),
     status,
     ...(live.length ? live.map(card) : [h('p', { class: 'meta empty' }, 'No stories right now.')]),
+    ...(posted.length ? [h('details', { class: 'entry-detail skipped posted-list' }, h('summary', {}, `Posted (${posted.length})`), posted.map((c) => h('div', { class: 'entry' }, h('p', { class: 'entry-title' }, c.title), h('p', { class: 'meta' }, `Posted ${prettyDate(c.postedAt.slice(0, 10))}`), h('details', { class: 'entry-detail' }, h('summary', {}, 'The post'), h('p', { class: 'post-copy' }, c.draft.text)), h('div', { class: 'entry-actions' }, copyBtn('Copy post', () => c.draft.text, 'Post copied.'), h('button', { class: 'btn', type: 'button', onclick: () => run({ action: 'unpost', id: c.id }) }, 'Not posted after all')))))] : []),
     ...(skipped.length ? [ h('details', { class: 'entry-detail skipped' }, h('summary', {}, `Skipped (${skipped.length})`), skipped.map((c) => h('div', { class: 'entry' }, h('p', { class: 'entry-title' }, c.title), h('div', { class: 'entry-actions' }, h('button', { class: 'btn', type: 'button', onclick: () => act(async () => { clearNotices(); const res = await request('/api/posts', { action: 'restore', sha: posts.sha, id: c.id }); posts.sha = res.sha; posts.candidates = res.candidates; drawPosts(); }) }, 'Bring back')))))] : []));
   queueFit();
 }

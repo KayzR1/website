@@ -74,3 +74,41 @@ describe('who and how', () => {
     assert.equal((await api(site, jar, '/api/posts', undefined, { 'sec-fetch-site': 'cross-site' })).status, 403); assert.equal(mock.writes().length, 0);
   });
 });
+
+describe('drafts: edit, mark posted, write again', () => {
+  const D = { text: 'First line.\n\nSecond paragraph.', comment: 'Code: https://github.com/KayzR1/skylane', format: 'project', created: '2026-12-11T12:00:00Z' };
+  const id = 'cand-2026-12-10-ab12';
+  beforeEach(() => seed([C({ status: 'drafted', answer: 'My answer', draft: D })]));
+  it('shows the draft and when it was posted', async () => {
+    const r = await get(); assert.deepEqual(r.body.candidates[0].draft, { ...D, created: '2026-12-11T12:00:00.000Z' }); assert.equal(r.body.candidates[0].postedAt, null);
+  });
+  it('saves your edits to the post and the first comment and marks the draft edited; no change, no mark', async () => {
+    assert.equal((await post({ action: 'edit-draft', sha: sha(), id, text: D.text, comment: D.comment })).status, 200); assert.ok(!parsed()[0].draft.edited);
+    const r = await post({ action: 'edit-draft', sha: sha(), id, text: 'Better first line.\n\n\n\nSecond.', comment: '' }); assert.equal(r.status, 200);
+    const [c] = parsed(); assert.equal(c.draft.text, 'Better first line.\n\nSecond.'); assert.equal(c.draft.comment, ''); assert.equal(c.draft.edited, true); assert.equal(c.draft.format, 'project'); assert.equal(c.status, 'drafted');
+  });
+  it('refuses a bad post and writes nothing', async () => {
+    for (const body of [{ text: '', comment: '' }, { text: '  ', comment: '' }, { text: 'x'.repeat(3001), comment: '' }, { text: 'a <b>', comment: '' }, { text: 'ok', comment: 'y'.repeat(601) }, { text: 5, comment: '' }, { text: 'ok' }]) assert.equal((await post({ action: 'edit-draft', sha: sha(), id, ...body })).status, 400, JSON.stringify(body).slice(0, 60));
+    assert.equal(mock.writes().length, 0);
+  });
+  it('mark posted, then undo; posted stories keep their draft and are never drafted or edited again', async () => {
+    assert.equal((await post({ action: 'posted', sha: sha(), id })).status, 200); let [c] = parsed(); assert.equal(c.status, 'posted'); assert.ok(Date.parse(c.postedAt)); assert.equal(c.draft.text, D.text);
+    assert.equal((await post({ action: 'edit-draft', sha: sha(), id, text: 'x', comment: '' })).status, 409); assert.equal((await post({ action: 'skip', sha: sha(), id })).status, 409); assert.equal((await post({ action: 'redraft', sha: sha(), id })).status, 409);
+    assert.equal((await post({ action: 'unpost', sha: sha(), id })).status, 200); [c] = parsed(); assert.equal(c.status, 'drafted'); assert.ok(!c.postedAt);
+  });
+  it('write again drops the draft and puts the story back to answered for the next run', async () => {
+    assert.equal((await post({ action: 'redraft', sha: sha(), id })).status, 200); const [c] = parsed(); assert.equal(c.status, 'answered'); assert.ok(!c.draft); assert.equal(c.answer, 'My answer');
+  });
+  it('a drafted story can be skipped and brought back as drafted; answering is only for new or answered stories', async () => {
+    assert.equal((await post({ action: 'answer', sha: sha(), id, answer: 'changed' })).status, 409);
+    assert.equal((await post({ action: 'skip', sha: sha(), id })).status, 200); assert.equal((await post({ action: 'restore', sha: sha(), id })).status, 200); assert.equal(parsed()[0].status, 'drafted'); assert.equal(parsed()[0].draft.text, D.text);
+  });
+  it('draft actions on a story with no draft, or restore of one that is not skipped, are refused', async () => {
+    seed([C({ status: 'answered', answer: 'a' })]); for (const action of ['edit-draft', 'posted', 'unpost', 'redraft']) assert.equal((await post({ action, sha: sha(), id, text: 't', comment: '' })).status, 409, action);
+    assert.equal((await post({ action: 'restore', sha: sha(), id })).status, 409); assert.equal(mock.writes().length, 0);
+  });
+  it('checks the file version before changing a draft', async () => {
+    const old = sha(); seed([C({ status: 'drafted', answer: 'x', draft: D }), C({ id: 'cand-2026-12-12-cd34', created: '2026-12-12T12:00:00Z' })]);
+    assert.equal((await post({ action: 'edit-draft', sha: old, id, text: 'x', comment: '' })).status, 409); assert.equal(mock.writes().length, 0);
+  });
+});

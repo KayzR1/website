@@ -6,6 +6,7 @@ const { requireSession } = require('./_lib/session');
 const gh = require('./_lib/github');
 
 const SHA = /^[0-9a-f]{40}$/;
+const ACTIONS = ['answer', 'skip', 'restore', 'edit-draft', 'posted', 'unpost', 'redraft'];
 const FILES = { candidates: 'memory/candidates.json', review: 'memory/review.json' };
 const sha = (v) => { if (v !== null && (typeof v !== 'string' || !SHA.test(v))) throw new ApiError(400, 'bad_request', 'Missing file version.'); return v; };
 const guard = (fn) => { try { return fn(); } catch (e) { if (e instanceof cf.CandidateError) throw new ApiError(400, 'invalid', e.message); throw e; } };
@@ -21,7 +22,7 @@ async function loadReview(c, token) {
   if (!f) return cf.EMPTY_REVIEW;
   try { return cf.parseReview(f.text); } catch (e) { return unreadable(e, FILES.review); }
 }
-const view = (x) => ({ id: x.id, status: x.status, title: x.title, why: x.why, question: x.question, answer: x.answer, score: x.score, created: x.created, entries: x.entries });
+const view = (x) => ({ id: x.id, status: x.status, title: x.title, why: x.why, question: x.question, answer: x.answer, score: x.score, created: x.created, entries: x.entries, draft: x.draft || null, postedAt: x.postedAt || null });
 const newestFirst = (list) => [...list].sort((a, b) => (a.created < b.created ? 1 : -1)).map(view);
 
 module.exports = async function handler(req, res) {
@@ -40,7 +41,7 @@ module.exports = async function handler(req, res) {
     }
 
     const b = await readJson(req);
-    if (!['answer', 'skip', 'restore'].includes(b.action)) throw new ApiError(400, 'bad_request', 'Unknown action.');
+    if (!ACTIONS.includes(b.action)) throw new ApiError(400, 'bad_request', 'Unknown action.');
     const expected = sha(b.sha);
     if (typeof b.id !== 'string') throw new ApiError(400, 'bad_request', 'Missing id.');
     const answer = b.action === 'answer' ? guard(() => cf.cleanAnswer(typeof b.answer === 'string' ? b.answer : bad())) : null;
@@ -49,11 +50,19 @@ module.exports = async function handler(req, res) {
     const at = cur.list.findIndex((x) => x.id === b.id);
     if (at < 0) throw new ApiError(404, 'not_found', 'That story no longer exists.');
     const next = [...cur.list], x = next[at], now = new Date().toISOString();
-    if (b.action === 'answer') next[at] = { ...x, answer, status: answer ? 'answered' : 'new', updated: now };
-    else if (b.action === 'skip') next[at] = { ...x, status: 'skipped', updated: now };
-    else next[at] = { ...x, status: x.answer ? 'answered' : 'new', updated: now };
+    const need = (...ok) => { if (!ok.includes(x.status)) throw new ApiError(409, 'state', 'That story is not in the right state for this. Refresh and try again.'); };
+    if (b.action === 'answer') { need('new', 'answered'); next[at] = { ...x, answer, status: answer ? 'answered' : 'new', updated: now }; }
+    else if (b.action === 'skip') { need('new', 'answered', 'drafted'); next[at] = { ...x, status: 'skipped', updated: now }; }
+    else if (b.action === 'restore') { need('skipped'); next[at] = { ...x, status: x.draft ? 'drafted' : x.answer ? 'answered' : 'new', updated: now }; }
+    else if (b.action === 'edit-draft') {
+      need('drafted'); const text = guard(() => cf.cleanPost(typeof b.text === 'string' ? b.text : bad('The post must be text.'))), comment = guard(() => cf.cleanComment(typeof b.comment === 'string' ? b.comment : bad('The first comment must be text.')));
+      next[at] = { ...x, draft: { ...x.draft, text, comment, ...(text !== x.draft.text || comment !== x.draft.comment ? { edited: true } : {}) }, updated: now };
+    }
+    else if (b.action === 'posted') { need('drafted'); next[at] = { ...x, status: 'posted', postedAt: now, updated: now }; }
+    else if (b.action === 'unpost') { need('posted'); const { postedAt, ...rest } = x; next[at] = { ...rest, status: 'drafted', updated: now }; }
+    else { need('drafted'); const { draft, ...rest } = x; next[at] = { ...rest, status: 'answered', updated: now }; } // redraft: the next run writes a new draft
     const newSha = await gh.putFile(c, s.at, c.drafts, FILES.candidates, cf.serializeCandidates(next), 'Update post candidate', cur.sha);
     return json(res, 200, { sha: newSha, candidates: newestFirst(next) });
   } catch (e) { fail(res, e); }
 };
-function bad() { throw new ApiError(400, 'invalid', 'The answer must be text.'); }
+function bad(m = 'The answer must be text.') { throw new ApiError(400, 'invalid', m); }

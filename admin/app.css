@@ -141,6 +141,8 @@ select { font:inherit; font-size:1rem; color:var(--ink); background:#fbf9f4; bor
 .story-title { margin:.5em 0 .3em; font-size:1.15rem; font-weight:500; line-height:1.35; }
 .story-q { display:block; margin:14px 0 6px; font-weight:500; }
 .story textarea { min-height:6rem; }
+.story .post-text { min-height:16rem; line-height:1.5; }
+.post-copy { white-space:pre-wrap; margin:.4em 0 .8em; }
 .story-evidence .ev { border-top:1px solid var(--line); margin-top:8px; padding-top:6px; }
 .skipped { margin-top:18px; }
 .empty { margin:1.4em 0; }
