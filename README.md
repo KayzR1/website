@@ -16,6 +16,8 @@ Not linked from the site. Sign in with a GitHub App, write notes in Markdown, pu
 
 - `api/`: three small Vercel functions (`admin`, `auth/[action]`, `notes`), no dependencies. `api/_lib/note-format.js` holds the title, date and slug rules, shared with `scripts/build.mjs`.
 - `admin/`: the editor (`app.js`, `app.css`). Published notes are written to `notes/<slug>.md`; drafts go to the private `KayzR1/website-drafts` repo. The `Build pages` workflow makes the pages.
+- Projects tab: edit names, links and both blurbs, reorder, hide, unhide and delete. Saves go to `projects.json` with the same changed-on-GitHub check as notes. Hidden and deleted projects stay in `known`, so the hourly sync never adds them back. Projects the sync adds are marked "new" until you click Reviewed. "Copy LinkedIn text" gives the same post the sync puts in its issue (`scripts/linkedin.mjs`).
+- The hourly sync pushes through `scripts/commit-and-push.sh`. If you saved in `/admin` while it ran, it drops its commit, re-applies the new projects on the newest `main` and pushes again.
 - Vercel environment variables (Production only): `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `SESSION_SECRET` (`openssl rand -base64 32`), `ALLOWED_GITHUB_USER_ID`.
 - Tests: `node --test tests/admin.test.mjs` (mock GitHub, no network, no secrets).
 

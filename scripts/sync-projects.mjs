@@ -11,9 +11,15 @@
 // Hourly runs skip quietly when nothing could be written. A dry run that produces no
 // blurbs exits 1 so the run shows red. Missing GEMINI_API_KEY: warn and exit 0 (dry run: fail).
 //      PROJECTS_FILE=path -> alternate projects.json (tests)
+//      ADDED_FILE=path    -> also save what was added, so the workflow can re-apply it on a newer main if the push is rejected
+// New entries are marked "new" until you click Reviewed in /admin. Repos that are hidden or deleted there stay in "known" and are never re-added.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { linkedinText } from './linkedin.mjs';
+
+const projectsFormat = createRequire(import.meta.url)('../api/_lib/projects-format.js');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8'));
@@ -173,10 +179,9 @@ const slugify = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-
 const liveOf = (h) => { try { const u = new URL(h); return /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; } };
 
 function issueFor(p) {
-  const links = [`Code: ${p.url}`, p.live && `Try it: ${p.live}`, `On my site: ${new URL('projects.html', 'https://kartavyahirani.com/').href}#${p.slug}`].filter(Boolean).join('\n');
   return {
     title: `New project added: ${p.name}`,
-    body: `<!-- auto-project:${p.repo} -->\n${p.name} was added to kartavyahirani.com and your GitHub profile.\n\n### LinkedIn post (copy and paste)\n\n\`\`\`text\nNew project: ${p.name}\n\n${p.website}\n\n${links}\n\`\`\`\n\nEdit the wording any time in \`projects.json\`. It will not be rewritten.`,
+    body: `<!-- auto-project:${p.repo} -->\n${p.name} was added to kartavyahirani.com and your GitHub profile.\n\n### LinkedIn post (copy and paste)\n\n\`\`\`text\n${linkedinText(p, cfg.origin)}\n\`\`\`\n\nEdit the wording any time in \`projects.json\`. It will not be rewritten.`,
   };
 }
 
@@ -233,9 +238,9 @@ async function main() {
     return console.log(`Dry run done: ${added.length} blurb set(s) printed above, nothing saved.`);
   }
   if (!added.length) return console.log('Nothing added.');
-  data.projects.push(...added);
-  data.known.push(...added.map((p) => p.repo));
-  fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+  const merged = projectsFormat.addEntries(data, added);
+  fs.writeFileSync(file, projectsFormat.serialize(merged.data));
+  if (process.env.ADDED_FILE) fs.writeFileSync(process.env.ADDED_FILE, JSON.stringify(added));
   console.log(`Added: ${added.map((p) => p.name).join(', ')}`);
 }
 main().catch((e) => { console.error(`::error::${e.message}`); process.exit(1); });

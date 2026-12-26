@@ -27,16 +27,16 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           ONLY: ${{ inputs.dry_run_repo }}
           DRY_RUN: ${{ inputs.dry_run_repo != '' && '1' || '' }}
+          ADDED_FILE: ${{ runner.temp }}/added.json
         run: node scripts/sync-projects.mjs
       - name: Rebuild pages
         if: ${{ inputs.dry_run_repo == '' }}
         run: node scripts/build.mjs
       - name: Commit and push if anything changed
         if: ${{ inputs.dry_run_repo == '' }}
+        env:
+          ADDED_FILE: ${{ runner.temp }}/added.json
         run: |
-          if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard)" ]; then echo "No changes."; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "Add new projects from GitHub"
-          git push
+          bash scripts/commit-and-push.sh

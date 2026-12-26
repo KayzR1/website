@@ -3,9 +3,11 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { repoRoot } from './support.mjs';
+import { linkedinText } from '../scripts/linkedin.mjs';
 
 const script = path.join(repoRoot, 'scripts', 'sync-projects.mjs');
 const cfg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'scripts', 'config.json'), 'utf8'));
@@ -13,13 +15,14 @@ const README = `# Notely\n\nNotely is a small app for students who live in iMess
 const ok = (website, readme) => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ website, readme }) }] } }] });
 const GOOD = ok('Notely texts you the night before something is due. It reads your Canvas deadlines and your calendar, so you never have to check them yourself.', 'imessage reminders for due dates in canvas and icloud, written in python.');
 
-let gh, gem, calls, behave;
+let gh, gem, calls, behave, issues;
 const listen = (fn) => new Promise((done) => { const s = http.createServer(fn); s.listen(0, '127.0.0.1', () => done(s)); });
 beforeEach(async () => {
-  calls = []; behave = () => ({ status: 200, body: GOOD });
+  calls = []; issues = []; behave = () => ({ status: 200, body: GOOD });
   gh = await listen((q, r) => {
     if (q.url.endsWith('/readme')) return r.end(README);
     r.setHeader('content-type', 'application/json');
+    if (q.url.includes('/issues')) { issues.push(q.method); return r.end(JSON.stringify(q.method === 'POST' ? { html_url: 'https://github.com/KayzR1/website/issues/1' } : [])); }
     r.end(JSON.stringify({ name: 'notely', full_name: 'KayzR1/notely', private: false, fork: false, archived: false, html_url: 'https://github.com/KayzR1/notely', homepage: '' }));
   });
   gem = await listen((q, r) => {
@@ -100,4 +103,24 @@ test('the prompt asks for plain sentences, what it does before how it is built, 
   assert.match(prompt, /Short, plain sentences/);
   assert.match(prompt, /iMessage, Canvas, iCloud, Python/);
   assert.doesNotMatch(prompt, /starts lowercase/);
+});
+
+test('a real run adds the project marked new, remembers the repo, and saves what it added', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-'));
+  const projects = path.join(dir, 'projects.json'), added = path.join(dir, 'added.json');
+  fs.copyFileSync(path.join(repoRoot, 'projects.json'), projects);
+  const r = await sync({ DRY_RUN: '', PROJECTS_FILE: projects, ADDED_FILE: added });
+  assert.equal(r.code, 0, r.out);
+  const data = JSON.parse(fs.readFileSync(projects, 'utf8')), entry = data.projects.at(-1);
+  assert.equal(entry.slug, 'notely'); assert.equal(entry.new, true); assert.ok(data.known.includes('KayzR1/notely'));
+  assert.equal(data.projects.length, JSON.parse(fs.readFileSync(path.join(repoRoot, 'projects.json'), 'utf8')).projects.length + 1);
+  assert.deepEqual(JSON.parse(fs.readFileSync(added, 'utf8')).map((e) => e.slug), ['notely']);
+  assert.deepEqual(issues, ['GET', 'POST']);
+});
+
+test('the issue holds exactly the text the admin copies', async () => {
+  const r = await sync();
+  const entry = JSON.parse(/Projects\.json entry:\n([\s\S]*)$/m.exec(r.out)[1].split('\nDry run done')[0]);
+  const block = /```text\n([\s\S]*?)\n```/.exec(r.out)[1];
+  assert.equal(block, linkedinText(entry, 'https://kartavyahirani.com'));
 });

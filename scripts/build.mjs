@@ -5,8 +5,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { esc, inline, renderBody, plain, firstText } from './markdown.mjs';
+import { projectItem, projectsDescription } from './projects-html.mjs';
 
-const fmt = createRequire(import.meta.url)('../api/_lib/note-format.js'); // same rules the admin enforces
+const require = createRequire(import.meta.url);
+const fmt = require('../api/_lib/note-format.js'); // same rules the admin enforces
+const projects = require('../api/_lib/projects-format.js');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8'));
@@ -49,13 +52,11 @@ ${main}
 
 // ---------- projects ----------
 const data = JSON.parse(read('projects.json'));
-const items = data.projects.map((p) => `      <li id="${esc(p.slug)}">
-        <h2><a href="${esc(p.url)}">${esc(p.name)}</a></h2>
-        <p>${esc(p.website)}${p.live ? ` <a href="${esc(p.live)}">Try it live</a>.` : ''}</p>
-      </li>`).join('\n');
+const shown = projects.visible(data); // hidden projects stay in projects.json but not on the site
+const items = shown.map(projectItem).join('\n');
 write('projects.html', page({
   title: 'Projects · Kartavya Hirani',
-  description: 'Skylane, skylaneDAA, Frank, Ember, Heelsville and swiftVision: the autonomous systems Kartavya Hirani has built.',
+  description: projectsDescription(shown),
   path: '/projects.html', cur: 'projects',
   main: `    <h1>Projects</h1>
     <ul class="list">
@@ -118,4 +119,4 @@ write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 ${urls.map((u) => `<url><loc>${cfg.origin}${u}</loc></url>`).join('\n')}
 </urlset>
 `);
-console.log(`built ${data.projects.length} projects, ${notes.length} notes`);
+console.log(`built ${shown.length} projects, ${notes.length} notes`);

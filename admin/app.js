@@ -1,6 +1,8 @@
 // Notes admin. All GitHub access happens on the server; this page never sees a token.
 // Everything user-visible is set with textContent, and the preview uses the same renderer as the published notes.
 import { render, renderBody, inline } from '/scripts/markdown.mjs';
+import { projectItem } from '/scripts/projects-html.mjs';
+import { linkedinText } from '/scripts/linkedin.mjs';
 
 const $ = (s) => document.querySelector(s);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -18,11 +20,12 @@ const h = (tag, props = {}, ...kids) => {
 const ACTIONS_URL = 'https://github.com/KayzR1/website/actions';
 const VERIFY_MS = Number(sessionStorage.getItem('admin:verifyMs')) || 5 * 60 * 1000; // test hook, harmless
 const POLL_MS = Number(sessionStorage.getItem('admin:pollMs')) || 4000;
-const RESCUE = 'admin:rescue';
+const RESCUE = 'admin:rescue', RESCUE_PJ = 'admin:rescue-projects';
 const main = $('#app'), statusBox = $('#status');
 let ed = null;       // the open note: { kind: new|draft|note, slug, sha, f: fields, orig: snapshot, slugTouched }
 let ended = false;   // session ended
 let busy = false;
+let pj = null;      // the open projects tab: { sha, origin, list: working copy, orig: snapshot, open: Set of expanded slugs }
 
 /* ---------- messages ---------- */
 function notice(kind, ...kids) {
@@ -72,15 +75,17 @@ async function request(path, body) {
 /* ---------- session end: keep the text ---------- */
 const hasContent = () => ed && (ed.f.title.trim() || ed.f.body.trim());
 function saveRescue() {
+  try { if (pjDirty()) sessionStorage.setItem(RESCUE_PJ, JSON.stringify({ sha: pj.sha, list: pj.list })); } catch { /* storage full or blocked */ }
   if (!hasContent()) return;
   try { sessionStorage.setItem(RESCUE, JSON.stringify({ kind: ed.kind, slug: ed.slug, sha: ed.sha, f: ed.f, orig: ed.orig, slugTouched: ed.slugTouched })); } catch { /* storage full or blocked */ }
 }
 const clearRescue = () => { try { sessionStorage.removeItem(RESCUE); } catch { /* ignore */ } };
+const clearRescuePj = () => { try { sessionStorage.removeItem(RESCUE_PJ); } catch { /* ignore */ } };
 function sessionEnded() {
   if (ended) return;
   ended = true;
   saveRescue();
-  notice('err keep', hasContent() ? 'Your session ended. Your text is still on this screen and saved in this tab.' : 'Your session ended.',
+  notice('err keep', hasContent() || pjDirty() ? 'Your session ended. Your text is still on this screen and saved in this tab.' : 'Your session ended.',
     h('a', { class: 'btn primary', href: '/api/auth/login' }, 'Sign in again'));
   document.querySelectorAll('.actions button').forEach((b) => { b.disabled = true; });
 }
@@ -88,7 +93,9 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ---------- unsaved text ---------- */
 const snap = (f) => JSON.stringify([f.title, f.date, f.monthOnly, f.body]);
-const isDirty = () => !!ed && (snap(ed.f) !== ed.orig || (ed.kind === 'new' && ed.slugTouched));
+const pjSnap = (list) => JSON.stringify(list);
+const pjDirty = () => !!pj && pjSnap(pj.list) !== pj.orig;
+const isDirty = () => (!!ed && (snap(ed.f) !== ed.orig || (ed.kind === 'new' && ed.slugTouched))) || pjDirty();
 window.addEventListener('beforeunload', (e) => { if (isDirty() && !ended) { e.preventDefault(); e.returnValue = ''; } });
 async function leaveEditor() {
   if (isDirty() && !(await confirmBox('You have unsaved changes. Leave and lose them?', 'Discard changes'))) return false;
@@ -114,10 +121,19 @@ async function showList() {
       h('span', { class: 'meta' }, n.date ? pretty(n.date) : 'Unreadable'), h('span', { class: 't' }, n.title))))) : h('p', { class: 'empty' }, kind === 'note' ? 'Nothing published yet.' : 'No drafts.'),
   ];
   main.replaceChildren(
+    sectionTabs('notes'),
     h('div', { class: 'bar' }, h('h1', {}, 'Notes'), h('div', { class: 'row' },
       h('button', { class: 'btn', type: 'button', onclick: showList }, 'Refresh'),
       h('button', { class: 'btn primary', type: 'button', onclick: () => startEditor({ kind: 'new', title: '', date: today(), body: '' }) }, 'New note'))),
     ...section('Published', d.notes, 'note'), ...section('Drafts', d.drafts, 'draft'));
+}
+const sectionTabs = (active) => h('nav', { class: 'sections', 'aria-label': 'Sections' },
+  ['Notes', 'Projects'].map((name) => h('button', { type: 'button', 'aria-current': active === name.toLowerCase() ? 'page' : null, onclick: () => goSection(name.toLowerCase()) }, name)));
+async function goSection(name) {
+  if (ed && !(await leaveEditor())) return;
+  if (pjDirty() && !(await confirmBox('You have unsaved project changes. Leave and lose them?', 'Discard changes'))) return;
+  pj = null; clearRescuePj();
+  return name === 'notes' ? showList() : showProjects();
 }
 function showFail(e) {
   main.replaceChildren(h('h1', {}, 'Could not load'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: showList }, 'Try again'));
@@ -200,6 +216,11 @@ async function act(fn) {
 }
 function fail(e) {
   if (!(e instanceof ApiErr) || ended) { if (!ended) notice('err', 'Something went wrong. Your text is still here.'); return; }
+  if (e.code === 'conflict' && pj) {
+    notice('warn keep', 'The projects changed on GitHub since you opened them (the hourly sync may have added one). Nothing was overwritten, and your edits are still here.',
+      h('button', { class: 'btn', type: 'button', onclick: async (ev) => { if (await confirmBox('Load the latest projects from GitHub? Your unsaved edits will be replaced.', 'Load latest')) { ev.target.closest('.notice').remove(); pj.orig = pjSnap(pj.list); clearRescuePj(); showProjects(); } } }, 'Load latest version'));
+    return;
+  }
   if (e.code === 'conflict') {
     notice('warn keep', 'This file changed on GitHub since you opened it. Nothing was overwritten, and your text is still here.',
       h('button', { class: 'btn', type: 'button', onclick: async (ev) => { if (await confirmBox('Load the latest version from GitHub? Your text in the editor will be replaced.', 'Load latest')) { ev.target.closest('.notice').remove(); clearRescue(); ed.kind === 'new' ? showList() : openExisting(ed.kind, ed.slug); } } }, 'Load latest version'));
@@ -246,11 +267,87 @@ const remove = () => act(async () => {
   if (live) track({ mode: 'gone', slug, title, verb: 'Deleted' });
 });
 
+/* ---------- projects ---------- */
+async function showProjects() {
+  main.replaceChildren(sectionTabs('projects'), h('p', { class: 'meta' }, 'Loading…'));
+  let d;
+  try { d = await request('/api/projects'); } catch (e) { return main.replaceChildren(sectionTabs('projects'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: showProjects }, 'Try again')); }
+  pj = { sha: d.sha, origin: d.origin, list: d.projects, orig: pjSnap(d.projects), open: new Set(d.projects.filter((p) => p.new).map((p) => p.slug)) };
+  drawProjects();
+}
+const pjPayload = () => pj.list.map((p) => ({ slug: p.slug, name: p.name, url: p.url, live: p.live || '', website: p.website, readme: p.readme, hidden: p.hidden, new: p.new }));
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch { /* fall back below */ }
+  const ta = h('textarea', { class: 'offscreen', readonly: true, 'aria-hidden': 'true' }); ta.value = t; document.body.append(ta); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch { /* not allowed */ }
+  ta.remove(); return ok;
+}
+function drawProjects() {
+  const L = pj.list;
+  const move = (i, d) => { const j = i + d; if (j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; drawProjects(); };
+  const card = (p, i) => {
+    const field = (key, label, rows) => {
+      const id = `p-${p.slug}-${key}`;
+      const el = h(rows ? 'textarea' : 'input', { id, ...(rows ? {} : { type: 'text', autocomplete: 'off' }), maxlength: key === 'website' ? 1000 : key === 'readme' ? 500 : key === 'name' ? 60 : 300, spellcheck: rows ? 'true' : 'false', oninput: () => { p[key] = el.value; state(); if (key === 'name') nm.textContent = el.value || p.slug; } });
+      el.value = p[key] ?? '';
+      return h('div', {}, h('label', { for: id }, label), el);
+    };
+    const nm = h('span', { class: 'nm' }, p.name || p.slug);
+    const d = h('details', { class: `proj${p.hidden ? ' is-hidden' : ''}`, open: pj.open.has(p.slug), ontoggle: () => { d.open ? pj.open.add(p.slug) : pj.open.delete(p.slug); } },
+      h('summary', {}, nm, p.new && h('span', { class: 'badge new' }, 'New'), p.hidden && h('span', { class: 'badge hid' }, 'Hidden')),
+      h('div', { class: 'body' },
+        field('name', 'Name'), field('url', 'Link'), field('live', 'Live link (optional)'),
+        field('website', 'Website blurb', true), field('readme', 'GitHub README line', true),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn', type: 'button', disabled: i === 0, 'aria-label': `Move ${p.name} up`, onclick: () => move(i, -1) }, '↑ Up'),
+          h('button', { class: 'btn', type: 'button', disabled: i === L.length - 1, 'aria-label': `Move ${p.name} down`, onclick: () => move(i, 1) }, '↓ Down'),
+          h('button', { class: 'btn', type: 'button', onclick: () => { p.hidden = !p.hidden; drawProjects(); } }, p.hidden ? 'Unhide' : 'Hide'),
+          p.new && h('button', { class: 'btn', type: 'button', onclick: () => { p.new = false; drawProjects(); } }, 'Reviewed')),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn', type: 'button', onclick: async () => {
+            const t = linkedinText(p, pj.origin);
+            if (await copyText(t)) return notice('ok', 'LinkedIn text copied.');
+            const box = h('textarea', { class: 'copybox', readonly: true }); box.value = t;
+            notice('warn', 'Could not copy automatically. Select this text and copy it:', box); box.focus(); box.select();
+          } }, 'Copy LinkedIn text'),
+          h('span', { class: 'spacer' }),
+          h('button', { class: 'btn danger', type: 'button', onclick: async () => {
+            const msg = `Delete "${p.name}" from the site?\n\nIt is removed from the Projects page and the GitHub README, and the hourly sync will not add it back. Hide it instead if you might want it again.\n\nOld versions stay in the website repository's public Git history.` + (isDirty() ? '\n\nThis is saved together with your other changes when you click Save.' : '');
+            if (!(await confirmBox(msg, 'Delete'))) return;
+            L.splice(L.indexOf(p), 1); pj.open.delete(p.slug); drawProjects();
+          } }, 'Delete'))));
+    return d;
+  };
+  const newCount = L.filter((p) => p.new).length;
+  const stateEl = h('span', { class: 'meta', id: 'state' });
+  const state = () => { stateEl.textContent = pjDirty() ? 'Unsaved changes' : ''; };
+  main.replaceChildren(
+    sectionTabs('projects'),
+    h('div', { class: 'bar' }, h('h1', {}, 'Projects'), h('button', { class: 'btn', type: 'button', onclick: async () => { if (!pjDirty() || await confirmBox('Reload and lose your unsaved changes?', 'Reload')) showProjects(); } }, 'Refresh')),
+    newCount > 0 && h('p', { class: 'meta' }, `${newCount} new from the sync. Read the blurbs, fix anything, then click Reviewed and Save.`),
+    L.length ? h('div', { class: 'projects' }, L.map(card)) : h('p', { class: 'empty' }, 'No projects.'),
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', onclick: saveProjects }, 'Save changes'), h('span', { class: 'spacer' }), stateEl));
+  state();
+}
+const saveProjects = () => act(async () => {
+  clearNotices();
+  const r = await request('/api/projects', { action: 'save', sha: pj.sha, projects: pjPayload() });
+  const open = pj.open;
+  pj = { sha: r.sha, origin: r.origin, list: r.projects, orig: pjSnap(r.projects), open }; clearRescuePj();
+  drawProjects();
+  if (!r.changed) return notice('ok', 'Nothing changed.');
+  track({ mode: 'projects', items: r.projects.filter((p) => !p.hidden), verb: 'Saved' });
+});
+
 /* ---------- is it really live? ---------- */
 async function fetchText(url) {
   try { const r = await fetch(`${url}?_=${Date.now()}`, { cache: 'no-store' }); return { status: r.status, text: r.ok ? await r.text() : '' }; } catch { return { status: 0, text: '' }; }
 }
 async function isLive(j) {
+  if (j.mode === 'projects') { // the saved list, rendered exactly as the build renders it
+    const page = await fetchText('/projects.html');
+    return page.status === 200 && (j.items.length ? page.text.includes(j.items.map(projectItem).join('\n')) : !page.text.includes('<li id='));
+  }
   const [page, list] = [await fetchText(`/notes/${j.slug}.html`), await fetchText('/notes.html')];
   const linked = list.text.includes(`href="/notes/${j.slug}.html"`);
   if (j.mode === 'gone') return page.status === 404 && list.status === 200 && !linked;
@@ -261,14 +358,14 @@ async function isLive(j) {
     && page.text.includes(renderBody(j.body));
 }
 function track(j) {
-  const link = `/notes/${j.slug}.html`;
+  const link = j.mode === 'projects' ? '/projects.html' : `/notes/${j.slug}.html`;
   const el = notice('info keep', `${j.verb}. Waiting for the site to rebuild…`);
   const set = (cls, ...kids) => { el.className = `notice ${cls} keep`; el.replaceChildren(...kids.flat(), h('button', { class: 'linklike x', type: 'button', onclick: () => el.remove() }, 'Dismiss')); };
   (async () => {
     const t0 = Date.now();
     while (Date.now() - t0 < VERIFY_MS) {
       if (await isLive(j)) {
-        return set('ok', j.mode === 'live' ? [`${j.verb} and live: `, h('a', { href: link, target: '_blank', rel: 'noopener' }, link)] : [`${j.verb}. The page, list entry and sitemap entry are gone from the site.`]);
+        return set('ok', j.mode === 'live' || j.mode === 'projects' ? [`${j.verb} and live: `, h('a', { href: link, target: '_blank', rel: 'noopener' }, link)] : [`${j.verb}. The page, list entry and sitemap entry are gone from the site.`]);
       }
       await sleep(POLL_MS);
     }
@@ -281,7 +378,7 @@ $('#signout').addEventListener('click', async () => {
   if (isDirty() && !ended && !(await confirmBox('You have unsaved changes. Sign out and lose them?', 'Sign out'))) return;
   let revoked = false;
   try { revoked = (await request('/api/auth/logout', {})).revoked; } catch { /* cookie is cleared server side when reachable */ }
-  ed = null; ended = true; clearRescue(); clearNotices();
+  ed = null; pj = null; ended = true; clearRescue(); clearRescuePj(); clearNotices();
   $('#who').textContent = '';
   main.replaceChildren(h('h1', {}, 'Signed out'),
     h('p', { class: 'lead' }, revoked ? 'The GitHub token was revoked and this browser was signed out.' : 'This browser was signed out, but GitHub did not confirm the revoke. You can remove the app at github.com/settings/apps/authorizations.'),
@@ -301,4 +398,11 @@ $('#signout').addEventListener('click', async () => {
     startEditor(rescue, true);
     notice('warn', 'Your unsaved text from before was restored. Save or publish it to keep it.');
   } else showList();
+  try {
+    const pr = JSON.parse(sessionStorage.getItem(RESCUE_PJ) || 'null');
+    if (pr && Array.isArray(pr.list)) {
+      clearRescuePj(); await showProjects();
+      if (pj) { pj.sha = pr.sha; pj.list = pr.list; pj.open = new Set(pr.list.filter((p) => p.new).map((p) => p.slug)); drawProjects(); notice('warn', 'Your unsaved project edits from before were restored. Save them to keep them.'); }
+    }
+  } catch { /* ignore */ }
 })();
