@@ -623,6 +623,7 @@ function drawLog() {
     sectionTabs('log'),
     h('div', { class: 'bar' }, h('h1', {}, 'Log'), h('div', { class: 'bar-actions' }, h('button', { class: 'btn', type: 'button', id: 'capture-now', onclick: (ev) => captureNow(ev.currentTarget, 'Capture now', async () => { if (log && !logDirty()) { await showLog(log.month); } return 'New entries are in the list.'; }) }, 'Capture now'), h('button', { class: 'btn', type: 'button', onclick: async () => { if (await leaveDraft()) showLog(log.month); } }, 'Refresh'))),
     h('p', { class: 'meta' }, 'Your memory. GitHub work is added here every day on its own; add anything else below. Everything stays in your private repo.'),
+    searchBox(),
     h('section', { class: 'log-daily' }, h('h2', {}, 'Daily log'), text,
       h('div', { class: 'row' }, date, ...(mic ? [mic] : [])),
       h('div', { class: 'actions' }, save)),
@@ -631,6 +632,25 @@ function drawLog() {
       log.entries.length ? days.map((day) => h('div', { class: 'log-day' }, h('h3', {}, prettyDate(day)), log.entries.filter((e) => e.date === day).map(entryCard)))
         : h('p', { class: 'meta' }, 'Nothing in this month yet. The daily capture will fill it, or press Capture now.')));
   refresh(); queueFit();
+}
+function searchBox() {
+  const out = h('div', { class: 'search-results', id: 'search-results', 'aria-live': 'polite' });
+  const input = h('input', { type: 'search', id: 'search-q', maxlength: 80, 'aria-label': 'Search your memory, notes and projects', placeholder: 'Search your memory, notes and projects' });
+  let n = 0;
+  const go = async () => {
+    const q = input.value.trim(); if (!q) { out.replaceChildren(); return; }
+    const mine = ++n; out.replaceChildren(h('p', { class: 'meta' }, 'Searching…'));
+    let d; try { d = await request(`/api/search?q=${encodeURIComponent(q)}`); } catch (e) { if (mine === n) out.replaceChildren(h('p', { class: 'meta' }, e.message)); return; }
+    if (mine !== n) return;
+    const KIND = { entry: 'Log', note: 'Note', project: 'Project' };
+    out.replaceChildren(d.results.length ? h('ul', { class: 'hits' }, d.results.map((r) => h('li', { class: 'hit' },
+      h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, r.kind === 'entry' ? TYPE_LABEL[r.type] : KIND[r.kind]), r.date ? h('span', { class: 'meta' }, r.date.length === 10 ? prettyDate(r.date) : r.date) : null, r.repo ? h('span', { class: 'meta' }, r.repo.split('/')[1]) : null),
+      r.kind === 'entry' ? h('button', { class: 'linklike', type: 'button', onclick: async () => { if (await leaveDraft()) showLog(r.date.slice(0, 7)); } }, r.title) : h('p', { class: 'entry-title' }, r.title),
+      h('p', { class: 'meta hit-snippet' }, r.snippet)))) : h('p', { class: 'meta' }, 'Nothing found. Every word has to appear, so try fewer words.'));
+  };
+  input.addEventListener('input', () => { clearTimeout(input._t); input._t = setTimeout(go, 300); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(input._t); go(); } });
+  return h('section', { class: 'search' }, input, out);
 }
 const leaveDraft = async () => !logDirty() || confirmBox('You have an unsaved daily log. Leave and lose it?', 'Discard it').then((ok) => { if (ok) { log.draft.text = ''; clearRescueLog(); } return ok; });
 

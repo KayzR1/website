@@ -42,6 +42,10 @@ A plain log of what you did, kept in the private `website-drafts` repo as `memor
 - **By hand:** the Log tab takes a daily log (type it, or use the microphone on your phone keyboard; a **Speak** button appears where the browser supports it) and entries for things no tool can see, like a competition or a hackathon. Entries can be edited or deleted. Saves check the file version, so a capture that ran meanwhile is never overwritten.
 - **One-time setup:** add `GEMINI_API_KEY` as a repository secret in `KayzR1/website-drafts` (Settings, Secrets and variables, Actions), and make sure the GitHub App is installed on `website-drafts` with Actions read and write, which Capture now needs.
 
+### Search
+
+The box at the top of the Log tab searches everything you have: all months of log entries, your notes and your public project descriptions (`/api/search`, read only, owner only). Every word must appear; title matches rank first; deleted entries and hidden projects never show. Clicking a log hit opens its month.
+
 ### Posts: is anything worth a LinkedIn post?
 
 After each daily capture, `scripts/memory/review.mjs` looks at the new entries from the last 21 days and asks Gemini one strict question: is there a story with something concrete (a number, a before and after, a demo, a result), a decision or failure, and a takeaway, that is not a repeat? Most weeks the answer is no, and then it only records why (`memory/review.json`, shown at the top of the Posts tab). The bar is checked in code (score at least 7 of 10, concreteness at least 3 of 5), at most one candidate is made per 7 days, and entries already used are never offered twice. A candidate (`memory/candidates.json`) keeps a copy of the facts it is based on, taken from your entries, plus one question. On the Posts tab you answer it in a sentence or two, or mark it as not a post. Nothing is posted for you.
