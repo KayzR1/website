@@ -11,7 +11,7 @@ const script = path.join(repoRoot, 'scripts', 'sync-projects.mjs');
 const cfg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'scripts', 'config.json'), 'utf8'));
 const README = `# Notely\n\nNotely is a small app for students who live in iMessage. It pulls due dates out of Canvas and your iCloud calendar, and texts you a reminder the night before. It is written in Python and runs on a single cheap server. You can host it yourself, and the setup takes about ten minutes if you already know how to run a Python script. Every reminder is plain text, so it works on any phone and never needs another app. The code is small, so changing the wording or the time of day is easy to do.\n`;
 const ok = (website, readme) => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ website, readme }) }] } }] });
-const GOOD = ok('Notely texts you the night before something is due. It reads your Canvas deadlines and your calendar, so you never have to check them yourself.', 'imessage reminders for due dates in canvas and icloud, written in python.');
+const GOOD = ok('Notely texts you the night before something is due. It reads your Canvas deadlines and your calendar, so you never have to check them yourself.', 'iMessage reminders for due dates in Canvas and iCloud, written in Python.');
 
 let gh, gem, calls, behave;
 const listen = (fn) => new Promise((done) => { const s = http.createServer(fn); s.listen(0, '127.0.0.1', () => done(s)); });
@@ -77,21 +77,6 @@ test('a key error stops at once, with no retries and no fallback', async () => {
   assert.equal(r.code, 1); assert.equal(calls.length, 1);
 });
 
-test('names keep their capitals and only an ordinary first word is lowercase', async () => {
-  const r = await sync();
-  const line = /README blurb:\n(.*)\n/.exec(r.out)[1];
-  assert.equal(line, 'iMessage reminders for due dates in Canvas and iCloud, written in Python.');
-  const site = /Website blurb:\n(.*)\n/.exec(r.out)[1];
-  assert.match(site, /^Notely texts you.*your Canvas deadlines/);
-});
-
-test('an ordinary first word is lowercased, and a name first word is kept', async () => {
-  behave = () => ({ status: 200, body: ok('Notely texts you the night before something is due. It reads Canvas for you.', 'Reminders for due dates in canvas.') });
-  assert.match((await sync()).out, /README blurb:\nreminders for due dates in Canvas\./);
-  behave = () => ({ status: 200, body: ok('Notely texts you the night before something is due. It reads Canvas for you.', 'Canvas due dates sent as texts.') });
-  assert.match((await sync()).out, /README blurb:\nCanvas due dates sent as texts\./);
-});
-
 test('the prompt asks for plain sentences, what it does before how it is built, and real capitalization', async () => {
   let prompt = '';
   gem.close(); gem = await listen((q, r) => { let b = ''; q.on('data', (d) => (b += d)); q.on('end', () => { prompt = JSON.parse(b).contents[0].parts[0].text; r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(GOOD)); }); });
@@ -99,5 +84,14 @@ test('the prompt asks for plain sentences, what it does before how it is built, 
   assert.match(prompt, /what the project does for the person using it first/i);
   assert.match(prompt, /Short, plain sentences/);
   assert.match(prompt, /iMessage, Canvas, iCloud, Python/);
+  assert.match(prompt, /website blurb is for visitors, so it does not list programming languages, libraries or hosting unless that is the point of the project/);
+  assert.match(prompt, /"readme" line may name them/);
   assert.doesNotMatch(prompt, /starts lowercase/);
+});
+
+test('the blurbs are saved exactly as the model wrote them (no code touches the capitals)', async () => {
+  behave = () => ({ status: 200, body: ok('Notely turns your data into reminders. The app texts you before it is due.', 'turns your data into reminders, built as an app with Python.') });
+  const r = await sync();
+  assert.match(r.out, /Website blurb:\nNotely turns your data into reminders\. The app texts you before it is due\./);
+  assert.match(r.out, /README blurb:\nturns your data into reminders, built as an app with Python\./);
 });

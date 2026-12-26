@@ -88,42 +88,21 @@ async function callOnce(model, prompt) {
   try { return await r.json(); } catch { throw new GeminiError('timeout', { retryable: true }); }
 }
 
-// Names that the README capitalizes: anything with a capital inside the word (iMessage, macOS), and
-// plain Capitalized words that show up capitalized in the middle of a sentence (Canvas, Python).
-function nameMap(text) {
-  const names = new Map(), lower = new Set();
-  for (const m of text.matchAll(/[A-Za-z][A-Za-z0-9]*/g)) {
-    const w = m[0], before = text.slice(Math.max(0, m.index - 3), m.index);
-    if (w === w.toLowerCase()) { lower.add(w); continue; }
-    if (/[a-z0-9][A-Z]|^[A-Z]{2,}$/.test(w) && w.length > 1) names.set(w.toLowerCase(), w);
-    else if (/^[A-Z][a-z]+$/.test(w) && /[a-z,;:)] $/.test(before)) names.set(w.toLowerCase(), w);
-  }
-  for (const w of lower) if (names.get(w) && /^[A-Z][a-z]+$/.test(names.get(w))) names.delete(w); // also used as an ordinary word
-  return names;
-}
-function fixCase(line, names, { lowerFirst = false } = {}) {
-  const out = line.replace(/[A-Za-z][A-Za-z0-9]*/g, (w) => names.get(w.toLowerCase()) ?? w);
-  const first = /^[A-Za-z][A-Za-z0-9]*/.exec(out)?.[0];
-  if (!lowerFirst || !first || names.has(first.toLowerCase()) || /[A-Z].*[A-Z]|[a-z0-9][A-Z]/.test(first) || /^[A-Z]+$/.test(first)) return out;
-  return out[0].toLowerCase() + out.slice(1);
-}
-
-function parseBlurbs(json, sourceText) {
+function parseBlurbs(json) {
   let out;
   try { out = JSON.parse(json.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '{}'); } catch { throw new GeminiError('reply was not valid JSON'); }
   const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const website = clean(out.website), line = clean(out.readme);
   if (website.length < 40 || website.length > 700 || line.length < 30 || line.length > 400) throw new GeminiError('blurb has an odd length');
   if (/[<>`*\[\]]|try it live/i.test(website + line) || !/[.!?]$/.test(website) || !/[.!?]$/.test(line)) throw new GeminiError('blurb has markup or a wrong ending');
-  const names = nameMap(sourceText);
-  return { website: fixCase(website, names), readme: fixCase(line, names, { lowerFirst: true }) };
+  return { website, readme: line };
 }
 
 // one model: up to 2 retries with growing waits. Returns blurbs or throws GeminiError.
-async function withRetries(model, prompt, sourceText) {
+async function withRetries(model, prompt) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return parseBlurbs(await callOnce(model, prompt), sourceText);
+      return parseBlurbs(await callOnce(model, prompt));
     } catch (e) {
       if (!(e instanceof GeminiError)) throw e;
       if (!e.retryable || attempt >= RETRY_WAITS.length) throw e;
@@ -141,6 +120,7 @@ Below are the author's existing blurbs. Match their voice, length, sentence rhyt
 How to write them:
 - Say what the project does for the person using it first. Say how it is built after that, if at all.
 - Short, plain sentences.
+- The website blurb is for visitors, so it does not list programming languages, libraries or hosting unless that is the point of the project. The "readme" line may name them.
 - Keep the normal capitalization of names and products exactly as the README writes them (iMessage, Canvas, iCloud, Python, GitHub, macOS). Only an ordinary first word of the "readme" line starts with a lowercase letter; if it starts with a name, keep the name as it is.
 
 ${examples(projects)}
@@ -154,7 +134,7 @@ ${text.slice(0, 20000)}
   const failures = [];
   for (const model of cfg.geminiModels) {
     try {
-      const blurbs = await withRetries(model, prompt, text);
+      const blurbs = await withRetries(model, prompt);
       if (failures.length) console.log(`  used fallback model ${model}`);
       return { ...blurbs, model };
     } catch (e) {
