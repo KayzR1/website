@@ -1,6 +1,7 @@
 // Run: node --test tests/links.test.mjs   (mock GitHub; no network, no secrets)
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { createRequire } from 'node:module';
 import { startMock, startSite, signIn, api } from './support.mjs';
 
@@ -8,6 +9,7 @@ const require = createRequire(import.meta.url);
 const lf = require('../api/_lib/links-format.js');
 const vf = require('../api/_lib/vectors-format.js');
 const mf = require('../api/_lib/memory-format.js');
+const sf = require('../api/_lib/search-format.js');
 const P = (kind, id, title, text, extra = {}) => ({ kind, id, title, text, ...extra });
 const proj = [P('project', 'skylane', 'Skylane', 'drone traffic simulator', { repo: 'KayzR1/skylane' }), P('project', 'heelsville', 'Heelsville', 'campus sim', { repo: 'KayzR1/heelsville' })];
 const kinds = (g, kind) => g.edges.filter((e) => e.kind === kind).map((e) => [g.nodes[e.a].id, g.nodes[e.b].id].sort().join(' - '));
@@ -80,3 +82,39 @@ describe('the endpoint', () => {
     mock.put('drafts', 'memory/vectors.json', '{broken'); g = await (await api(site, jar, '/api/links')).json(); assert.equal(g.meaning, false); assert.ok(g.nodes.length > 0);
   });
 });
+
+describe('new things are linked by meaning straight away', () => {
+  let mock, site, jar, gem, calls, behave;
+  const { embeddingDims } = require('../scripts/config.json');
+  const one = (...hot) => { const v = new Array(embeddingDims).fill(0.0); hot.forEach(([i, x]) => { v[i] = x; }); return v; };
+  const by = (t) => (/radar/i.test(t) ? one([0, 1]) : /sensor/i.test(t) ? one([0, 1], [1, 0.2]) : /garden/i.test(t) ? one([5, 1]) : /cook/i.test(t) ? one([9, 1]) : one([20 + (t.length % 100), 1]));
+  before(async () => {
+    mock = await startMock(); site = await startSite(mock, { buildDelayMs: 10 });
+    gem = await new Promise((done) => { const sv = http.createServer((q, r) => { let b = ''; q.on('data', (d) => { b += d; }); q.on('end', () => { const reqs = JSON.parse(b).requests; calls.push({ key: q.headers['x-goog-api-key'], texts: reqs.map((x) => x.content.parts[0].text) }); const x = behave(reqs); r.statusCode = x.status; r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(x.body)); }); }); sv.listen(0, '127.0.0.1', () => done(sv)); });
+    process.env.GEMINI_API_BASE = `http://127.0.0.1:${gem.address().port}`; process.env.GEMINI_API_KEY = 'k'; process.env.GEMINI_TIMEOUT_MS = '1500';
+  });
+  after(async () => { await site.close(); await mock.close(); gem.closeAllConnections(); gem.close(); delete process.env.GEMINI_API_BASE; delete process.env.GEMINI_API_KEY; delete process.env.GEMINI_TIMEOUT_MS; });
+  beforeEach(async () => { calls = []; behave = (reqs) => ({ status: 200, body: { embeddings: reqs.map((x) => ({ values: by(x.content.parts[0].text) })) } }); for (const k of [...mock.files.drafts.keys()]) if (k.startsWith('memory/')) mock.files.drafts.delete(k); mock.log.length = 0; jar = (await signIn(site, mock)).jar; });
+  const E = (o) => mf.cleanEntry({ id: `m-${Math.random().toString(36).slice(2, 10)}`, source: 'manual', created: '2026-12-01T00:00:00Z', repo: null, links: [], detail: '', facts: [], type: 'daily', date: '2026-12-08', title: 'x', ...o });
+  const entries = () => [E({ id: 'aa1', title: 'Radar noise' }), E({ id: 'aa2', title: 'Sensor uncertainty' }), E({ id: 'aa3', title: 'Gardening' }), E({ id: 'aa4', title: 'Cooking' })];
+  const four = (list = entries()) => mock.put('drafts', 'memory/2026-12.json', mf.serializeMonth(list));
+  const similar = (g) => g.edges.filter((e) => e.kind === 'similar').map((e) => [g.nodes[e.a].id, g.nodes[e.b].id].sort().join('-'));
+
+  it('embeds what the daily run has not seen yet, links it, and saves nothing', async () => {
+    four(); const g = await (await api(site, jar, '/api/links')).json();
+    assert.equal(g.meaning, true); assert.ok(similar(g).includes('aa1-aa2')); assert.ok(!similar(g).some((k) => /aa3|aa4/.test(k) && /aa1|aa2/.test(k)));
+    assert.equal(calls.length, 1); assert.equal(calls[0].key, 'k'); assert.ok(calls[0].texts.some((t) => /Radar noise/.test(t))); assert.equal(mock.writes().length, 0);
+  });
+  it('only sends what has no vector: pieces the daily run already embedded are not sent again', async () => {
+    const list = entries(); four(list); const done = vf.describe(sf.fromEntry(list[2])); // Gardening was embedded by the daily run
+    mock.put('drafts', 'memory/vectors.json', vf.serialize({ model: require('../scripts/config.json').embeddingModel, dims: embeddingDims, items: new Map([[done.key, { h: done.h, b64: vf.pack(one([5, 1])) }]]) }));
+    await api(site, jar, '/api/links'); assert.equal(calls.length, 1); assert.ok(calls[0].texts.some((t) => /Radar noise/.test(t))); assert.ok(!calls[0].texts.some((t) => /Gardening/.test(t)));
+  });
+  it('a model outage, a bad reply, no key or a huge backlog never breaks the map', async () => {
+    four(); behave = () => ({ status: 503, body: {} }); let g = await (await api(site, jar, '/api/links')).json(); assert.equal(g.meaning, false); assert.ok(g.nodes.length >= 4);
+    behave = () => ({ status: 200, body: { embeddings: [{ values: [1, 2] }] } }); g = await (await api(site, jar, '/api/links')).json(); assert.equal(g.meaning, false);
+    delete process.env.GEMINI_API_KEY; calls.length = 0; g = await (await api(site, jar, '/api/links')).json(); assert.equal(g.meaning, false); assert.equal(calls.length, 0); process.env.GEMINI_API_KEY = 'k';
+    mock.put('drafts', 'memory/2026-12.json', mf.serializeMonth(Array.from({ length: 40 }, (_, i) => E({ id: `bb${String(i).padStart(2, '0')}`, title: `Thing ${i}` })))); calls.length = 0; g = await (await api(site, jar, '/api/links')).json(); assert.equal(calls.length, 0); assert.ok(g.nodes.length >= 40);
+  });
+});
+

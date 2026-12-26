@@ -28,7 +28,7 @@ function pieces() {
   const notes = path.join(code, 'notes');
   if (fs.existsSync(notes)) for (const f of fs.readdirSync(notes).filter((x) => x.endsWith('.md'))) out.push(sf.fromNote(f.replace(/\.md$/, ''), fs.readFileSync(path.join(notes, f), 'utf8')));
   out.push(...(readJson(path.join(code, 'projects.json'), { projects: [] }).projects || []).filter((p) => !p.hidden).map(sf.fromProject));
-  return out.map((p) => { const text = `${p.title}\n${p.text}`.replace(/\s+/g, ' ').trim().slice(0, 2000); return { key: `${p.kind[0]}:${p.id}`, text, h: vf.hash(text) }; });
+  return out.map(vf.describe);
 }
 
 async function main() {

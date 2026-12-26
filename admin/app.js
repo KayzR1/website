@@ -733,6 +733,7 @@ function flatBrain(g, pos, reg, pickNode, pickRegion, pickNothing) { // the same
       shapes.forEach((r) => { r.classList.toggle('sel', r.classList.contains(key)); r.classList.toggle('dim', !r.classList.contains(key)); });
     } };
 }
+let mapWasOpen = false; // saving rebuilds the Log tab; the map stays open and loads the new data
 function mapSection() {
   const box = h('div', { class: 'map-box' });
   let loaded = false;
@@ -773,10 +774,13 @@ function mapSection() {
     if (!board) { const flat = flatBrain(g, pos, reg, pickNode, pickRegion, () => { if (view) pickNothing(); }); view = flat; box.replaceChildren(flat.el); }
     box.append(...[tools, chips, info, h('p', { class: 'meta map-key' }, `${g.nodes.length} things, ${g.edges.length} connections. ${tools ? 'Drag to turn it, pinch to zoom, tap a dot.' : 'Tap a region or a dot.'}`)].filter(Boolean));
   };
-  return h('details', { class: 'map-details', ontoggle: async (ev) => {
-    if (!ev.currentTarget.open || loaded) return; loaded = true; box.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
+  const load = async () => {
+    loaded = true; box.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
     try { await draw(await request('/api/links')); } catch (e) { loaded = false; box.replaceChildren(h('p', { class: 'meta' }, e.message)); }
-  } }, h('summary', {}, 'Map of connections'), box);
+  };
+  const el = h('details', { class: 'map-details', ontoggle: (ev) => { mapWasOpen = ev.currentTarget.open; if (mapWasOpen && !loaded) load(); } }, h('summary', {}, 'Map of connections'), box);
+  if (mapWasOpen) { el.open = true; load(); }
+  return el;
 }
 const leaveDraft = async () => !logDirty() || confirmBox('You have an unsaved daily log. Leave and lose it?', 'Discard it').then((ok) => { if (ok) { log.draft.text = ''; clearRescueLog(); } return ok; });
 

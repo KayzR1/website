@@ -6,10 +6,10 @@ const BASE = () => process.env.GEMINI_API_BASE || 'https://generativelanguage.go
 const TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS || 12000);
 class GeminiFail extends Error { constructor(m, auth) { super(m); this.auth = !!auth; } }
 
-async function once(model, body) {
+async function once(model, body, method = 'generateContent') {
   let r;
   try {
-    r = await fetch(`${BASE()}/v1beta/models/${model}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY }, signal: AbortSignal.timeout(TIMEOUT_MS), body: JSON.stringify(body) });
+    r = await fetch(`${BASE()}/v1beta/models/${model}:${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY }, signal: AbortSignal.timeout(TIMEOUT_MS), body: JSON.stringify(body) });
   } catch (e) { throw new GeminiFail(e.name === 'TimeoutError' ? 'timeout' : 'network error'); }
   if (!r.ok) throw new GeminiFail(`HTTP ${r.status}`, r.status === 401 || r.status === 403);
   try { return await r.json(); } catch { throw new GeminiFail('bad reply'); }
@@ -28,4 +28,11 @@ async function askJson({ models, prompt, schema, parse }) {
   }
   throw last;
 }
-module.exports = { GeminiFail, askJson };
+// -> one vector (array of numbers) per text, from the trained embedding model. One try, short timeout.
+async function embed({ model, texts, dims }) {
+  const j = await once(model, { requests: texts.map((t) => ({ model: `models/${model}`, content: { parts: [{ text: t }] }, taskType: 'SEMANTIC_SIMILARITY', outputDimensionality: dims })) }, 'batchEmbedContents');
+  const v = (j.embeddings || []).map((x) => x && x.values);
+  if (v.length !== texts.length || v.some((x) => !Array.isArray(x) || x.length !== dims || x.some((n) => typeof n !== 'number'))) throw new GeminiFail('bad reply');
+  return v;
+}
+module.exports = { GeminiFail, askJson, embed };

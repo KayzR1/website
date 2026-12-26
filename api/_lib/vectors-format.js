@@ -35,4 +35,10 @@ function serialize({ model, dims, items }) { // items: Map key -> { h, b64 }
   return `${JSON.stringify({ model, dims, items: sorted })}\n`;
 }
 
-module.exports = { VectorError, hash, pack, unpack, cosine, parse, serialize };
+// a piece of memory (see search-format) -> the key it is stored under, the text the model reads, and that text's hash.
+// The daily script (scripts/memory/embed.mjs) and the live map (api/links.js) both use this, so they always agree.
+function describe(p) {
+  const text = `${p.title}\n${p.text}`.replace(/\s+/g, ' ').trim().slice(0, 2000);
+  return { key: `${p.kind[0]}:${p.id}`, text, h: hash(text) };
+}
+module.exports = { VectorError, hash, pack, unpack, cosine, parse, serialize, describe };

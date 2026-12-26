@@ -208,7 +208,7 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
   const attr = (p, name, b, size) => { const l = A(p, name); if (l < 0) return; gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 0, 0); };
   let last = performance.now();
   function frame(now) {
-    if (!alive || !canvas.isConnected) return; requestAnimationFrame(frame);
+    if (!alive || !canvas.isConnected) { ro.disconnect(); return; } requestAnimationFrame(frame);
     if (document.hidden) return; const dt = Math.min(0.05, (now - last) / 1000); last = now; time += dt; resize();
     if (auto) yaw += dt * 0.25;
     if (tween) { tween.t = Math.min(1, tween.t + dt * 2.2); const k = tween.t * tween.t * (3 - 2 * tween.t), shortest = ((tween.y - yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; yaw += shortest * (tween.t < 1 ? 0.14 : 1); pitch += (tween.p - pitch) * 0.14 * (k + 0.2); dist += (tween.d - dist) * 0.14; if (tween.t >= 1 && Math.abs(shortest) < 0.01) tween = null; }
