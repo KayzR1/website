@@ -2,8 +2,8 @@
 // (a test fails if the committed file is out of date). The shape is generated here, in code: two hemispheres with winding
 // furrows, a cerebellum, a brain stem and two hippocampi. The page draws it as a cloud of glowing particles, so only a thinned
 // set of surface points is saved (denser where the surface is crowded, so the cloud looks even).
-// File: 'BRN2', u32 length of a JSON header, the header (padded to 4 bytes), then for all particles: positions (int16 x3,
-// 1/16000 units), colour (uint8 x3), region (uint8), fold (uint8: 255 = crown, low = furrow).
+// File: 'BRN3', u32 length of a JSON header, the header (padded to 4 bytes), then for all particles: positions (int16 x3,
+// 1/16000 units), colour (uint8 x3), surface direction (int8 x3), region (uint8), fold (uint8: 255 = crown, low = furrow).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,15 +19,19 @@ function noise(x, y, z) {
 const ridge = (x, y, z) => 1 - Math.abs(noise(x, y, z) * 2 - 1); // 1 on a crest, 0 in a groove
 
 // ---------- the shape ----------
-const A_HALF = 1.0, RY = 0.66, RZ = 0.40, ZC = 0.41;
+const A_HALF = 0.92, RZ = 0.40, ZC = 0.41;
 const spow = (v, e) => Math.sign(v) * Math.abs(v) ** e;
+// The side outline of a brain, front is +a: [a, top, bottom]. The temporal lobe hangs low in the middle and its pole points forward,
+// the underside of the frontal lobe is lifted above it, and the back tapers to the occipital pole.
+const OUTLINE = [[-0.92, 0.10, -0.10], [-0.84, 0.32, -0.22], [-0.66, 0.50, -0.32], [-0.40, 0.62, -0.38], [-0.10, 0.68, -0.44], [0.20, 0.67, -0.50], [0.45, 0.62, -0.48], [0.60, 0.57, -0.28], [0.74, 0.50, -0.18], [0.86, 0.36, -0.14], [0.92, 0.14, -0.08]];
+function outlineAt(a) { // smooth interpolation along the outline
+  const t = Math.min(0.9999, Math.max(0, (a + 0.92) / 1.84)) * (OUTLINE.length - 1), i = Math.floor(t), f = t - i, u = f * f * (3 - 2 * f);
+  return [OUTLINE[i][1] + (OUTLINE[i + 1][1] - OUTLINE[i][1]) * u, OUTLINE[i][2] + (OUTLINE[i + 1][2] - OUTLINE[i][2]) * u];
+}
 function hemiPoint(theta, phi, s) { // side s = +1 / -1; returns { p: [x,y,z] (x is minus a), a, y, folds, groove }
   const dx = Math.cos(theta), dy = Math.sin(theta) * Math.cos(phi), dz = Math.sin(theta) * Math.sin(phi);
-  let a = A_HALF * spow(dx, 0.88), y = RY * spow(dy, 0.82), zl = RZ * spow(dz, 0.72);
-  if (y < 0) y *= 0.62;
-  const tb = Math.exp(-(((a - 0.1) / 0.45) ** 2) - ((y + 0.30) / 0.22) ** 2); y -= 0.12 * tb; zl += 0.05 * tb * Math.sign(dz);
-  if (a < -0.4) { const k = 0.8 + 0.2 * sm(-1.0, -0.4, a); y *= k; zl *= k; }
-  if (a > 0.6) y -= 0.08 * ((a - 0.6) / 0.4) ** 2;
+  const a = A_HALF * spow(dx, 0.88), [top, bot] = outlineAt(a), v = spow(dy, 0.82);
+  let y = (top + bot) / 2 + ((top - bot) / 2) * v, zl = RZ * spow(dz, 0.72) * (0.7 + 0.3 * Math.min(1, (top - bot) / 0.95));
   let z = s * (ZC + zl);
   const lat = sm(0.25, 0.5, Math.abs(z)); // how far out on the side: grooves and folds show there, the middle wall stays smooth
   const sy = sylvianY(a), syl = Math.exp(-(((y - sy) / 0.035) ** 2)) * sm(-0.5, -0.36, a) * (1 - sm(0.52, 0.66, a)) * lat;
@@ -38,10 +42,11 @@ function hemiPoint(theta, phi, s) { // side s = +1 / -1; returns { p: [x,y,z] (x
   const q = (k, o) => { const X = a * k + o, Y = y * k + o * 0.7, Z = z * k - o * 0.4; return [0.80 * X + 0.36 * Y - 0.48 * Z, -0.42 * X + 0.90 * Y - 0.12 * Z, 0.43 * X + 0.24 * Y + 0.87 * Z]; };
   const warp = (k, o, amt) => { const [x1, y1, z1] = q(k, o); return [(noise(x1 + 7, y1, z1) - 0.5) * amt, (noise(x1, y1 + 13, z1) - 0.5) * amt, (noise(x1, y1, z1 + 29) - 0.5) * amt]; };
   const furrow = (k, o, amt, w) => { const [dx, dy, dz] = warp(k * 0.55, o, amt), [x1, y1, z1] = q(k, o); const v = noise(x1 + dx * k, y1 + dy * k, z1 + dz * k); return 1 - sm(0, w, Math.abs(v - 0.5)); };
-  const g1 = furrow(3.3, 3, 0.9, 0.09), g2 = furrow(6.2, 40, 0.5, 0.13) * 0.55;
-  const groove = Math.max(g1, g2), folds = 1 - groove, d = (-0.07 * g1 - 0.025 * g2 + 0.02 - 0.09 * syl - 0.06 * cen) * (0.3 + 0.7 * lat);
+  const g1 = furrow(3.3, 3, 0.9, 0.09), g2 = furrow(6.2, 40, 0.5, 0.13) * 0.7, g3 = furrow(12.5, 71, 0.4, 0.16) * 0.5;
+  const groove = Math.max(g1, g2, g3), gw = furrow(3.3, 3, 0.9, 0.26), folds = 1 - Math.max(groove, gw * 0.8), // gw: a wide soft shadow around each furrow, so the crowns have shaded valleys
+    d = (-0.085 * g1 - 0.035 * g2 - 0.015 * g3 + 0.02 - 0.09 * syl - 0.06 * cen) * (0.3 + 0.7 * lat);
   // push along the outward direction of the ellipsoid (a good enough normal before the mesh normals are computed)
-  const nx = (a / (A_HALF * A_HALF)), ny = (y / (RY * RY)), nz = ((z - s * ZC) / (RZ * RZ)), nl = Math.hypot(nx, ny, nz) || 1;
+  const nx = (a / (A_HALF * A_HALF)), ny = ((y - (top + bot) / 2) / (((top - bot) / 2) ** 2)), nz = ((z - s * ZC) / (RZ * RZ)), nl = Math.hypot(nx, ny, nz) || 1;
   return { p: [-(a + (nx / nl) * d), y + (ny / nl) * d, z + (nz / nl) * d], a, y, folds, lat, groove: Math.max(syl, cen) };
 }
 
@@ -118,7 +123,7 @@ export function buildGeometry(detail = 1.35) {
 
 export const POS_SCALE = 16000, MAX_ANCHORS = 150;
 const rand = (i, j, k) => { let h = Math.imul(i + 1, 374761393) ^ Math.imul(j + 1, 668265263) ^ Math.imul(k + 1, 2147483647); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
-const KEEP = { left: 0.5, right: 0.5, cerebellum: 0.45 }; // share of grid points kept; the brain stem and hippocampi keep all
+const KEEP = { left: 1, right: 1, cerebellum: 0.9 }; // share of grid points kept; the brain stem and hippocampi keep all
 export function buildFile() {
   const { parts, anchors } = buildGeometry(), take = [];
   parts.forEach((p, k) => {
@@ -128,16 +133,16 @@ export function buildFile() {
       take.push([p, i * cols + j]);
     }
   });
-  const V = take.length, pos = new Int16Array(V * 3), col = new Uint8Array(V * 3), reg = new Uint8Array(V), fold = new Uint8Array(V);
+  const V = take.length, pos = new Int16Array(V * 3), col = new Uint8Array(V * 3), nrm = new Int8Array(V * 3), reg = new Uint8Array(V), fold = new Uint8Array(V);
   take.forEach(([p, v], o) => { // a tiny jitter on each position hides the grid rows
-    for (let k = 0; k < 3; k++) { pos[o * 3 + k] = Math.round((p.pos[v * 3 + k] + (rand(o, k, 99) - 0.5) * 0.012) * POS_SCALE);  col[o * 3 + k] = Math.round(Math.min(1, p.col[v * 3 + k]) * 255); }
+    for (let k = 0; k < 3; k++) { pos[o * 3 + k] = Math.round((p.pos[v * 3 + k] + (rand(o, k, 99) - 0.5) * 0.024) * POS_SCALE);  col[o * 3 + k] = Math.round(Math.min(1, p.col[v * 3 + k]) * 255); nrm[o * 3 + k] = Math.round(p.nrm[v * 3 + k] * 127); }
     reg[o] = p.reg[v]; fold[o] = Math.round(Math.min(1, Math.max(0, p.fold[v])) * 255);
   });
   const keepAnchors = (list) => { const step = Math.max(1, Math.ceil(list.length / MAX_ANCHORS)); return list.filter((_, i) => i % step === 0).map((a) => [...a.p, ...(a.n || [0, 0, 1])].map((v) => Math.round(v * 1000) / 1000)); };
   const header = JSON.stringify({ vertices: V, scale: POS_SCALE, anchors: Object.fromEntries(REGION_KEYS.map((k) => [k, keepAnchors(anchors[k])])) });
   const hb = Buffer.from(header, 'utf8'), pad = (4 - (hb.length % 4)) % 4, head = Buffer.alloc(8 + hb.length + pad, 0x20);
-  head.write('BRN2', 0, 'ascii'); head.writeUInt32LE(hb.length + pad, 4); hb.copy(head, 8);
-  return Buffer.concat([head, Buffer.from(pos.buffer), Buffer.from(col), Buffer.from(reg), Buffer.from(fold)]);
+  head.write('BRN3', 0, 'ascii'); head.writeUInt32LE(hb.length + pad, 4); hb.copy(head, 8);
+  return Buffer.concat([head, Buffer.from(pos.buffer), Buffer.from(col), Buffer.from(nrm.buffer), Buffer.from(reg), Buffer.from(fold)]);
 }
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const OUT = path.join(here, '..', 'admin', 'brain.bin');
