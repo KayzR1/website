@@ -24,6 +24,13 @@ p + p { margin-top:.5em; }
 .meta { color:var(--muted); }
 .page h2 { display:block; }
 .list p, .note p { margin-top:.3em; }
+/* notes list + note pages */
+.note > div { min-width:0; }
+.note .preview { color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.note-page { max-width:600px; }
+.page h1.note-title { position:static; width:auto; height:auto; overflow:visible; clip-path:none; white-space:normal; margin-top:.3em; }
+.note-page p, .note-page ul, .note-page blockquote, .note-page h2, .note-page h3 { margin-top:.5em; }
+.note-page ul { padding-left:1.2em; }
 .more { margin-top:2em; }
 footer { display:flex; flex-wrap:wrap; gap:14px; padding:0 0 40px; }
 footer span { color:var(--muted); }

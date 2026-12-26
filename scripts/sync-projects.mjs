@@ -1,0 +1,142 @@
+// Hourly job: find new public, non-fork repos, have Gemini write both blurbs from
+// the repo's README, open an issue with LinkedIn text, and append to projects.json.
+// Never touches an existing entry. Anything that fails is skipped and retried next run.
+//
+// Env: GEMINI_API_KEY (required), GITHUB_TOKEN (recommended)
+//      DRY_RUN=1   -> print what would happen, write/create nothing
+//      ONLY=a,b    -> only consider these repo names (manual runs / tests)
+//      PROJECTS_FILE=path -> alternate projects.json (tests)
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8'));
+const file = process.env.PROJECTS_FILE || path.join(root, 'projects.json');
+const DRY = !!process.env.DRY_RUN;
+const GH = 'https://api.github.com';
+const ghHeaders = { Accept: 'application/vnd.github+json', 'User-Agent': 'projects-sync', ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) };
+
+const gh = async (p, init = {}) => {
+  const r = await fetch(p.startsWith('http') ? p : GH + p, { ...init, headers: { ...ghHeaders, ...(init.headers || {}) } });
+  if (!r.ok) throw new Error(`GitHub ${r.status} ${p}`);
+  return r;
+};
+
+async function listRepos() {
+  if (process.env.ONLY) {
+    return Promise.all(process.env.ONLY.split(',').map(async (n) => (await gh(`/repos/${cfg.owner}/${n.trim()}`)).json()));
+  }
+  const all = [];
+  for (let page = 1; ; page++) {
+    const rows = await (await gh(`/users/${cfg.owner}/repos?type=owner&per_page=100&sort=created&direction=asc&page=${page}`)).json();
+    all.push(...rows);
+    if (rows.length < 100) return all;
+  }
+}
+
+// A README counts as real if, after dropping badges, images, code fences, HTML and
+// markdown syntax, it still has a few sentences of prose.
+function realReadme(text) {
+  const prose = text
+    .replace(/```[\s\S]*?```/g, ' ').replace(/<!--[\s\S]*?-->/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/<[^>]+>/g, ' ').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[#>\-*+\s|=_`]+/gm, ' ').replace(/\s+/g, ' ').trim();
+  return prose.split(' ').length >= 40 && prose.length >= 250;
+}
+
+async function readme(repo) {
+  const r = await fetch(`${GH}/repos/${repo.full_name}/readme`, { headers: { ...ghHeaders, Accept: 'application/vnd.github.raw+json' } });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`GitHub ${r.status} readme ${repo.full_name}`);
+  return r.text();
+}
+
+const examples = (projects) => projects.map((p) => `Project: ${p.name}\nwebsite: ${p.website}\nreadme: ${p.readme}`).join('\n\n');
+
+async function gemini(repo, text, projects) {
+  const prompt = `You write short project blurbs for a student's personal website and GitHub profile.
+
+Below are the author's existing blurbs. Match their voice, length, sentence rhythm and plainness exactly. Each project has two: "website" (2-4 plain sentences, first person only if the examples do) and "readme" (one dense line, starts lowercase, ends with a period).
+
+${examples(projects)}
+
+Now write both blurbs for the new project "${repo.name}" using ONLY facts stated in its README below. Do not invent features, numbers, technologies, awards or links. If the README does not say something, leave it out. Do not mention a live demo or "Try it live" (a link is added separately). No markdown, no HTML, no emoji, no hype words. Do not start with the project name followed by a dash.
+
+README:
+"""
+${text.slice(0, 20000)}
+"""`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${cfg.geminiModel}:generateContent`;
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseSchema: { type: 'OBJECT', properties: { website: { type: 'STRING' }, readme: { type: 'STRING' } }, required: ['website', 'readme'] },
+      },
+    }),
+  });
+  if (!r.ok) throw new Error(`Gemini ${r.status}`); // body deliberately not logged
+  const out = JSON.parse((await r.json()).candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '{}');
+  const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const website = clean(out.website), line = clean(out.readme);
+  if (website.length < 40 || website.length > 700 || line.length < 30 || line.length > 400) throw new Error('Gemini blurb has an odd length');
+  if (/[<>`*\[\]]|try it live/i.test(website + line) || !/[.!?]$/.test(website) || !/[.!?]$/.test(line)) throw new Error('Gemini blurb has markup or a wrong ending');
+  return { website, readme: line };
+}
+
+const slugify = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const liveOf = (h) => { try { const u = new URL(h); return /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; } };
+
+function issueFor(p) {
+  const links = [`Code: ${p.url}`, p.live && `Try it: ${p.live}`, `On my site: ${new URL('projects.html', 'https://kartavyahirani.com/').href}#${p.slug}`].filter(Boolean).join('\n');
+  return {
+    title: `New project added: ${p.name}`,
+    body: `<!-- auto-project:${p.repo} -->\n${p.name} was added to kartavyahirani.com and your GitHub profile.\n\n### LinkedIn post (copy and paste)\n\n\`\`\`text\nNew project: ${p.name}\n\n${p.website}\n\n${links}\n\`\`\`\n\nEdit the wording any time in \`projects.json\`. It will not be rewritten.`,
+  };
+}
+
+async function ensureIssue(p) {
+  const [owner, name] = cfg.siteRepo.split('/');
+  for (let page = 1; page <= 5; page++) {
+    const rows = await (await gh(`/repos/${owner}/${name}/issues?state=all&per_page=100&page=${page}`)).json();
+    if (rows.some((i) => !i.pull_request && i.body?.includes(`<!-- auto-project:${p.repo} -->`))) return 'existing';
+    if (rows.length < 100) break;
+  }
+  const r = await gh(`/repos/${owner}/${name}/issues`, { method: 'POST', body: JSON.stringify(issueFor(p)), headers: { 'Content-Type': 'application/json' } });
+  return (await r.json()).html_url;
+}
+
+async function main() {
+  if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not set');
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const known = new Set([...data.known, ...data.projects.map((p) => p.repo).filter(Boolean)].map((s) => s.toLowerCase()));
+  const fresh = (await listRepos()).filter((r) => !r.private && !r.fork && !known.has(r.full_name.toLowerCase()));
+  if (!fresh.length) return console.log('No new repos.');
+  console.log(`New candidates: ${fresh.map((r) => r.name).join(', ')}`);
+
+  const added = [];
+  for (const repo of fresh) {
+    try {
+      const text = await readme(repo);
+      if (!text || !realReadme(text)) { console.log(`${repo.name}: no real README yet, will retry`); continue; }
+      const blurbs = await gemini(repo, text, data.projects);
+      const live = liveOf(repo.homepage || '');
+      const entry = { slug: slugify(repo.name), name: repo.name, repo: repo.full_name, url: repo.html_url, live, website: blurbs.website, readme: blurbs.readme };
+      if (data.projects.some((p) => p.slug === entry.slug)) entry.slug += '-2';
+      if (DRY) { console.log('DRY RUN entry:\n' + JSON.stringify(entry, null, 2) + '\nDRY RUN issue:\n' + issueFor(entry).body); added.push(entry); continue; }
+      console.log(`${repo.name}: issue ${await ensureIssue(entry)}`);
+      added.push(entry);
+    } catch (e) {
+      console.log(`${repo.name}: skipped, will retry (${e.message})`);
+    }
+  }
+  if (!added.length || DRY) return console.log(DRY ? `Dry run: ${added.length} would be added.` : 'Nothing added.');
+  data.projects.push(...added);
+  data.known.push(...added.map((p) => p.repo));
+  fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+  console.log(`Added: ${added.map((p) => p.name).join(', ')}`);
+}
+main().catch((e) => { console.error(e.message); process.exit(1); });

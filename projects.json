@@ -1,0 +1,81 @@
+{
+  "readme_order": [
+    "skylane",
+    "skylanedaa",
+    "ember",
+    "swiftvision",
+    "heelsville",
+    "frank"
+  ],
+  "known": [
+    "KayzR1/skylane",
+    "KayzR1/skylaneDAA",
+    "ruthwik-dhama/ember",
+    "KayzR1/heelsville",
+    "KayzR1/swiftVision",
+    "KayzR1/website",
+    "KayzR1/KayzR1",
+    "KayzR1/hand-gesture",
+    "KayzR1/frankwebsite",
+    "KayzR1/pallas",
+    "KayzR1/photonHackNC",
+    "KayzR1/emails",
+    "KayzR1/allprojectsplacemarker"
+  ],
+  "projects": [
+    {
+      "slug": "skylane",
+      "name": "Skylane",
+      "repo": "KayzR1/skylane",
+      "url": "https://github.com/KayzR1/skylane",
+      "live": "https://kayzr1.github.io/skylane/",
+      "website": "Drone traffic over the Research Triangle with no air traffic controller. Every aircraft senses the others through noisy radar and lossy Remote ID, builds its own picture of the sky, and decides for itself when to get out of the way. It runs entirely in your browser, with hundreds of drones simulated in a Web Worker.",
+      "readme": "decentralized drone traffic simulator over the Research Triangle. No central controller; each aircraft senses its surroundings through noisy radar and lossy Remote ID beacons and handles deconfliction on its own."
+    },
+    {
+      "slug": "skylanedaa",
+      "name": "skylaneDAA",
+      "repo": "KayzR1/skylaneDAA",
+      "url": "https://github.com/KayzR1/skylaneDAA",
+      "live": "https://kayzr1.github.io/skylaneDAA/",
+      "website": "A test bench for drones that have to avoid other aircraft on their own. Describe the drone, its sensors and its avoidance logic, and it flies thousands of simulated encounters, then writes a report on how often it kept a safe distance. It’s a simulation, not an FAA approval.",
+      "readme": "detect-and-avoid testing tool for beyond-visual-line-of-sight drone flights. Runs thousands of simulated encounters and exports a report on how often safe separation held. Simulation only, not an FAA approval."
+    },
+    {
+      "slug": "frank",
+      "name": "Frank",
+      "repo": null,
+      "url": "https://justtextfrank.com",
+      "live": null,
+      "website": "An iMessage assistant for UNC students. In the beta, you could text it to ask what’s due or what you need on the final.",
+      "readme": "iMessage assistant for UNC students."
+    },
+    {
+      "slug": "ember",
+      "name": "Ember",
+      "repo": "ruthwik-dhama/ember",
+      "url": "https://github.com/ruthwik-dhama/ember",
+      "live": "https://ember-murex-gamma.vercel.app/",
+      "website": "A fire-safety tool for habitats on the Moon and Mars, built on NASA combustion data from the ISS. Five of us made it. I built the Red and Blue agents that hunt for the hardest fire to detect, and the 3D habitat.",
+      "readme": "fire-safety dashboard and adversarial simulator for Moon/Mars habitats, built on NASA ISS combustion data (NASA Space Apps 2026)."
+    },
+    {
+      "slug": "heelsville",
+      "name": "Heelsville",
+      "repo": "KayzR1/heelsville",
+      "url": "https://github.com/KayzR1/heelsville",
+      "live": null,
+      "website": "UNC’s campus as a 3D world in your browser. Walk it, or fly it as the ram. Built from OpenStreetMap, real building heights and USGS terrain, with quests like ringing the Bell Tower. It works on phones with touch controls.",
+      "readme": "browser-playable 3D UNC campus built from OpenStreetMap, Overture building heights, and USGS terrain."
+    },
+    {
+      "slug": "swiftvision",
+      "name": "swiftVision",
+      "repo": "KayzR1/swiftVision",
+      "url": "https://github.com/KayzR1/swiftVision",
+      "live": null,
+      "website": "Control your Mac with your hands through the webcam. Point to move, pinch to click, swipe to change desktops. A native menu bar app that runs offline, and no video is saved or sent anywhere.",
+      "readme": "native macOS app that controls your Mac with hand gestures through the webcam. Runs entirely on-device, with an optional face lock so it only responds to you."
+    }
+  ]
+}
