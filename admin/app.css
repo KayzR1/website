@@ -184,3 +184,23 @@ select { font:inherit; font-size:1rem; color:var(--ink); background:#fbf9f4; bor
 .ask-answer { margin-top:10px; }
 .ask-text { white-space:pre-wrap; margin:.4em 0; line-height:1.5; }
 .ask-sources { list-style:none; margin:.4em 0 0; padding:0; }
+.map-details { margin-top:14px; }
+.map-details summary { cursor:pointer; min-height:44px; display:flex; align-items:center; }
+.map { display:block; width:100%; height:auto; background:#fbf9f4; border:1.5px solid var(--line); touch-action:manipulation; }
+.map .edge { stroke:var(--line); stroke-width:1; }
+.map .edge.similar { stroke:var(--accent); stroke-dasharray:3 3; opacity:.7; }
+.map .edge.dim { opacity:.12; }
+.map .edge.hot { stroke:var(--ink); stroke-width:1.6; opacity:1; }
+.map .node { fill:var(--ink); stroke:var(--bg); stroke-width:1.5; cursor:pointer; }
+.map .node.project { fill:var(--ink); }
+.map .node.note { fill:var(--bg); stroke:var(--ink); stroke-width:2; }
+.map .node.week { fill:var(--bg); stroke:var(--accent); stroke-width:2; }
+.map .node.entry:not(.week) { fill:#6d6a62; }
+.map .node.dim { opacity:.2; }
+.map .node.sel { stroke:var(--accent); stroke-width:3; }
+.map .node:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.map .tag { font-size:15px; fill:var(--ink); paint-order:stroke; stroke:#fbf9f4; stroke-width:3px; pointer-events:none; }
+.map-info { margin-top:10px; }
+.map-near { list-style:none; margin:.5em 0 0; padding:0; }
+.map-near li { min-height:40px; display:flex; flex-wrap:wrap; align-items:center; gap:.4em; }
+.map-key { margin:.6em 0 0; }

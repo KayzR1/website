@@ -660,7 +660,57 @@ function searchBox() {
     } catch (e) { aout.replaceChildren(h('p', { class: 'meta' }, e.message)); } finally { if (askBtn.isConnected) { askBtn.disabled = false; askBtn.textContent = 'Ask'; } }
   } }, 'Ask');
   aq.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); askBtn.click(); } });
-  return h('section', { class: 'search' }, input, out, h('div', { class: 'row ask-row' }, aq, askBtn), aout);
+  return h('section', { class: 'search' }, input, out, h('div', { class: 'row ask-row' }, aq, askBtn), aout, mapSection());
+}
+/* ---------- the map: how everything connects ---------- */
+const SVGNS = 'http://www.w3.org/2000/svg';
+const svg = (tag, attrs = {}, ...kids) => { const el = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); el.append(...kids.filter(Boolean)); return el; };
+const MAP_W = 460, MAP_H = 440;
+function layout(nodes, edges) { // a small force simulation, run once: connected nodes pull together, all nodes push apart
+  const n = nodes.length; const p = nodes.map((_, i) => ({ x: MAP_W / 2 + Math.cos(i * 2.399) * (40 + i * 2.2), y: MAP_H / 2 + Math.sin(i * 2.399) * (40 + i * 2.2), vx: 0, vy: 0 }));
+  for (let step = 0; step < 260; step++) {
+    const cool = 1 - step / 260;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { let dx = p[i].x - p[j].x, dy = p[i].y - p[j].y; const d2 = dx * dx + dy * dy + 0.01, f = 1800 / d2, d = Math.sqrt(d2); dx /= d; dy /= d; p[i].vx += dx * f; p[i].vy += dy * f; p[j].vx -= dx * f; p[j].vy -= dy * f; }
+    for (const e of edges) { const a = p[e.a], b = p[e.b]; const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1, f = (d - (e.kind === 'similar' ? 90 : 50)) * 0.02; a.vx += (dx / d) * f; a.vy += (dy / d) * f; b.vx -= (dx / d) * f; b.vy -= (dy / d) * f; }
+    for (const q of p) { q.vx += (MAP_W / 2 - q.x) * 0.004; q.vy += (MAP_H / 2 - q.y) * 0.004; q.x = Math.min(MAP_W - 14, Math.max(14, q.x + Math.max(-12, Math.min(12, q.vx)) * cool)); q.y = Math.min(MAP_H - 14, Math.max(14, q.y + Math.max(-12, Math.min(12, q.vy)) * cool)); q.vx *= 0.6; q.vy *= 0.6; }
+  }
+  return p;
+}
+function mapSection() {
+  const box = h('div', { class: 'map-box' });
+  let loaded = false;
+  const draw = (g) => {
+    if (!g.nodes.length) { box.replaceChildren(h('p', { class: 'meta' }, 'Nothing to connect yet.')); return; }
+    const pos = layout(g.nodes, g.edges); let sel = null;
+    const info = h('div', { class: 'map-info', 'aria-live': 'polite' });
+    const lines = g.edges.map((e) => svg('line', { class: `edge ${e.kind}`, x1: pos[e.a].x.toFixed(1), y1: pos[e.a].y.toFixed(1), x2: pos[e.b].x.toFixed(1), y2: pos[e.b].y.toFixed(1) }));
+    const dots = g.nodes.map((n, i) => {
+      const r = n.kind === 'project' ? 14 : n.kind === 'note' ? 10 : n.type === 'week' ? 10 : 7 + Math.min(n.degree, 4) * 0.6;
+      const el = svg('circle', { class: `node ${n.kind}${n.type === 'week' ? ' week' : ''}`, cx: pos[i].x.toFixed(1), cy: pos[i].y.toFixed(1), r, tabindex: 0, role: 'button', 'aria-label': `${n.kind === 'entry' ? TYPE_LABEL[n.type] : n.kind}: ${n.label}` });
+      el.addEventListener('click', () => pick(i)); el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(i); } });
+      return el;
+    });
+    const labels = g.nodes.map((n, i) => (n.kind === 'project' ? svg('text', { class: 'tag', x: (pos[i].x + 18).toFixed(1), y: (pos[i].y + 4).toFixed(1) }, n.label) : null)).filter(Boolean);
+    const pick = (i) => {
+      sel = i; const n = g.nodes[i]; const near = g.edges.filter((e) => e.a === i || e.b === i).map((e) => ({ j: e.a === i ? e.b : e.a, kind: e.kind }));
+      const hot = new Set([i, ...near.map((x) => x.j)]);
+      dots.forEach((d, k) => { d.classList.toggle('sel', k === i); d.classList.toggle('dim', !hot.has(k)); });
+      lines.forEach((l, k) => { const e = g.edges[k]; l.classList.toggle('dim', e.a !== i && e.b !== i); l.classList.toggle('hot', e.a === i || e.b === i); });
+      const WHY = { project: 'same project', mention: 'mentions', week: 'same week', similar: 'talks about similar things' };
+      info.replaceChildren(
+        h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, n.kind === 'entry' ? TYPE_LABEL[n.type] : n.kind === 'note' ? 'Note' : 'Project'), n.date ? h('span', { class: 'meta' }, n.date.length === 10 ? prettyDate(n.date) : n.date) : null),
+        h('p', { class: 'entry-title' }, n.label), n.snippet ? h('p', { class: 'meta' }, n.snippet) : null,
+        n.kind === 'entry' ? h('button', { class: 'btn', type: 'button', onclick: async () => { if (await leaveDraft()) showLog(n.date.slice(0, 7)); } }, 'Open in the log') : null,
+        near.length ? h('ul', { class: 'map-near' }, near.map((x) => h('li', {}, h('button', { class: 'linklike', type: 'button', onclick: () => pick(x.j) }, g.nodes[x.j].label), h('span', { class: 'meta' }, ` ${WHY[x.kind]}`)))) : h('p', { class: 'meta' }, 'Nothing connects to this yet.'));
+    };
+    const board = svg('svg', { class: 'map', viewBox: `0 0 ${MAP_W} ${MAP_H}`, role: 'group', 'aria-label': 'Map of how your memory connects' }, ...lines, ...dots, ...labels);
+    board.addEventListener('click', (ev) => { if (ev.target === board && sel !== null) { sel = null; dots.forEach((d) => d.classList.remove('sel', 'dim')); lines.forEach((l) => l.classList.remove('dim', 'hot')); info.replaceChildren(); } });
+    box.replaceChildren(board, info, h('p', { class: 'meta map-key' }, `${g.nodes.length} things, ${g.edges.length} connections. Tap a dot.`));
+  };
+  return h('details', { class: 'map-details', ontoggle: async (ev) => {
+    if (!ev.currentTarget.open || loaded) return; loaded = true; box.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
+    try { draw(await request('/api/links')); } catch (e) { loaded = false; box.replaceChildren(h('p', { class: 'meta' }, e.message)); }
+  } }, h('summary', {}, 'Map of connections'), box);
 }
 const leaveDraft = async () => !logDirty() || confirmBox('You have an unsaved daily log. Leave and lose it?', 'Discard it').then((ok) => { if (ok) { log.draft.text = ''; clearRescueLog(); } return ok; });
 

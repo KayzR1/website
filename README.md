@@ -50,6 +50,10 @@ Each run, `scripts/memory/weekly.mjs` looks at the last four finished weeks (Mon
 
 The box at the top of the Log tab searches everything you have: all months of log entries, your notes and your public project descriptions (`/api/search`, read only, owner only). Every word must appear; title matches rank first; deleted entries and hidden projects never show. Clicking a log hit opens its month.
 
+### The map of connections
+
+Under Ask, **Map of connections** draws everything as dots and lines (`/api/links`, read only, owner only). The connections come from plain rules, not AI, so the same memory always gives the same map and nothing is invented: an entry is tied to the project of its repo; a note, or an entry with no repo, is tied to a project it names or links to; a weekly summary is tied to the entries of its week; and two pieces in different projects that share rare words are tied with a dashed line (the two best matches each). Tap a dot to light up its neighbours, read what it says, follow a neighbour, or open the entry in the log. It shows your newest 120 entries plus all notes and public projects.
+
 ### Ask my memory
 
 Under the search box, type a question ("what did I build for the drone project?"). `/api/ask` sends your whole memory to Gemini (project descriptions, notes, then log entries newest first, each trimmed, up to about 150,000 characters) with the instruction to answer from it alone, and shows the answer with its sources. Nothing is left out for not matching a word, so a question with none of the right words in it still works. The sources listed are the ones the code sent, never text the model wrote; if memory does not contain the answer it says so. It needs `GEMINI_API_KEY` as a **Production** variable in Vercel (the same key as the private repo's secret); without it the box says what to add. This is the only place a Gemini key lives on Vercel, and the key is never logged or returned. The function allows 30 seconds (`vercel.json`), with one 12-second try per model.
