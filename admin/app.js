@@ -450,7 +450,7 @@ function drawProjects() {
   main.replaceChildren(
     sectionTabs('projects'),
     h('div', { class: 'bar' }, h('h1', {}, 'Projects'), h('button', { class: 'btn', type: 'button', onclick: async () => { if (!pjDirty() || await confirmBox('Reload and lose your unsaved changes?', 'Reload')) showProjects(); } }, 'Refresh')),
-    newCount > 0 && h('p', { class: 'meta' }, `${newCount} new from the sync. Read the blurbs, fix anything, then click Reviewed and Save.`),
+    ...(newCount > 0 ? [h('p', { class: 'meta' }, `${newCount} new from the sync. Read the blurbs, fix anything, then click Reviewed and Save.`)] : []), // replaceChildren would print a bare false
     L.length ? h('div', { class: 'projects' }, L.map(card)) : h('p', { class: 'empty' }, 'No projects.'),
     h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', onclick: saveProjects }, 'Save changes'), h('span', { class: 'spacer' }), stateEl));
   state();
