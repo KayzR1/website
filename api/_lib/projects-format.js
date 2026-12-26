@@ -49,8 +49,7 @@ function applyEdit(data, items) {
   const gone = data.projects.filter((p) => !seen.has(p.slug));
   const known = [...(data.known || [])];
   for (const p of gone) if (p.repo && !known.some((k) => k.toLowerCase() === p.repo.toLowerCase())) known.push(p.repo);
-  const goneSlugs = new Set(gone.map((p) => p.slug));
-  return { ...data, readme_order: (data.readme_order || []).filter((s) => !goneSlugs.has(s)), known, projects };
+  return { ...data, known, projects };
 }
 
 // What the sync adds: new entries at the end, marked "new". Skips anything already present, known or hidden.

@@ -76,7 +76,7 @@ describe('saving', () => {
     const f = file(), before = JSON.parse(original);
     const e = find(f.projects, 'ember');
     assert.deepEqual({ name: e.name, url: e.url, live: e.live, website: e.website, readme: e.readme, repo: e.repo }, { name: 'Ember 2', url: 'https://example.com/ember', live: null, website: 'A new website blurb for Ember.', readme: 'a new readme line for Ember.', repo: 'ruthwik-dhama/ember' });
-    assert.deepEqual(f.known, before.known); assert.deepEqual(f.readme_order, before.readme_order);
+    assert.deepEqual(f.known, before.known); assert.ok(!('readme_order' in f));
     for (const p of before.projects.filter((p) => p.slug !== 'ember')) assert.deepEqual(find(f.projects, p.slug), p);
     assert.equal(r.body.sha, gitSha(mock.files.site.get('projects.json')));
   });
@@ -103,12 +103,12 @@ describe('saving', () => {
     html = fs.readFileSync(path.join(site.dir, 'projects.html'), 'utf8'); assert.match(html, /id="frank"/);
     assert.equal(mock.files.site.get('projects.json'), original);
   });
-  it('deletes: removed from the file and README order, and the repo can never come back', async () => {
+  it('deletes: removed from the file, and the repo can never come back', async () => {
     const data = JSON.parse(original); data.known = data.known.filter((k) => k !== 'ruthwik-dhama/ember'); mock.put('site', 'projects.json', JSON.stringify(data, null, 2) + '\n');
     await save((ps) => { ps.splice(ps.findIndex((p) => p.slug === 'ember'), 1); ps.splice(ps.findIndex((p) => p.slug === 'frank'), 1); });
     const f = file();
     assert.deepEqual(f.projects.map((p) => p.slug), ['skylane', 'skylanedaa', 'heelsville', 'swiftvision']);
-    assert.ok(f.known.includes('ruthwik-dhama/ember')); assert.ok(!f.readme_order.includes('ember') && !f.readme_order.includes('frank'));
+    assert.ok(f.known.includes('ruthwik-dhama/ember'));
   });
   it('the hourly sync never re-adds a hidden or a deleted project', async () => {
     await save((ps) => { find(ps, 'heelsville').hidden = true; ps.splice(ps.findIndex((p) => p.slug === 'swiftvision'), 1); });

@@ -312,7 +312,7 @@ function drawProjects() {
           } }, 'Copy LinkedIn text'),
           h('span', { class: 'spacer' }),
           h('button', { class: 'btn danger', type: 'button', onclick: async () => {
-            const msg = `Delete "${p.name}" from the site?\n\nIt is removed from the Projects page and the GitHub README, and the hourly sync will not add it back. Hide it instead if you might want it again.\n\nOld versions stay in the website repository's public Git history.` + (isDirty() ? '\n\nThis is saved together with your other changes when you click Save.' : '');
+            const msg = `Delete "${p.name}" from the site?\n\nIt is removed from the Projects page and the GitHub README, and the hourly sync will not add it back. Hide it instead if you might want it again.\n\nOld versions stay in the website repository's public Git history.\n\nClick Save changes to apply.`;
             if (!(await confirmBox(msg, 'Delete'))) return;
             L.splice(L.indexOf(p), 1); pj.open.delete(p.slug); drawProjects();
           } }, 'Delete'))));
