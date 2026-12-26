@@ -64,10 +64,25 @@ textarea { min-height:46vh; resize:vertical; font:1rem/1.55 ui-monospace,SFMono-
   .pane-preview { min-height:55vh; max-height:70vh; overflow:auto; }
 }
 @media (max-width:720px) {
-  .actions { position:sticky; bottom:0; z-index:10; margin:14px 0 0; padding:10px 0 calc(10px + env(safe-area-inset-bottom)); background:var(--bg); border-top:1px solid var(--line); }
+  header { flex-direction:row; align-items:center; gap:12px; padding:14px 0; } /* one line, not a tall stack (style.css stacks it) */
+  .admin { padding-top:0; }
+  .status { max-height:35vh; }
   .item { grid-template-columns:1fr; gap:2px; }
-  .actions .btn { flex:1 1 40%; text-align:center; }
+  .sections { margin-bottom:14px; }
+  .sections button { flex:1; }
+  /* the page scrolls, not the boxes inside it: app.js grows each textarea to fit its text */
+  textarea { overflow:hidden; resize:none; min-height:9rem; }
+  #f-body { min-height:40vh; }
+  .pane-edit .head { align-items:center; }
+  /* the buttons are a normal block after the form (never floating over the text): main action on top, every button full width */
+  .actions { display:grid; gap:10px; margin:18px 0 8px; padding-bottom:env(safe-area-inset-bottom); }
+  .actions .btn { width:100%; text-align:center; }
+  .actions .btn.primary { order:-1; }
   .actions .spacer { display:none; }
+  .proj .row { gap:8px; }
+  .proj .row .btn { flex:1 1 auto; text-align:center; padding-left:.6em; padding-right:.6em; }
+  .proj .row .spacer { display:none; }
+  .proj .row .btn.danger { flex-basis:100%; }
 }
 dialog { margin:auto; width:min(30rem,calc(100vw - 32px)); background:var(--bg); color:var(--ink); border:1.5px solid var(--ink); padding:20px; }
 dialog::backdrop { background:rgba(26,25,22,.45); }
@@ -89,7 +104,10 @@ dialog .row { justify-content:flex-end; }
 .projects { display:grid; gap:10px; margin-top:14px; }
 .proj { border:1.5px solid var(--line); background:#fbf9f4; }
 .proj[open] { border-color:var(--ink); }
-.proj summary { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; padding:12px 14px; min-height:44px; cursor:pointer; }
+.proj summary { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; padding:12px 14px; min-height:44px; cursor:pointer; list-style:none; }
+.proj summary::-webkit-details-marker { display:none; }
+.proj summary::after { content:''; margin-left:auto; width:.5em; height:.5em; border:solid var(--ink); border-width:0 2px 2px 0; transform:rotate(45deg) translate(-2px,-2px); }
+.proj[open] summary::after { transform:rotate(-135deg) translate(-2px,-2px); }
 .proj.is-hidden summary .nm { color:var(--muted); }
 .badge { font-size:.85rem; padding:1px 8px; border:1.5px solid var(--ink); }
 .badge.new { background:var(--accent); border-color:var(--accent); color:#fff; }

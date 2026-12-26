@@ -33,6 +33,14 @@ let auto = null;     // the autosaver of the open editor
 let autoRun = null;  // the drafts-repo autosave in flight, if any
 let pj = null;      // the open projects tab: { sha, origin, list: working copy, orig: snapshot, open: Set of expanded slugs }
 
+/* ---------- phones: the page scrolls, not the text boxes ---------- */
+const phone = window.matchMedia('(max-width: 720px)');
+function fitText() {
+  for (const t of main.querySelectorAll('textarea')) { t.style.height = ''; if (phone.matches && t.offsetParent !== null) t.style.height = `${t.scrollHeight + 2}px`; }
+}
+const queueFit = () => requestAnimationFrame(fitText);
+main.addEventListener('input', queueFit); main.addEventListener('toggle', queueFit, true); phone.addEventListener('change', fitText);
+
 /* ---------- messages ---------- */
 function notice(kind, ...kids) {
   const el = h('div', { class: `notice ${kind}`, role: kind === 'err' ? 'alert' : 'status' }, ...kids, h('button', { class: 'linklike x', type: 'button', 'aria-label': 'Dismiss', onclick: () => el.remove() }, 'Dismiss'));
@@ -258,7 +266,7 @@ function drawEditor() {
       ed.kind === 'note' && btn('Unpublish', '', unpublish),
       ed.kind !== 'new' && btn('Delete', 'danger', remove)));
   main.replaceChildren(wrap);
-  function tab(t) { wrap.dataset.tab = t; tabEdit.setAttribute('aria-selected', t === 'edit'); tabPrev.setAttribute('aria-selected', t === 'preview'); }
+  function tab(t) { wrap.dataset.tab = t; tabEdit.setAttribute('aria-selected', t === 'edit'); tabPrev.setAttribute('aria-selected', t === 'preview'); queueFit(); }
   function changed(initial) {
     prev.replaceChildren(h('div', { class: 'meta' }, f.date ? pretty(f.monthOnly ? f.date.slice(0, 7) : f.date) : ''), h('h1', { class: 'note-title' }, f.title || 'Untitled'));
     const box = h('div'); box.innerHTML = render(f.body).join('\n'); // markup comes from the escaping renderer
@@ -266,7 +274,7 @@ function drawEditor() {
     box.querySelectorAll('img').forEach((im) => { const m = IMAGE_SRC.exec(im.getAttribute('src')); if (m) im.src = `/api/images?slug=${m[1]}&name=${m[2]}`; }); // not published yet: show it from the private copy
     prev.append(box);
     const hint = $('#slug-hint'); if (hint) hint.textContent = `/notes/${ed.slug || '…'}.html`;
-    renderState();
+    renderState(); queueFit();
     if (!initial) auto.touch();
   }
   changed(true);
@@ -453,7 +461,7 @@ function drawProjects() {
     ...(newCount > 0 ? [h('p', { class: 'meta' }, `${newCount} new from the sync. Read the blurbs, fix anything, then click Reviewed and Save.`)] : []), // replaceChildren would print a bare false
     L.length ? h('div', { class: 'projects' }, L.map(card)) : h('p', { class: 'empty' }, 'No projects.'),
     h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', onclick: saveProjects }, 'Save changes'), h('span', { class: 'spacer' }), stateEl));
-  state();
+  state(); queueFit();
 }
 const saveProjects = () => act(async () => {
   clearNotices();
