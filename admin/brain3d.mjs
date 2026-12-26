@@ -59,14 +59,14 @@ const xform = (m, p) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] *
 // ---------- shaders: everything is added onto a dark screen, so it glows like a hologram ----------
 const INK = 'vec3(0.102, 0.098, 0.086)', ACCENT = 'vec3(0.184, 0.373, 0.816)', PAPER = 'vec3(0.957, 0.945, 0.918)'; // the site's ink, blue accent and cream
 const CLOUD_VS = `attribute vec3 aPos; attribute vec3 aNrm; attribute float aReg; attribute float aFold;
-uniform mat4 uMVP; uniform mat4 uRot; uniform float uDpr; uniform float uTime; uniform float uFocus; uniform float uDist; varying vec3 vCol; varying float vGlow; varying vec3 vModel; varying float vReg;
+uniform mat4 uMVP; uniform mat4 uRot; uniform float uDpr; uniform float uK; uniform float uTime; uniform float uFocus; uniform float uDist; varying vec3 vCol; varying float vGlow; varying vec3 vModel; varying float vReg;
 void main(){
   vec4 p = uMVP * vec4(aPos, 1.0);
   float sweep = exp(-pow((aPos.y - (-0.75 + 1.7 * fract(uTime * 0.2))) / 0.008, 2.0));
   float crown = pow(clamp((aFold - 0.35) / 0.65, 0.0, 1.0), 1.3), depthFade = clamp(0.5 - (p.w - uDist) * 1.6, 0.04, 1.0);
   float facing = (mat3(uRot) * aNrm).z, seen = smoothstep(-0.12, 0.3, facing), rim = pow(1.0 - clamp(abs(facing), 0.0, 1.0), 2.0);
-  float ink = ((0.42 + 0.58 * (1.0 - crown)) * (0.7 + 0.3 * facing) + 0.25 * rim) * depthFade * seen; // furrows are the dark engraved lines
-  float s = (2.0 + 0.4 * sweep) * uDpr * (3.4 / p.w);
+  float ink = ((0.26 + 0.60 * (1.0 - crown)) * (0.7 + 0.3 * facing) + 0.18 * rim) * depthFade * seen; // furrows are the dark engraved lines
+  float s = (2.0 + 0.4 * sweep) * uK * uDpr * (3.4 / p.w);
   vec3 tint = ${INK};
   if (uFocus > -0.5) { float on = 1.0 - min(1.0, abs(aReg - uFocus)); ink *= mix(0.10, 1.25, on); tint = mix(tint, ${ACCENT}, on); s *= mix(0.6, 1.15, on); }
   vCol = mix(tint, ${ACCENT}, clamp(sweep, 0.0, 1.0)); vGlow = ink + 0.6 * sweep * seen; vModel = aPos; vReg = aReg; gl_PointSize = s; gl_Position = p; }`;
@@ -91,8 +91,8 @@ void main(){
   if (vState > 1.5) a *= 0.10; if (vState > 0.5 && vState < 1.5) a = min(1.0, a * 1.6 + 0.3);
   gl_FragColor = vec4(col, min(a, 1.0)); }`;
 const PT_VS = `attribute vec3 aPos; attribute vec3 aCol; attribute float aSize; attribute float aState;
-uniform mat4 uMVP; uniform float uDpr; uniform float uTime; uniform float uDist; varying vec3 vCol; varying float vState; varying vec3 vModel; varying float vFar;
-void main(){ vec4 p = uMVP * vec4(aPos, 1.0); vFar = clamp(1.25 - (p.w - uDist) * 0.5, 0.25, 1.0); float s = aSize * uDpr * (3.6 / p.w) * (1.0 + 0.12 * sin(uTime * 2.2 + aPos.x * 23.0 + aPos.y * 17.0));
+uniform mat4 uMVP; uniform float uDpr; uniform float uK; uniform float uTime; uniform float uDist; varying vec3 vCol; varying float vState; varying vec3 vModel; varying float vFar;
+void main(){ vec4 p = uMVP * vec4(aPos, 1.0); vFar = clamp(1.25 - (p.w - uDist) * 0.5, 0.25, 1.0); float s = aSize * uK * uDpr * (3.6 / p.w) * (1.0 + 0.12 * sin(uTime * 2.2 + aPos.x * 23.0 + aPos.y * 17.0));
   if (aState > 0.5 && aState < 1.5) s *= 1.5 + 0.15 * sin(uTime * 5.0);
   gl_PointSize = s; gl_Position = p; vCol = aCol; vState = aState; vModel = aPos; }`;
 const PT_FS = `precision mediump float; varying vec3 vCol; varying float vState; varying vec3 vModel; varying float vFar; uniform float uCut;
@@ -119,13 +119,13 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
   try { geo = await loadMesh(); progCloud = program(gl, CLOUD_VS, CLOUD_FS); progEdge = program(gl, EDGE_VS, EDGE_FS); progPt = program(gl, PT_VS, PT_FS); } catch { return null; }
   if (!canvas.isConnected) return null;
   const U = (p, names) => Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(p, n)])), A = (p, n) => gl.getAttribLocation(p, n);
-  const uM = U(progCloud, ['uMVP', 'uRot', 'uDpr', 'uCut', 'uFocus', 'uTime', 'uDist']), uE = U(progEdge, ['uMVP', 'uRes', 'uWidth', 'uTime', 'uCut']), uP = U(progPt, ['uMVP', 'uDpr', 'uTime', 'uCut', 'uDist']);
+  const uM = U(progCloud, ['uMVP', 'uRot', 'uDpr', 'uK', 'uCut', 'uFocus', 'uTime', 'uDist']), uE = U(progEdge, ['uMVP', 'uRes', 'uWidth', 'uTime', 'uCut']), uP = U(progPt, ['uMVP', 'uDpr', 'uK', 'uTime', 'uCut', 'uDist']);
   const cloud = { pos: buf(gl, geo.pos), nrm: buf(gl, geo.nrm), reg: buf(gl, geo.reg), fold: buf(gl, geo.fold) };
 
   // memories sit on the surface, lifted a little so the folds do not hide them
   const place = placeNodes(nodes.map((n) => n.region), geo.anchors);
   const at = place.map((q, i) => (nodes[i].region === 'hippocampus' ? q.p : q.p.map((v, k) => v + q.n[k] * 0.05)));
-  const ptCol = nodes.map(() => [0.102, 0.098, 0.086]), ptSize = nodes.map((n) => (n.kind === 'project' ? 20 : n.kind === 'note' || n.week ? 16 : 12 + Math.min(n.degree || 0, 4)));
+  const ptCol = nodes.map(() => [0.102, 0.098, 0.086]), ptSize = nodes.map((n) => (n.kind === 'project' ? 17 : n.kind === 'note' || n.week ? 13 : 9 + Math.min(n.degree || 0, 4)));
   const state = new Float32Array(nodes.length);
   const ptPos = buf(gl, new Float32Array(at.flat())), ptC = buf(gl, new Float32Array(ptCol.flat())), ptS = buf(gl, new Float32Array(ptSize)), ptState = buf(gl, state, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
 
@@ -134,7 +134,7 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
   const ribbon = (pts, kind) => { for (let i = 0; i < pts.length - 1; i++) for (const [ai, bi, side] of [[i, i + 1, -1], [i, i + 1, 1], [i + 1, i, -1], [i, i + 1, 1], [i + 1, i, 1], [i + 1, i, -1]]) ev.push(...pts[ai], ...pts[bi], side, ai / (pts.length - 1), kind, 0); };
   edges.forEach((e) => {
     const P = at[e.a], Q = at[e.b], mid = P.map((v, i) => (v + Q[i]) / 2), dist = Math.hypot(...P.map((v, i) => v - Q[i])), ml = Math.hypot(...mid) || 1;
-    const C = mid.map((v, i) => v + (v / ml) * (0.12 + 0.35 * dist)), pts = Array.from({ length: SEG + 1 }, (_, i) => { const t = i / SEG; return P.map((v, m) => (1 - t) * (1 - t) * v + 2 * (1 - t) * t * C[m] + t * t * Q[m]); });
+    const C = mid.map((v, i) => v + (v / ml) * (0.04 + 0.16 * dist)), pts = Array.from({ length: SEG + 1 }, (_, i) => { const t = i / SEG; return P.map((v, m) => (1 - t) * (1 - t) * v + 2 * (1 - t) * t * C[m] + t * t * Q[m]); });
     eRange.push([ev.length / 10, 0]); ribbon(pts, e.kind === 'similar' ? 1 : 0); eRange.at(-1)[1] = ev.length / 10;
   });
   const eData = new Float32Array(ev), eBuf = buf(gl, eData, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW), eCount = eData.length / 10;
@@ -212,14 +212,15 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
     if (document.hidden) return; const dt = Math.min(0.05, (now - last) / 1000); last = now; time += dt; resize();
     if (auto) yaw += dt * 0.25;
     if (tween) { tween.t = Math.min(1, tween.t + dt * 2.2); const k = tween.t * tween.t * (3 - 2 * tween.t), shortest = ((tween.y - yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; yaw += shortest * (tween.t < 1 ? 0.14 : 1); pitch += (tween.p - pitch) * 0.14 * (k + 0.2); dist += (tween.d - dist) * 0.14; if (tween.t >= 1 && Math.abs(shortest) < 0.01) tween = null; }
+    const k = Math.min(1.2, Math.max(0.42, (W / dpr) / 700)); // particle and dot size follow the canvas width, so a phone does not turn the cloud into a blob
     camera(); gl.viewport(0, 0, W, H); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.depthMask(false); // everything is added onto the dark screen: a cloud of light, nothing solid
-    gl.useProgram(progCloud); gl.uniformMatrix4fv(uM.uMVP, false, mvp); gl.uniformMatrix4fv(uM.uRot, false, rot); gl.uniform1f(uM.uDpr, dpr); gl.uniform1f(uM.uCut, cut); gl.uniform1f(uM.uFocus, focus); gl.uniform1f(uM.uTime, time); gl.uniform1f(uM.uDist, dist);
+    gl.useProgram(progCloud); gl.uniformMatrix4fv(uM.uMVP, false, mvp); gl.uniformMatrix4fv(uM.uRot, false, rot); gl.uniform1f(uM.uDpr, dpr); gl.uniform1f(uM.uK, k); gl.uniform1f(uM.uCut, cut); gl.uniform1f(uM.uFocus, focus); gl.uniform1f(uM.uTime, time); gl.uniform1f(uM.uDist, dist);
     attr(progCloud, 'aPos', cloud.pos, 3); attr(progCloud, 'aNrm', cloud.nrm, 3); attr(progCloud, 'aReg', cloud.reg, 1); attr(progCloud, 'aFold', cloud.fold, 1); gl.drawArrays(gl.POINTS, 0, geo.count);
     gl.useProgram(progEdge); gl.uniformMatrix4fv(uE.uMVP, false, mvp); gl.uniform2f(uE.uRes, W / dpr, H / dpr); gl.uniform1f(uE.uWidth, 1.2); gl.uniform1f(uE.uTime, time); gl.uniform1f(uE.uCut, cut);
     gl.bindBuffer(gl.ARRAY_BUFFER, eBuf); const set = (n, size, off) => { const l = A(progEdge, n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 40, off); };
     set('aPos', 3, 0); set('aOther', 3, 12); set('aSide', 1, 24); set('aT', 1, 28); set('aKind', 1, 32); set('aState', 1, 36); gl.drawArrays(gl.TRIANGLES, 0, eCount);
-    if (nodes.length) { gl.useProgram(progPt); gl.uniformMatrix4fv(uP.uMVP, false, mvp); gl.uniform1f(uP.uDpr, dpr); gl.uniform1f(uP.uTime, time); gl.uniform1f(uP.uCut, cut); gl.uniform1f(uP.uDist, dist); attr(progPt, 'aPos', ptPos, 3); attr(progPt, 'aCol', ptC, 3); attr(progPt, 'aSize', ptS, 1); attr(progPt, 'aState', ptState, 1); gl.drawArrays(gl.POINTS, 0, nodes.length); }
+    if (nodes.length) { gl.useProgram(progPt); gl.uniformMatrix4fv(uP.uMVP, false, mvp); gl.uniform1f(uP.uDpr, dpr); gl.uniform1f(uP.uK, k); gl.uniform1f(uP.uTime, time); gl.uniform1f(uP.uCut, cut); gl.uniform1f(uP.uDist, dist); attr(progPt, 'aPos', ptPos, 3); attr(progPt, 'aCol', ptC, 3); attr(progPt, 'aSize', ptS, 1); attr(progPt, 'aState', ptState, 1); gl.drawArrays(gl.POINTS, 0, nodes.length); }
   }
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); alive = false; });
   requestAnimationFrame(frame);
