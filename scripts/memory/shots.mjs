@@ -4,13 +4,13 @@
 // site (a plain JPEG or PNG, no metadata, under the size limit) and a blank or failed page is skipped. A missing picture
 // never fails the run: you can still post without one.
 //
-// Env: MEMORY_DIR=memory, CODE=. (website checkout), CHROME=google-chrome, DRY_RUN=1, SHOT_WAIT=8000 (ms the page may run),
+// Env: MEMORY_DIR=memory, CODE=. (website checkout), CHROME=google-chrome, DRY_RUN=1, SHOT_WAIT=12000 (real ms the page runs before the picture),
 //      MAX_SHOTS=3 per run, ALLOW_HTTP=1 (tests only: lets the demo be a local http address)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { execFile, execFileSync } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
 const cf = require('../../api/_lib/candidates-format.js');
@@ -19,10 +19,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const dir = process.env.MEMORY_DIR || 'memory';
 const code = process.env.CODE || root;
 const chrome = process.env.CHROME || 'google-chrome';
-const wait = Number(process.env.SHOT_WAIT || 8000);
+const wait = Number(process.env.SHOT_WAIT || 12000);
 const imagesDir = path.join(dir, 'images');
 const have = (id) => ['jpg', 'png'].some((e) => fs.existsSync(path.join(imagesDir, `${id}.${e}`)));
-const run = (cmd, args, timeout) => new Promise((done, fail) => execFile(cmd, args, { timeout }, (e) => (e ? fail(e) : done())));
 
 function demoFor(c, projects) {
   for (const repo of c.entries.map((e) => e.repo).filter(Boolean)) {
@@ -32,11 +31,40 @@ function demoFor(c, projects) {
   return null;
 }
 
+// Chrome is driven over its debugging pipe (no library): open the page, let it really run for SHOT_WAIT ms (a demo needs real
+// time to load its map and start; a faster "virtual" clock took the picture before anything had happened), then take the picture.
+function chromeShot(url, tmp) {
+  return new Promise((done, fail) => {
+    const child = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--hide-scrollbars', '--incognito', `--user-data-dir=${path.join(tmp, 'profile')}`, '--remote-debugging-pipe', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+    let n = 0, buf = '', finished = false; const waiting = new Map(), events = new Map();
+    const end = (err, val) => { if (finished) return; finished = true; clearTimeout(limit); child.kill('SIGKILL'); err ? fail(err) : done(val); };
+    const limit = setTimeout(() => end(new Error('Chrome took too long')), wait + 60000);
+    child.on('error', (e) => end(e)); child.on('exit', () => end(new Error('Chrome closed early')));
+    if (!child.pid) return; // Chrome could not start: the 'error' event above reports it
+    child.stdio[4].on('data', (d) => {
+      buf += d; let i; while ((i = buf.indexOf('\0')) >= 0) {
+        const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+        if (m.id && waiting.has(m.id)) { const w = waiting.get(m.id); waiting.delete(m.id); m.error ? w.reject(new Error(m.error.message)) : w.resolve(m.result); } else if (m.method && events.has(m.method)) events.get(m.method)();
+      }
+    });
+    const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => { const id = ++n; waiting.set(id, { resolve, reject }); child.stdio[3].write(`${JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })}\0`); });
+    (async () => {
+      const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+      const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+      const on = (method) => new Promise((res) => events.set(method, res));
+      await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 630, deviceScaleFactor: 1, mobile: false }, sessionId); await send('Page.enable', {}, sessionId);
+      const loaded = on('Page.loadEventFired'); await send('Page.navigate', { url }, sessionId); let t; await Promise.race([loaded, new Promise((r) => { t = setTimeout(r, 30000); })]); clearTimeout(t);
+      await new Promise((r) => setTimeout(r, wait));
+      const { data } = await send('Page.captureScreenshot', { format: 'png' }, sessionId); end(null, Buffer.from(data, 'base64'));
+    })().catch((e) => end(e));
+  });
+}
+
 async function shoot(url, tmp) {
   const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error(`the page answered ${res.status}`);
   const png = path.join(tmp, 'shot.png');
-  await run(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--incognito', `--user-data-dir=${path.join(tmp, 'profile')}`, '--window-size=1200,630', `--virtual-time-budget=${wait}`, `--screenshot=${png}`, url], wait + 60000);
+  fs.writeFileSync(png, await chromeShot(url, tmp));
   if (!fs.existsSync(png) || fs.statSync(png).size < 4000) throw new Error('the page came out blank');
   let out = png;
   try { execFileSync('convert', [png, '-strip', '-quality', '85', path.join(tmp, 'shot.jpg')], { timeout: 30000 }); out = path.join(tmp, 'shot.jpg'); } catch { /* no ImageMagick: keep the PNG */ }

@@ -104,3 +104,11 @@ test('formats: candidates and review files round-trip, and bad ones are refused'
   assert.throws(() => cf.cleanAnswer('x'.repeat(801)), cf.CandidateError); assert.throws(() => cf.cleanAnswer('a <script>'), cf.CandidateError); assert.equal(cf.cleanAnswer('  a\r\n\r\n\r\n\r\nb  '), 'a\n\nb');
   assert.deepEqual(cf.parseReview(cf.serializeReview(cf.EMPTY_REVIEW)), cf.EMPTY_REVIEW); assert.throws(() => cf.parseReview('{"lastReviewed":"x"}'), cf.CandidateError);
 });
+
+test('your LinkedIn profile and past posts go into the prompt, so it does not suggest what you already posted; a damaged file is ignored with a warning', async () => {
+  const li = require('../api/_lib/linkedin-format.js');
+  fs.writeFileSync(path.join(tmp, 'memory', 'linkedin.json'), li.serialize({ profile: 'Student building drone software.', posts: [{ date: '2026-11-02', text: 'I rebuilt my collision check as a grid and it went from 40 to 300 drones.', note: 'Skylane, the weekend before the demo' }] }));
+  const r = await run(); assert.equal(r.code, 0, r.out); assert.match(prompts[0], /Student building drone software\./); assert.match(prompts[0], /2026-11-02: I rebuilt my collision check as a grid/); assert.match(prompts[0], /story: Skylane, the weekend before the demo/); assert.match(prompts[0], /never suggest the same story/);
+  fs.rmSync(path.join(tmp, 'memory', 'candidates.json'), { force: true }); fs.rmSync(path.join(tmp, 'memory', 'review.json'), { force: true }); prompts.length = 0; fs.writeFileSync(path.join(tmp, 'memory', 'linkedin.json'), '{broken');
+  const r2 = await run(); assert.equal(r2.code, 0, r2.out); assert.match(r2.out, /::warning::linkedin\.json was not used/); assert.doesNotMatch(prompts[0], /ALREADY MADE ON LINKEDIN/);
+});

@@ -5,20 +5,27 @@ const { ApiError, json, fail, applySecurity, checkRead, checkWrite, readJson } =
 const { requireSession } = require('./_lib/session');
 const gh = require('./_lib/github');
 const imgfmt = require('./_lib/image-format');
+const li = require('./_lib/linkedin-format');
 
 const ID = /^cand-\d{4}-\d{2}-\d{2}-[a-z0-9]{1,8}$/;
 
 const SHA = /^[0-9a-f]{40}$/;
 const ACTIONS = ['answer', 'skip', 'restore', 'edit-draft', 'posted', 'unpost', 'redraft'];
-const FILES = { candidates: 'memory/candidates.json', review: 'memory/review.json' };
+const FILES = { candidates: 'memory/candidates.json', review: 'memory/review.json', linkedin: 'memory/linkedin.json' };
 const sha = (v) => { if (v !== null && (typeof v !== 'string' || !SHA.test(v))) throw new ApiError(400, 'bad_request', 'Missing file version.'); return v; };
 const guard = (fn) => { try { return fn(); } catch (e) { if (e instanceof cf.CandidateError) throw new ApiError(400, 'invalid', e.message); throw e; } };
+const guard2 = (fn) => { try { return fn(); } catch (e) { if (e instanceof li.LinkedinError) throw new ApiError(400, 'invalid', e.message); throw e; } };
 const unreadable = (e, file) => { if (e instanceof cf.CandidateError) throw new ApiError(422, 'unreadable', `${e.message} Fix ${file} on GitHub.`); throw e; };
 
 async function loadCandidates(c, token) {
   const f = await gh.getFile(c, token, c.drafts, FILES.candidates);
   if (!f) return { sha: null, list: [] };
   try { return { sha: f.sha, list: cf.parseCandidates(f.text) }; } catch (e) { return unreadable(e, FILES.candidates); }
+}
+async function loadLinkedin(c, token) {
+  const f = await gh.getFile(c, token, c.drafts, FILES.linkedin);
+  if (!f) return { sha: null, ...li.EMPTY };
+  try { return { sha: f.sha, ...li.parse(f.text) }; } catch (e) { if (e instanceof li.LinkedinError) throw new ApiError(422, 'unreadable', `${e.message} Fix ${FILES.linkedin} on GitHub.`); throw e; }
 }
 async function loadReview(c, token) {
   const f = await gh.getFile(c, token, c.drafts, FILES.review);
@@ -49,11 +56,16 @@ module.exports = async function handler(req, res) {
         }
         throw new ApiError(404, 'not_found', 'That story has no picture.');
       }
-      const [cands, review, pics] = await Promise.all([loadCandidates(c, s.at), loadReview(c, s.at), gh.listDir(c, s.at, c.drafts, 'memory/images', true)]);
-      return json(res, 200, { limits: cf.LIMITS, sha: cands.sha, review, pictures: pics.map((f) => f.name.replace(/\.(jpg|png)$/, '')), candidates: newestFirst(cands.list) });
+      const [cands, review, pics, linkedin] = await Promise.all([loadCandidates(c, s.at), loadReview(c, s.at), gh.listDir(c, s.at, c.drafts, 'memory/images', true), loadLinkedin(c, s.at)]);
+      return json(res, 200, { limits: cf.LIMITS, linkedinLimits: li.LIMITS, linkedin, sha: cands.sha, review, pictures: pics.map((f) => f.name.replace(/\.(jpg|png)$/, '')), candidates: newestFirst(cands.list) });
     }
 
     const b = await readJson(req);
+    if (b.action === 'linkedin') { // your profile and past posts, saved as one file
+      const now = await loadLinkedin(c, s.at); if (now.sha !== sha(b.sha ?? null)) throw new ApiError(409, 'conflict', 'Your LinkedIn notes changed on GitHub since you opened them. Nothing was overwritten.');
+      const data = guard2(() => li.clean({ profile: b.profile, posts: b.posts })); const newSha = await gh.putFile(c, s.at, c.drafts, FILES.linkedin, li.serialize(data), 'Update LinkedIn notes', now.sha);
+      return json(res, 200, { linkedin: { sha: newSha, ...data } });
+    }
     if (!ACTIONS.includes(b.action)) throw new ApiError(400, 'bad_request', 'Unknown action.');
     const expected = sha(b.sha);
     if (typeof b.id !== 'string') throw new ApiError(400, 'bad_request', 'Missing id.');

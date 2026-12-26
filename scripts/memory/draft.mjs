@@ -14,6 +14,7 @@ import { FORMATS, HOOKS, BANNED, formatFor } from './voice.mjs';
 
 const require = createRequire(import.meta.url);
 const cf = require('../../api/_lib/candidates-format.js');
+const li = require('../../api/_lib/linkedin-format.js');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8'));
 const dir = process.env.MEMORY_DIR || 'memory';
@@ -40,7 +41,7 @@ const material = (c) => c.entries.map((e) => `- ${e.date}, ${e.type}${e.repo ? `
 const corpusOf = (c) => `${c.title} ${c.answer} ${c.entries.map((e) => `${e.title} ${e.facts.join(' ')} ${e.repo || ''}`).join(' ')}`.replace(/(\d),(\d)/g, '$1$2');
 const NUMBER = /\d+(?:\.\d+)?/g;
 
-function buildPrompt(c, format, voice) {
+function buildPrompt(c, format, voice, mine = { profile: '', posts: [] }) {
   const f = FORMATS[format];
   return `You write a first draft of a LinkedIn post for a student who builds software. The post must sound like this one person, be about one true story, and never claim anything that is not in the material.
 
@@ -57,7 +58,7 @@ ${c.answer}
 THE AUTHOR'S VOICE (their own writing on their site; match its plainness, rhythm and sentence length):
 ${voice.map((v) => `"${clip(v, 400)}"`).join('\n')}
 
-SHAPE (${f.label}): ${f.formula}
+${mine.posts.length ? `THE AUTHOR'S EARLIER LINKEDIN POSTS (also their voice; do not repeat their points or openings):\n${mine.posts.slice(0, 6).map((t) => `- ${t}`).join('\n')}\n\n` : ''}${mine.profile ? `THE AUTHOR'S LINKEDIN PROFILE (keep the post consistent with it; never claim more than the material says):\n"""\n${mine.profile}\n"""\n\n` : ''}SHAPE (${f.label}): ${f.formula}
 
 HOOK: the first line decides if anyone reads on. Pick ONE style and say which in "hook":
 ${Object.entries(HOOKS).map(([k, v]) => `- ${k}: ${v}`).join('\n')}
@@ -115,7 +116,7 @@ async function main() {
     const format = formatFor(c.entries);
     try {
       const { value } = await generateJson({
-        models: cfg.geminiModels, prompt: buildPrompt(c, format, voice), parse: parseDraft(c), what: 'draft',
+        models: cfg.geminiModels, prompt: buildPrompt(c, format, voice, li.fromDir(dir)), parse: parseDraft(c), what: 'draft',
         schema: { type: 'OBJECT', properties: { text: { type: 'STRING' }, hook: { type: 'STRING', enum: Object.keys(HOOKS) } }, required: ['text', 'hook'] },
       });
       const next = cf.cleanCandidate({ ...c, status: 'drafted', updated: now.toISOString(), draft: { text: value.text, comment: commentFor(c, projects), format, created: now.toISOString() } });

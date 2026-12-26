@@ -899,6 +899,24 @@ async function showPosts() {
   drawPosts();
 }
 const reloadPosts = async () => { const keep = posts && posts.drafts; await showPosts(); if (keep && posts) { posts.drafts = { ...posts.drafts, ...keep }; drawPosts(); } };
+// Your profile and the posts you already made, pasted once, so suggestions and drafts fit what is already there.
+function linkedinCard() {
+  const LL = posts.linkedinLimits, saved = posts.linkedin; let list = [...saved.posts];
+  const profile = h('textarea', { id: 'li-profile', rows: 6, maxlength: LL.profile, 'aria-label': 'Your LinkedIn profile: headline and About' }); profile.value = saved.profile;
+  const date = h('input', { type: 'date', id: 'li-date', max: new Date().toISOString().slice(0, 10), 'aria-label': 'Date you posted' }), text = h('textarea', { id: 'li-text', rows: 5, maxlength: LL.text, 'aria-label': 'The post, as you posted it', placeholder: 'The post, as you posted it' }), note = h('input', { type: 'text', id: 'li-note', maxlength: LL.note, 'aria-label': 'The story behind it (optional)', placeholder: 'The story behind it (optional)' });
+  const rows = h('div'), save = h('button', { class: 'btn primary', type: 'button', onclick: () => act(async () => { clearNotices(); const r = await request('/api/posts', { action: 'linkedin', sha: saved.sha, profile: profile.value, posts: list.map(({ date: d, text: t, note: n }) => ({ date: d, text: t, note: n })) }); posts.linkedin = r.linkedin; drawPosts(); document.getElementById('li-details').open = true; notice('ok', 'Saved your LinkedIn notes.'); }) }, 'Save');
+  const add = h('button', { class: 'btn', type: 'button', onclick: () => { if (!date.value || !text.value.trim()) return notice('warn', 'A past post needs a date and its text.'); list = [{ date: date.value, text: text.value.trim(), note: note.value.trim() }, ...list].sort((x, y) => (x.date < y.date ? 1 : -1)); text.value = ''; note.value = ''; draw(); } }, 'Add this post');
+  const draw = () => {
+    rows.replaceChildren(...list.map((p, i) => h('div', { class: 'entry' }, h('p', { class: 'entry-title' }, `${prettyDate(p.date)}: ${p.text.length > 140 ? `${p.text.slice(0, 139)}…` : p.text}`), p.note ? h('p', { class: 'meta' }, p.note) : null, h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => { list.splice(i, 1); draw(); } }, 'Remove')))));
+    save.disabled = false;
+  };
+  draw();
+  return h('details', { class: 'entry-detail', id: 'li-details' }, h('summary', {}, `Your LinkedIn (${saved.posts.length} past ${saved.posts.length === 1 ? 'post' : 'posts'})`),
+    h('label', { class: 'story-q', for: 'li-profile' }, 'Your profile: headline and About, pasted from LinkedIn.'), profile,
+    h('p', { class: 'story-q' }, 'Posts you already made.'), rows,
+    h('label', { class: 'story-q', for: 'li-date' }, 'Add one'), date, text, note, h('div', { class: 'actions' }, add),
+    h('div', { class: 'actions' }, save));
+}
 function drawPosts() {
   const { review, candidates, limits: L } = posts;
   const live = candidates.filter((c) => c.status !== 'skipped' && c.status !== 'posted'), skipped = candidates.filter((c) => c.status === 'skipped'), posted = candidates.filter((c) => c.status === 'posted');
@@ -958,6 +976,7 @@ function drawPosts() {
     status,
     ...(live.length ? live.map(card) : [h('p', { class: 'meta empty' }, 'No stories right now.')]),
     ...(posted.length ? [h('details', { class: 'entry-detail skipped posted-list' }, h('summary', {}, `Posted (${posted.length})`), posted.map((c) => h('div', { class: 'entry' }, h('p', { class: 'entry-title' }, c.title), h('p', { class: 'meta' }, `Posted ${prettyDate(c.postedAt.slice(0, 10))}`), h('details', { class: 'entry-detail' }, h('summary', {}, 'The post'), h('p', { class: 'post-copy' }, c.draft.text)), h('div', { class: 'entry-actions' }, copyBtn('Copy post', () => c.draft.text, 'Post copied.'), h('button', { class: 'btn', type: 'button', onclick: () => run({ action: 'unpost', id: c.id }) }, 'Not posted after all')))))] : []),
+    linkedinCard(),
     ...(skipped.length ? [ h('details', { class: 'entry-detail skipped' }, h('summary', {}, `Skipped (${skipped.length})`), skipped.map((c) => h('div', { class: 'entry' }, h('p', { class: 'entry-title' }, c.title), h('div', { class: 'entry-actions' }, h('button', { class: 'btn', type: 'button', onclick: () => act(async () => { clearNotices(); const res = await request('/api/posts', { action: 'restore', sha: posts.sha, id: c.id }); posts.sha = res.sha; posts.candidates = res.candidates; drawPosts(); }) }, 'Bring back')))))] : []));
   queueFit();
 }

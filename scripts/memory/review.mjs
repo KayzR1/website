@@ -17,6 +17,7 @@ import { GeminiError, generateJson, replyJson } from '../gemini.mjs';
 const require = createRequire(import.meta.url);
 const mf = require('../../api/_lib/memory-format.js');
 const cf = require('../../api/_lib/candidates-format.js');
+const li = require('../../api/_lib/linkedin-format.js');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8'));
 const dir = process.env.MEMORY_DIR || 'memory';
@@ -39,7 +40,7 @@ function loadEntries() {
 
 const present = (e) => `id: ${e.id}\ndate: ${e.date}\ntype: ${e.type}${e.repo ? `\nrepo: ${e.repo}` : ''}\nwhat: ${e.title}${e.facts.length ? `\nfacts: ${e.facts.join(' | ')}` : ''}${e.detail ? `\nsource text: ${clip(e.detail.replace(/\s+/g, ' '), 600)}` : ''}`;
 
-function buildPrompt(entries, recent) {
+function buildPrompt(entries, recent, mine = { profile: '', posts: [] }) {
   return `You help a student decide whether anything they did recently is worth a LinkedIn post. Be strict: most weeks the right answer is "no post". A post is only worth making when a stranger would learn or feel something from it. Never invent anything.
 
 A story is worth a post only if it has ALL of these:
@@ -58,7 +59,7 @@ Answer:
 - "concrete": 1 to 5, how concrete the material is. "score": 1 to 10, how worth a post it is overall.
 When post is false, use an empty entry_ids list, empty title, why and question, and 1 for concrete and score.
 
-${recent.length ? `Recent posts and candidates (do not repeat these):\n${recent.map((t) => `- ${t}`).join('\n')}\n\n` : ''}Entries from the last ${WINDOW} days:
+${mine.profile ? `THE AUTHOR'S LINKEDIN PROFILE (what they are known for; prefer a story that fits it or adds what it is missing):\n"""\n${mine.profile}\n"""\n\n` : ''}${mine.posts.length ? `POSTS THE AUTHOR ALREADY MADE ON LINKEDIN, newest first (never suggest the same story or point again; prefer a theme they have not covered yet):\n${mine.posts.map((t) => `- ${t}`).join('\n')}\n\n` : ''}${recent.length ? `Recent posts and candidates (do not repeat these):\n${recent.map((t) => `- ${t}`).join('\n')}\n\n` : ''}Entries from the last ${WINDOW} days:
 ${entries.map(present).join('\n\n')}`;
 }
 
@@ -97,7 +98,7 @@ async function main() {
   const recent = cands.filter((c) => Date.parse(c.created) > now.getTime() - 60 * DAY).map((c) => c.title);
   let v;
   try { ({ value: v } = await generateJson({
-    models: cfg.geminiModels, prompt: buildPrompt(pool.sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 60), recent), what: 'verdict', parse: parseVerdict(new Set(pool.map((e) => e.id))),
+    models: cfg.geminiModels, prompt: buildPrompt(pool.sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 60), recent, li.fromDir(dir)), what: 'verdict', parse: parseVerdict(new Set(pool.map((e) => e.id))),
     schema: { type: 'OBJECT', properties: { post: { type: 'BOOLEAN' }, reason: { type: 'STRING' }, entry_ids: { type: 'ARRAY', items: { type: 'STRING' } }, title: { type: 'STRING' }, why: { type: 'ARRAY', items: { type: 'STRING' } }, question: { type: 'STRING' }, concrete: { type: 'INTEGER' }, score: { type: 'INTEGER' } }, required: ['post', 'reason', 'entry_ids', 'title', 'why', 'question', 'concrete', 'score'] },
   })); } catch (e) {
     if (!e.gemini || /HTTP 40[13]/.test(e.message)) throw e; // a bad key should turn the run red

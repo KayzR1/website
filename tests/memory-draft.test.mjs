@@ -102,3 +102,10 @@ test('the shape follows the kind of work, and the voice rules ban the usual Link
   for (const w of ["I'm thrilled", 'a game-changer', 'excited to announce', 'my journey', 'leveraging', 'Thoughts?']) assert.match(w, BANNED, w);
   assert.doesNotMatch('The planner handles 20 aircraft.', BANNED);
 });
+
+test('your profile and earlier LinkedIn posts reach the draft prompt as context, and nothing is added when there are none', async () => {
+  const li = require('../api/_lib/linkedin-format.js');
+  await run(); assert.doesNotMatch(prompts[0], /EARLIER LINKEDIN POSTS/); assert.doesNotMatch(prompts[0], /LINKEDIN PROFILE/);
+  save([C()]); prompts.length = 0; fs.writeFileSync(path.join(tmp, 'memory', 'linkedin.json'), li.serialize({ profile: 'Student building drone software.', posts: [{ date: '2026-11-02', text: 'My first post about the grid.', note: '' }] }));
+  await run(); assert.match(prompts[0], /EARLIER LINKEDIN POSTS/); assert.match(prompts[0], /2026-11-02: My first post about the grid\./); assert.match(prompts[0], /LINKEDIN PROFILE[^\n]*\n"""\nStudent building drone software\./);
+});

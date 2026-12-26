@@ -248,3 +248,6 @@ select { font:inherit; font-size:1rem; color:var(--ink); background:#fbf9f4; bor
 .chip::before { content:''; width:.65rem; height:.65rem; border-radius:50%; background:var(--ink); }
 .chip.on { background:var(--ink); color:var(--bg); }
 .chip.on::before { background:#5b86e8; }
+
+#li-details input, #li-details textarea { margin-bottom: 8px; }
+#li-details .actions { margin-bottom: 8px; }
