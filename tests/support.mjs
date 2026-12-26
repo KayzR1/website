@@ -22,6 +22,7 @@ export async function startMock() {
   const s = {
     files: { site: new Map(), drafts: new Map() },
     tokens: new Map(), refresh: new Map(), codes: new Map(), log: [], grants: [],
+    runs: [], runId: 1000, dispatches: [], actionsDenied: new Set(), // GitHub Actions: runs are { id, key, status, conclusion } and tests move them along
     user: { id: ALLOWED, login: 'KayzR1' }, accessTtl: 28800, failRevoke: false, onSiteWrite: null, beforeWrite: null, refreshDelayMs: 0,
     writes: () => s.log.filter((l) => l.method === 'PUT' || l.method === 'DELETE'),
     put: (repo, p, text) => s.files[repo].set(p, text),
@@ -69,6 +70,22 @@ export async function startMock() {
         for (const [k, v] of s.tokens) if (v.user === t.user) v.revoked = true;
         for (const [k, v] of s.refresh) if (v.user === t.user) s.refresh.delete(k);
         s.grants.push(b.access_token.slice(0, 8)); return send(204);
+      }
+      if ((m = u.pathname.match(/^\/repos\/([^/]+)\/([^/]+)\/actions\/workflows\/([^/]+)\/(runs|dispatches)$/))) {
+        const repoName = `${m[1]}/${m[2]}`, key = `${repoName}/${m[3]}`;
+        s.log.push({ method: req.method, repo: repoName, path: `actions/${m[3]}/${m[4]}` });
+        if (!authed(req)) return send(401, { message: 'Bad credentials' });
+        if (s.actionsDenied.has(repoName)) return send(403, { message: 'Resource not accessible by integration' });
+        if (!['KayzR1/website/sync-projects.yml', 'KayzR1/KayzR1/update-readme.yml'].includes(key)) return send(404, { message: 'Not Found' });
+        if (m[4] === 'runs') {
+          if (u.searchParams.get('branch') !== 'main') return send(200, { workflow_runs: [] });
+          const n = Number(u.searchParams.get('per_page') || 30);
+          return send(200, { workflow_runs: s.runs.filter((r) => r.key === key).reverse().slice(0, n).map((r) => ({ id: r.id, status: r.status, conclusion: r.conclusion, html_url: 'https://evil.example/not-used' })) });
+        }
+        const b = JSON.parse((await readBody(req)) || '{}');
+        if (req.method !== 'POST' || b.ref !== 'main' || Object.keys(b).length !== 1) return send(422, { message: 'Unexpected dispatch body' });
+        s.runs.push({ id: ++s.runId, key, status: 'queued', conclusion: null }); s.dispatches.push(key);
+        return send(204);
       }
       if ((m = u.pathname.match(/^\/repos\/([^/]+)\/([^/]+)\/contents\/(.+)$/))) {
         const repoName = `${m[1]}/${m[2]}`; const p = decodeURIComponent(m[3]);
@@ -120,7 +137,7 @@ export async function startSite(mock, { buildDelayMs = 300 } = {}) {
   fs.cpSync(repoRoot, dir, { recursive: true, filter: (p) => !/[\\/](\.git|node_modules|tests)([\\/]|$)/.test(p) });
   const vercel = JSON.parse(fs.readFileSync(path.join(repoRoot, 'vercel.json'), 'utf8'));
   const headerRules = vercel.headers.map((h) => ({ re: new RegExp('^' + h.source.replace('(.*)', '.*') + '$'), headers: h.headers }));
-  const handlers = { admin: require('../api/admin.js'), notes: require('../api/notes.js'), projects: require('../api/projects.js'), images: require('../api/images.js'), auth: require('../api/auth/[action].js') };
+  const handlers = { admin: require('../api/admin.js'), notes: require('../api/notes.js'), projects: require('../api/projects.js'), images: require('../api/images.js'), sync: require('../api/sync.js'), auth: require('../api/auth/[action].js') };
 
   let building = null, again = false;
   const rebuild = () => {
@@ -137,7 +154,7 @@ export async function startSite(mock, { buildDelayMs = 300 } = {}) {
 
   const srv = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x'); const p = u.pathname;
-    const route = p === '/admin' || p === '/admin/' ? handlers.admin : p.startsWith('/api/auth/') ? handlers.auth : p === '/api/notes' ? handlers.notes : p === '/api/projects' ? handlers.projects : p === '/api/images' ? handlers.images : null;
+    const route = p === '/admin' || p === '/admin/' ? handlers.admin : p.startsWith('/api/auth/') ? handlers.auth : p === '/api/notes' ? handlers.notes : p === '/api/projects' ? handlers.projects : p === '/api/sync' ? handlers.sync : p === '/api/images' ? handlers.images : null;
     if (route) return route(req, res);
     let file = path.join(dir, decodeURIComponent(p === '/' ? '/index.html' : p));
     if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('not found'); }

@@ -61,7 +61,7 @@ function confirmBox(text, okLabel) {
 }
 
 /* ---------- API: one request at a time (across tabs too), so token refreshes never race ---------- */
-class ApiErr extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
+class ApiErr extends Error { constructor(status, code, message, data) { super(message); this.status = status; this.code = code; this.data = data; } }
 async function once(path, opts) {
   try {
     const r = await fetch(path, opts);
@@ -84,7 +84,7 @@ async function request(path, body, picture) {
   const r = await (navigator.locks ? navigator.locks.request('admin-api', run) : run());
   if (r.status >= 200 && r.status < 300) return r.data;
   if (r.status === 401) sessionEnded();
-  throw new ApiErr(r.status, r.data.error || 'error', r.data.message || 'Request failed.');
+  throw new ApiErr(r.status, r.data.error || 'error', r.data.message || 'Request failed.', r.data);
 }
 
 /* ---------- session end: keep the text ---------- */
@@ -457,7 +457,9 @@ function drawProjects() {
   const state = () => { stateEl.textContent = pjDirty() ? 'Unsaved changes' : ''; };
   main.replaceChildren(
     sectionTabs('projects'),
-    h('div', { class: 'bar' }, h('h1', {}, 'Projects'), h('button', { class: 'btn', type: 'button', onclick: async () => { if (!pjDirty() || await confirmBox('Reload and lose your unsaved changes?', 'Reload')) showProjects(); } }, 'Refresh')),
+    h('div', { class: 'bar' }, h('h1', {}, 'Projects'), h('div', { class: 'row' },
+      h('button', { class: 'btn', id: 'sync-now', type: 'button', disabled: syncBusy, onclick: syncNow }, syncBusy ? 'Syncing…' : 'Sync now'),
+      h('button', { class: 'btn', type: 'button', onclick: async () => { if (!pjDirty() || await confirmBox('Reload and lose your unsaved changes?', 'Reload')) showProjects(); } }, 'Refresh'))),
     ...(newCount > 0 ? [h('p', { class: 'meta' }, `${newCount} new from the sync. Read the blurbs, fix anything, then click Reviewed and Save.`)] : []), // replaceChildren would print a bare false
     L.length ? h('div', { class: 'projects' }, L.map(card)) : h('p', { class: 'empty' }, 'No projects.'),
     h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', onclick: saveProjects }, 'Save changes'), h('span', { class: 'spacer' }), stateEl));
@@ -471,7 +473,56 @@ const saveProjects = () => act(async () => {
   drawProjects();
   if (!r.changed) return notice('ok', 'Nothing changed.');
   track({ mode: 'projects', items: r.projects.filter((p) => !p.hidden), verb: 'Saved' });
+  if (r.readme.problem) notice('warn', `Saved. The GitHub README was not updated: ${r.readme.problem}`);
+  else follow('readme', 'GitHub README', r.readme.after).catch(fail); // not awaited: the buttons come back while it runs
 });
+
+/* ---------- sync now: start the workflows, show how they get on ---------- */
+let syncBusy = false;
+const runLink = (url, text) => h('a', { href: url, target: '_blank', rel: 'noopener' }, text);
+// Watches one workflow run from the first run after `after`. Dismissing the notice stops the watching, not the run.
+async function follow(kind, label, after, onSuccess) {
+  const msg = h('span');
+  const el = notice('warn keep', msg);
+  const show = (cls, ...kids) => { if (!el.isConnected) return; el.className = `notice ${cls}`; msg.replaceChildren(...kids); };
+  show('warn keep', `${label}: waiting for GitHub to start it…`);
+  const deadline = Date.now() + 15 * 60 * 1000;
+  while (el.isConnected && !ended) {
+    let run;
+    try { ({ run } = await request(`/api/sync?w=${kind}&after=${after}`)); } catch (e) { el.remove(); throw e; }
+    if (run && (run.state === 'queued' || run.state === 'running')) show('warn keep', `${label}: ${run.state === 'queued' ? 'waiting for GitHub to start it' : 'running'}… `, runLink(run.url, 'View run'));
+    else if (run && run.state === 'success') {
+      let extra = '';
+      try { extra = onSuccess ? await onSuccess() : ''; } catch { extra = 'The projects could not be reloaded; press Refresh.'; }
+      show('ok', `${label} finished. ${extra} `, runLink(run.url, 'View run'));
+      return run;
+    } else if (run) { show('err', `${label} ${run.state === 'cancelled' ? 'was cancelled' : 'failed'}. `, runLink(run.url, 'See what went wrong')); return run; }
+    if (Date.now() > deadline) { show('err', `${label} has not finished after 15 minutes. `, runLink(ACTIONS_URL, 'Check GitHub')); return null; }
+    await sleep(POLL_MS);
+  }
+  return null;
+}
+async function syncNow() {
+  if (syncBusy || ended) return;
+  const known = new Set(pj.list.map((p) => p.slug));
+  const showButton = () => { const b = $('#sync-now'); if (b) { b.disabled = syncBusy; b.textContent = syncBusy ? 'Syncing…' : 'Sync now'; } };
+  syncBusy = true; showButton();
+  try {
+    let after;
+    try { after = (await request('/api/sync', { action: 'sync' })).after; } catch (e) {
+      if (e.code !== 'already_running') throw e;
+      after = e.data.after; notice('warn', 'A sync was already running. Following that one.');
+    }
+    const run = await follow('sync', 'Sync', after, async () => {
+      const d = await request('/api/projects');
+      const added = d.projects.filter((p) => !known.has(p.slug));
+      if (pj && !pjDirty()) { pj = { sha: d.sha, origin: d.origin, list: d.projects, orig: pjSnap(d.projects), open: new Set([...pj.open, ...added.map((p) => p.slug)]) }; drawProjects(); }
+      const edits = pj && pjDirty() && added.length ? ' Your unsaved edits are still here; saving will ask you to load the new ones first.' : '';
+      return (added.length ? `Added: ${added.map((p) => p.name).join(', ')}.` : 'Nothing new.') + edits;
+    });
+    if (run && run.state === 'success') await follow('readme', 'GitHub README', (await request('/api/sync', { action: 'readme' })).after);
+  } catch (e) { fail(e); } finally { syncBusy = false; showButton(); }
+}
 
 /* ---------- is it really live? ---------- */
 async function fetchText(url) {

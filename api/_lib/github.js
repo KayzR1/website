@@ -4,8 +4,7 @@ const { ApiError } = require('./http');
 
 const enc = (p) => p.split('/').map(encodeURIComponent).join('/');
 
-async function call(c, token, method, target, path, body, query = '') {
-  const url = `${c.ghApi}/repos/${target.owner}/${target.repo}/contents/${enc(path)}${query}`;
+async function send(c, token, method, url, body) {
   let r;
   try {
     r = await fetch(url, {
@@ -17,6 +16,7 @@ async function call(c, token, method, target, path, body, query = '') {
   let data = null; try { data = await r.json(); } catch { /* empty body */ }
   return { status: r.status, data };
 }
+const call = (c, token, method, target, path, body, query = '') => send(c, token, method, `${c.ghApi}/repos/${target.owner}/${target.repo}/contents/${enc(path)}${query}`, body);
 function mapError(status, ctx) {
   if (status === 401) return new ApiError(401, 'session_expired', 'GitHub no longer accepts this session. Sign in again.');
   if (status === 409 || status === 422) return new ApiError(409, 'conflict', 'This file changed on GitHub since you opened it (or already exists). Nothing was overwritten.');
@@ -48,4 +48,22 @@ async function deleteFile(c, token, target, path, message, sha) {
   const r = await call(c, token, 'DELETE', target, path, { message, sha, ...(target.branch ? { branch: target.branch } : {}) });
   if (r.status !== 200) throw mapError(r.status, 'a delete');
 }
-module.exports = { getFile, listDir, putFile, deleteFile };
+
+// GitHub Actions: only ever the workflows named in config.js, on the configured branch, with no inputs.
+function actionsError(status, w) {
+  if (status === 401) return new ApiError(401, 'session_expired', 'GitHub no longer accepts this session. Sign in again.');
+  if (status === 403 || status === 404) return new ApiError(502, 'actions_denied', `GitHub would not let the admin page use Actions on ${w.owner}/${w.repo}. In the GitHub App's settings set Actions to Read and write and install the app on ${w.owner}/${w.repo}, then sign out and back in here.`);
+  if (status === 429) return new ApiError(502, 'github_rate_limited', 'GitHub is rate limiting. Try again in a minute.');
+  return new ApiError(502, 'github_error', `GitHub returned an error (${status}).`);
+}
+const workflowUrl = (c, w) => `${c.ghApi}/repos/${w.owner}/${w.repo}/actions/workflows/${w.file}`;
+async function listRuns(c, token, w, count) { // newest first
+  const r = await send(c, token, 'GET', `${workflowUrl(c, w)}/runs?branch=${encodeURIComponent(c.workflowRef)}&per_page=${count}`);
+  if (r.status !== 200 || !r.data || !Array.isArray(r.data.workflow_runs)) throw actionsError(r.status, w);
+  return r.data.workflow_runs.map((x) => ({ id: x.id, status: x.status, conclusion: x.conclusion }));
+}
+async function dispatch(c, token, w) {
+  const r = await send(c, token, 'POST', `${workflowUrl(c, w)}/dispatches`, { ref: c.workflowRef });
+  if (r.status !== 204) throw actionsError(r.status, w);
+}
+module.exports = { getFile, listDir, putFile, deleteFile, listRuns, dispatch };

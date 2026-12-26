@@ -4,6 +4,7 @@ const { cfg, missing } = require('./_lib/config');
 const { ApiError, json, fail, applySecurity, checkRead, checkWrite, readJson } = require('./_lib/http');
 const { requireSession } = require('./_lib/session');
 const gh = require('./_lib/github');
+const wfs = require('./_lib/workflows');
 
 const FILE = 'projects.json';
 const SHA = /^[0-9a-f]{40}$/;
@@ -35,6 +36,9 @@ module.exports = async function handler(req, res) {
     try { next = pf.applyEdit(data, b.projects); } catch (e) { if (e instanceof pf.ProjectError) throw new ApiError(400, 'invalid', e.message); throw e; }
     if (JSON.stringify(next) === JSON.stringify(data)) return json(res, 200, { ...reply(c, sha, data), changed: false });
     const newSha = await gh.putFile(c, s.at, c.site, FILE, pf.serialize(next), 'Edit projects', sha); // GitHub checks the version again here
-    return json(res, 200, { ...reply(c, newSha, next), changed: true });
+    // The README in KayzR1/KayzR1 follows projects.json. A refusal here (say, Actions not allowed yet) never undoes the save.
+    let readme;
+    try { readme = await wfs.start(c, s.at, c.workflows.readme); } catch (e) { readme = { problem: e instanceof ApiError ? e.message : 'The README update could not be started.' }; }
+    return json(res, 200, { ...reply(c, newSha, next), changed: true, readme });
   } catch (e) { fail(res, e); }
 };

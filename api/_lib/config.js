@@ -11,6 +11,12 @@ function cfg() {
     allowedId: process.env.ALLOWED_GITHUB_USER_ID || '',
     site: { owner: 'KayzR1', repo: 'website', branch: 'main', dir: 'notes' },
     drafts: { owner: 'KayzR1', repo: 'website-drafts', branch: null, dir: 'drafts' },
+    // The only two workflows the admin page may start: always on main, never with inputs.
+    workflowRef: 'main',
+    workflows: {
+      sync: { owner: 'KayzR1', repo: 'website', file: 'sync-projects.yml' },
+      readme: { owner: 'KayzR1', repo: 'KayzR1', file: 'update-readme.yml' },
+    },
     sessionMs: 24 * 3600 * 1000,
   };
 }

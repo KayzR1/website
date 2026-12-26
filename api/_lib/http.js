@@ -2,7 +2,7 @@
 const { cfg } = require('./config');
 
 class ApiError extends Error {
-  constructor(status, code, message) { super(message || code); this.status = status; this.code = code; }
+  constructor(status, code, message, extra) { super(message || code); this.status = status; this.code = code; this.extra = extra; }
 }
 
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -37,7 +37,7 @@ function send(res, status, type, body) {
 }
 const json = (res, status, obj) => send(res, status, 'application/json; charset=utf-8', JSON.stringify(obj));
 function fail(res, e) {
-  if (e instanceof ApiError) return json(res, e.status, { error: e.code, message: e.message });
+  if (e instanceof ApiError) return json(res, e.status, { ...e.extra, error: e.code, message: e.message });
   console.error('admin: unexpected error:', e && e.name); // name only: messages can echo request data
   return json(res, 500, { error: 'server_error', message: 'Something went wrong on the server.' });
 }
