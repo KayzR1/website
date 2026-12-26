@@ -55,6 +55,10 @@ test('a summary with a number that is not in the entries is rejected, never save
   behave = () => ({ status: 200, body: reply({ ...GOOD, facts: ['Passed 910 tests.', 'Added touch controls.'] }) }); const r = await run(); assert.equal(r.code, 0); assert.equal(weeks().length, 0); assert.match(r.out, /numbers that are not in the entries: 910/);
 });
 
+test('the dates of the week itself may be mentioned', async () => {
+  behave = () => ({ status: 200, body: reply({ title: 'Week of Dec 14 to Dec 20', facts: ['Built things on the 16th.', 'Fixed things on the 19th.'] }) }); await run(); assert.equal(weeks().length, 1);
+});
+
 test('markup is stripped and bad shapes are rejected', async () => {
   behave = () => ({ status: 200, body: reply({ title: 'Built `Skylane` **planner**', facts: ['Added [planner] <fast>.', 'Passed 91 tests.'] }) }); await run(); assert.equal(weeks()[0].title, 'Built Skylane planner'); assert.deepEqual(weeks()[0].facts, ['Added planner fast.', 'Passed 91 tests.']);
   save('2026-12', read('2026-12').filter((e) => e.type !== 'week')); for (const bad of [{ title: '', facts: ['a', 'b'] }, { title: 't', facts: ['only one'] }, { title: 't', facts: Array(7).fill('x') }, { title: 'x'.repeat(141), facts: ['a', 'b'] }]) { behave = () => ({ status: 200, body: reply(bad) }); await run(); assert.equal(weeks().length, 0, JSON.stringify(bad).slice(0, 40)); }

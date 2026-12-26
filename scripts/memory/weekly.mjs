@@ -57,7 +57,7 @@ async function main() {
     const material = entries.map(present).join('\n');
     try {
       const { value } = await generateJson({
-        models: cfg.geminiModels, what: 'summary', parse: parse(material),
+        models: cfg.geminiModels, what: 'summary', parse: parse(`${material}\n${monday} ${sunday}`), // the week's own dates may be named too
         schema: { type: 'OBJECT', properties: { title: { type: 'STRING' }, facts: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['title', 'facts'] },
         prompt: `Write a short summary of one person's week of work, for their own memory, from ONLY the entries below (week of ${monday}).
 
