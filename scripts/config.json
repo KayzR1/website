@@ -1,6 +1,11 @@
 {
-  "geminiModels": ["gemini-3.6-flash", "gemini-3.8-flash"],
+  "geminiModels": [
+    "gemini-3.6-flash",
+    "gemini-3.8-flash"
+  ],
   "owner": "KayzR1",
   "siteRepo": "KayzR1/website",
-  "origin": "https://kartavyahirani.com"
+  "origin": "https://kartavyahirani.com",
+  "embeddingModel": "gemini-embedding-001",
+  "embeddingDims": 256
 }

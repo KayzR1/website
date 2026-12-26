@@ -66,3 +66,26 @@ export async function generateJson({ models, prompt, schema, parse, what = 'an a
   err.gemini = true;
   throw err;
 }
+
+// Embeddings: a trained model turns each text into a list of numbers so that texts with similar meaning get similar numbers.
+// One batch per call (at most 100 texts), one retry round like the other calls. Returns an array of arrays, in order.
+export async function embedBatch({ model, texts, dims }) {
+  const body = { requests: texts.map((t) => ({ model: `models/${model}`, content: { parts: [{ text: t }] }, taskType: 'SEMANTIC_SIMILARITY', outputDimensionality: dims })) };
+  for (let attempt = 0; ; attempt++) {
+    try {
+      let r;
+      try {
+        r = await fetch(`${GEMINI}/v1beta/models/${model}:batchEmbedContents`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY }, signal: AbortSignal.timeout(TIMEOUT_MS), body: JSON.stringify(body) });
+      } catch (e) { throw new GeminiError(e.name === 'TimeoutError' ? 'timeout' : 'network error', { retryable: true }); }
+      if (!r.ok) throw new GeminiError(`HTTP ${r.status}`, { retryable: RETRYABLE.has(r.status), auth: r.status === 401 || r.status === 403 });
+      let j; try { j = await r.json(); } catch { throw new GeminiError('timeout', { retryable: true }); }
+      const out = (j.embeddings || []).map((e) => e.values);
+      if (out.length !== texts.length || out.some((v) => !Array.isArray(v) || v.length !== dims || v.some((x) => typeof x !== 'number' || !Number.isFinite(x)))) throw new GeminiError('the embeddings had the wrong shape');
+      return out;
+    } catch (e) {
+      if (!(e instanceof GeminiError) || !e.retryable || attempt >= RETRY_WAITS.length) throw e;
+      console.log(`  embeddings: ${e.message}, retry ${attempt + 1} of ${RETRY_WAITS.length} in ${RETRY_WAITS[attempt] / 1000}s`);
+      await sleep(RETRY_WAITS[attempt]);
+    }
+  }
+}
