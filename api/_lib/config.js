@@ -12,11 +12,12 @@ function cfg() {
     site: { owner: 'KayzR1', repo: 'website', branch: 'main', dir: 'notes' },
     drafts: { owner: 'KayzR1', repo: 'website-drafts', branch: null, dir: 'drafts' },
     profile: { owner: 'KayzR1', repo: 'KayzR1', branch: null, file: 'README.md' }, // the GitHub profile README: only its Currently line is edited
-    // The only two workflows the admin page may start: always on main, never with inputs.
+    // The only workflows the admin page may start: always on main, never with inputs.
     workflowRef: 'main',
     workflows: {
       sync: { owner: 'KayzR1', repo: 'website', file: 'sync-projects.yml' },
       readme: { owner: 'KayzR1', repo: 'KayzR1', file: 'update-readme.yml' },
+      memory: { owner: 'KayzR1', repo: 'website-drafts', file: 'memory-capture.yml' },
     },
     sessionMs: 24 * 3600 * 1000,
   };

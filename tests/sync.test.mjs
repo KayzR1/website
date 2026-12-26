@@ -40,7 +40,7 @@ const sync = (extra = {}) => new Promise((done) => execFile(process.execPath, [s
 
 test('config: gemini-3.6-flash first, gemini-3.8-flash second; 45 s timeout by default', () => {
   assert.deepEqual(cfg.geminiModels, ['gemini-3.6-flash', 'gemini-3.8-flash']);
-  assert.match(fs.readFileSync(script, 'utf8'), /GEMINI_TIMEOUT_MS \?\? 45000/);
+  assert.match(fs.readFileSync(path.join(path.dirname(script), 'gemini.mjs'), 'utf8'), /GEMINI_TIMEOUT_MS \?\? 45000/);
 });
 
 test('the first model is tried first and its answer is used', async () => {

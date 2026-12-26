@@ -33,3 +33,11 @@ Not linked from the site. Sign in with a GitHub App, write notes in Markdown, pu
 ## Home tab
 
 The Home tab in `/admin` edits the home page paragraphs (`home.json`, up to 5 paragraphs of 280 characters) and the `**Currently:**` line of the GitHub profile README (up to 200 characters). Both are plain text. `scripts/build.mjs` writes the paragraphs into `index.html` between the `home:start` and `home:end` markers, so everything else in the page stays as it is. Saving the README line changes only that line of `KayzR1/KayzR1`; the app needs Contents read and write on that repository (the same access Sync now needs). If it can't read it, the tab says so and the home page text still works. Each save checks the file's version first, so a change made elsewhere is never overwritten.
+
+## Memory and the Log tab
+
+A plain log of what you did, kept in the private `website-drafts` repo as `memory/YYYY-MM.json` (one entry each: date, type, a plain title, facts, links, the source text). It is never part of the public site.
+
+- **Automatic:** `memory-capture.yml` in `website-drafts` runs daily (and from **Capture now** in `/admin`). `scripts/memory/capture.mjs` (this repo) looks at your public, non-fork repos for merged PRs, commit days, releases and new repos, skips repos you hid or deleted on the site, redacts emails, phone numbers and key-like strings, and has Gemini write one plain entry per piece of work from only what the text says. Trivial work (typos, version bumps) is skipped. It never changes an entry that exists, and an entry you delete is only flagged `deleted`, so it is never added back.
+- **By hand:** the Log tab takes a daily log (type it, or use the microphone on your phone keyboard; a **Speak** button appears where the browser supports it) and entries for things no tool can see, like a competition or a hackathon. Entries can be edited or deleted. Saves check the file version, so a capture that ran meanwhile is never overwritten.
+- **One-time setup:** add `GEMINI_API_KEY` as a repository secret in `KayzR1/website-drafts` (Settings, Secrets and variables, Actions), and make sure the GitHub App is installed on `website-drafts` with Actions read and write, which Capture now needs.

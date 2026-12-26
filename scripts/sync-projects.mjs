@@ -6,8 +6,7 @@
 //      DRY_RUN=1   -> print what would happen; write nothing, open no issue
 //      ONLY=a,b    -> only these repo names. Skips the "already known/hidden" check,
 //                     so it works on hidden repos. Still refuses private, fork, archived.
-// Gemini: tries cfg.geminiModels in order. Each model gets one try plus at most 2 retries on
-// 429/500/503 or a timeout (waits 2s, 5s), each try capped at 45 s. A key error (401/403) stops at once.
+// Gemini: see gemini.mjs. Tries cfg.geminiModels in order.
 // Hourly runs skip quietly when nothing could be written. A dry run that produces no
 // blurbs exits 1 so the run shows red. Missing GEMINI_API_KEY: warn and exit 0 (dry run: fail).
 //      PROJECTS_FILE=path -> alternate projects.json (tests)
@@ -18,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { linkedinText } from './linkedin.mjs';
+import { GeminiError, generateJson, replyJson } from './gemini.mjs';
 
 const projectsFormat = createRequire(import.meta.url)('../api/_lib/projects-format.js');
 
@@ -26,7 +26,6 @@ const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), '
 const file = process.env.PROJECTS_FILE || path.join(root, 'projects.json');
 const DRY = !!process.env.DRY_RUN;
 const GH = process.env.GITHUB_API_URL || 'https://api.github.com';
-const GEMINI = process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com';
 const ghHeaders = { Accept: 'application/vnd.github+json', 'User-Agent': 'projects-sync', ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) };
 
 const gh = async (p, init = {}) => {
@@ -65,57 +64,13 @@ async function readme(repo) {
 
 const examples = (projects) => projects.map((p) => `Project: ${p.name}\nwebsite: ${p.website}\nreadme: ${p.readme}`).join('\n\n');
 
-const RETRY_WAITS = [2000, 5000].map((ms) => ms * Number(process.env.GEMINI_RETRY_SCALE ?? 1));
-const TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS ?? 45000);
-const RETRYABLE = new Set([429, 500, 503]);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-class GeminiError extends Error { constructor(msg, { retryable = false, auth = false } = {}) { super(msg); this.retryable = retryable; this.auth = auth; } }
-
-async function callOnce(model, prompt) {
-  let r;
-  try {
-    r = await fetch(`${GEMINI}/v1beta/models/${model}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          responseSchema: { type: 'OBJECT', properties: { website: { type: 'STRING' }, readme: { type: 'STRING' } }, required: ['website', 'readme'] },
-        },
-      }),
-    });
-  } catch (e) {
-    throw new GeminiError(e.name === 'TimeoutError' ? 'timeout' : 'network error', { retryable: true }); // never log e itself
-  }
-  if (!r.ok) throw new GeminiError(`HTTP ${r.status}`, { retryable: RETRYABLE.has(r.status), auth: r.status === 401 || r.status === 403 }); // body deliberately not logged
-  try { return await r.json(); } catch { throw new GeminiError('timeout', { retryable: true }); }
-}
-
 function parseBlurbs(json) {
-  let out;
-  try { out = JSON.parse(json.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '{}'); } catch { throw new GeminiError('reply was not valid JSON'); }
+  const out = replyJson(json);
   const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const website = clean(out.website), line = clean(out.readme);
   if (website.length < 40 || website.length > 700 || line.length < 30 || line.length > 400) throw new GeminiError('blurb has an odd length');
   if (/[<>`*\[\]]|try it live/i.test(website + line) || !/[.!?]$/.test(website) || !/[.!?]$/.test(line)) throw new GeminiError('blurb has markup or a wrong ending');
   return { website, readme: line };
-}
-
-// one model: up to 2 retries with growing waits. Returns blurbs or throws GeminiError.
-async function withRetries(model, prompt) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return parseBlurbs(await callOnce(model, prompt));
-    } catch (e) {
-      if (!(e instanceof GeminiError)) throw e;
-      if (!e.retryable || attempt >= RETRY_WAITS.length) throw e;
-      console.log(`  ${model}: ${e.message}, retry ${attempt + 1} of ${RETRY_WAITS.length} in ${RETRY_WAITS[attempt] / 1000}s`);
-      await sleep(RETRY_WAITS[attempt]);
-    }
-  }
 }
 
 async function gemini(repo, text, projects) {
@@ -137,22 +92,11 @@ README:
 """
 ${text.slice(0, 20000)}
 """`;
-  const failures = [];
-  for (const model of cfg.geminiModels) {
-    try {
-      const blurbs = await withRetries(model, prompt);
-      if (failures.length) console.log(`  used fallback model ${model}`);
-      return { ...blurbs, model };
-    } catch (e) {
-      if (!(e instanceof GeminiError)) throw e;
-      console.log(`  ${model} failed: ${e.message}`);
-      failures.push(`${model}: ${e.message}`);
-      if (e.auth) break; // a bad key fails on every model
-    }
-  }
-  const err = new Error(`Gemini gave no blurbs (${failures.join('; ')})`);
-  err.gemini = true;
-  throw err;
+  const { value, model } = await generateJson({
+    models: cfg.geminiModels, prompt, parse: parseBlurbs, what: 'blurbs',
+    schema: { type: 'OBJECT', properties: { website: { type: 'STRING' }, readme: { type: 'STRING' } }, required: ['website', 'readme'] },
+  });
+  return { ...value, model };
 }
 
 const slugify = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

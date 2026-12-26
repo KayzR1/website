@@ -67,12 +67,16 @@ textarea { min-height:46vh; resize:vertical; font:1rem/1.55 ui-monospace,SFMono-
   .pane-preview { min-height:55vh; max-height:70vh; overflow:auto; }
 }
 @media (max-width:720px) {
+  .bar-actions { width:100%; }
+  .bar-actions .btn { flex:1 1 auto; }
+  .log-daily .row .btn { flex:0 0 auto; }
   header { flex-direction:row; align-items:center; gap:12px; padding:14px 0; } /* one line, not a tall stack (style.css stacks it) */
   .admin { padding-top:0; }
   .status { max-height:35vh; }
   .item { grid-template-columns:1fr; gap:2px; }
   .sections { margin-bottom:14px; }
-  .sections button { flex:1; }
+  .sections { gap:6px; }
+  .sections button { flex:1 1 0; min-width:0; padding-left:.3em; padding-right:.3em; }
   /* the page scrolls, not the boxes inside it: app.js grows each textarea to fit its text */
   textarea { overflow:hidden; resize:none; min-height:9rem; }
   #f-body { min-height:40vh; }
@@ -108,6 +112,32 @@ dialog .row { justify-content:flex-end; }
 .home-preview p { margin:0 0 .7em; font-size:1.05rem; line-height:1.5; }
 .home-preview p:last-child { margin-bottom:0; }
 .home-section .actions { margin-top:14px; }
+
+/* the Log tab */
+select { font:inherit; font-size:1rem; color:var(--ink); background:#fbf9f4; border:1.5px solid var(--line); border-radius:0; padding:.55em .7em; min-height:44px; max-width:100%; }
+.bar-actions { display:flex; gap:10px; flex-wrap:wrap; }
+.log-daily h2, .log-head h2 { margin:1.2em 0 .4em; }
+.log-daily textarea { min-height:9rem; }
+.log-daily .row { margin-top:10px; }
+.log-daily .row input[type=date] { width:auto; flex:1 1 11rem; }
+.log-other { margin:18px 0 6px; border:1.5px solid var(--line); background:#fbf9f4; }
+.log-other summary { padding:12px 14px; cursor:pointer; min-height:44px; display:flex; align-items:center; }
+.log-form { display:grid; gap:6px; padding:0 14px 14px; }
+.log-form label, .entry.editing label { color:var(--muted); display:grid; gap:4px; margin-top:8px; }
+.log-form textarea, .entry.editing textarea { min-height:5rem; }
+.log-head { justify-content:space-between; margin-top:1.4em; }
+.log-head h2 { margin:0; }
+.log-day h3 { margin:1.4em 0 .5em; color:var(--muted); font-size:.95rem; font-weight:500; }
+.entry { border:1.5px solid var(--line); background:#fbf9f4; padding:12px 14px; margin-bottom:10px; }
+.entry-top { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.entry-title { margin:.5em 0 .2em; font-size:1.05rem; line-height:1.45; }
+.entry-said { white-space:pre-wrap; overflow-wrap:anywhere; }
+.entry-facts { margin:.3em 0 .3em 1.1em; padding:0; color:var(--ink); }
+.entry-detail summary, .entry-links { color:var(--muted); font-size:.95rem; }
+.entry-detail p { white-space:pre-wrap; margin:.4em 0; overflow-wrap:anywhere; }
+.entry-links { display:flex; gap:14px; margin:.4em 0; }
+.entry-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+.entry-actions .btn { min-height:44px; }
 
 /* sections and the projects tab */
 .sections { display:flex; gap:8px; margin:0 0 18px; }
