@@ -8,16 +8,7 @@
 export const REGION_KEYS = ['frontal', 'parietal', 'occipital', 'temporal', 'hippocampus', 'cerebellum'];
 export const REG_ID = { frontal: 0, parietal: 1, occipital: 2, temporal: 3, hippocampus: 4, cerebellum: 5, stem: 6 };
 
-// a is the front-to-back position (front +1), y is up. Which lobe a point of the cortex belongs to.
 export const sm = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
-export const sylvianY = (a) => -0.14 + 0.10 * a;
-export const centralA = (y) => 0.12 - 0.30 * (y - 0.1);
-export function lobeWeights(a, y) { // soft weights of [frontal, parietal, occipital, temporal] that sum to 1
-  const below = sm(-0.045, 0.045, sylvianY(a) - y) * sm(-0.7, -0.55, a) * (1 - sm(0.52, 0.66, a));
-  const front = sm(-0.04, 0.04, a - centralA(y)), occ = 1 - sm(-0.60, -0.46, a), rest = 1 - below;
-  return [rest * front * (1 - occ), rest * (1 - front) * (1 - occ), rest * occ, below];
-}
-export function lobeOf(a, y) { const w = lobeWeights(a, y); return w.indexOf(Math.max(...w)); }
 
 // ---------- reading the saved brain ----------
 export function parseMesh(buffer) {
@@ -57,6 +48,7 @@ const trans = (x, y, z) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0,
 const xform = (m, p) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14], m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15]];
 
 // ---------- shaders: everything is added onto a dark screen, so it glows like a hologram ----------
+const CUT = -0.005; // Cut open removes everything left of the middle, so the inner wall of the right half shows
 const INK = 'vec3(0.102, 0.098, 0.086)', ACCENT = 'vec3(0.184, 0.373, 0.816)', PAPER = 'vec3(0.957, 0.945, 0.918)'; // the site's ink, blue accent and cream
 const CLOUD_VS = `attribute vec3 aPos; attribute vec3 aNrm; attribute float aReg; attribute float aFold;
 uniform mat4 uMVP; uniform mat4 uRot; uniform float uDpr; uniform float uK; uniform float uTime; uniform float uFocus; uniform float uDist; varying vec3 vCol; varying float vGlow; varying vec3 vModel; varying float vReg;
@@ -72,7 +64,7 @@ void main(){
   vCol = mix(tint, ${ACCENT}, clamp(sweep, 0.0, 1.0)); vGlow = ink + 0.6 * sweep * seen; vModel = aPos; vReg = aReg; gl_PointSize = s; gl_Position = p; }`;
 const CLOUD_FS = `precision mediump float; varying vec3 vCol; varying float vGlow; varying vec3 vModel; varying float vReg; uniform float uCut;
 void main(){
-  if (uCut > 0.5 && vModel.z > -0.10 && vReg < 4.5) discard;
+  if (uCut > 0.5 && vModel.z > ${CUT} && vReg < 4.5) discard;
   float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard;
   gl_FragColor = vec4(vCol, clamp(smoothstep(1.0, 0.55, r) * vGlow, 0.0, 0.92)); }`;
 const EDGE_VS = `attribute vec3 aPos; attribute vec3 aOther; attribute float aSide; attribute float aT; attribute float aKind; attribute float aState;
@@ -84,7 +76,7 @@ void main(){
   p.xy += nrm * aSide * (w / uRes) * p.w; gl_Position = p; vT = aT; vKind = aKind; vState = aState; vModel = aPos; }`;
 const EDGE_FS = `precision mediump float; varying float vT; varying float vKind; varying float vState; varying vec3 vModel; uniform float uTime; uniform float uCut;
 void main(){
-  if (uCut > 0.5 && vModel.z > -0.10) discard;
+  if (uCut > 0.5 && vModel.z > ${CUT}) discard;
   vec3 col = vKind > 0.5 ? ${ACCENT} : ${INK}; float a = vKind > 0.5 ? 0.75 : 0.38;
   float pulse = smoothstep(0.86, 1.0, fract(vT - uTime * 0.35 + vModel.x * 0.7)); col = mix(col, ${ACCENT}, pulse); a += pulse * 0.5;
   if (vKind > 0.5) { float dash = step(fract(vT * 7.0 - uTime * 1.6), 0.6); a *= 0.45 + 0.55 * dash; }
@@ -97,7 +89,7 @@ void main(){ vec4 p = uMVP * vec4(aPos, 1.0); vFar = clamp(1.25 - (p.w - uDist) 
   gl_PointSize = s; gl_Position = p; vCol = aCol; vState = aState; vModel = aPos; }`;
 const PT_FS = `precision mediump float; varying vec3 vCol; varying float vState; varying vec3 vModel; varying float vFar; uniform float uCut;
 void main(){
-  if (uCut > 0.5 && vModel.z > -0.10) discard;
+  if (uCut > 0.5 && vModel.z > ${CUT}) discard;
   float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard;
   vec3 fill = (vState > 0.5 && vState < 1.5) ? ${ACCENT} : vCol; // a solid dot with a paper-coloured ring, like the dots on the site
   vec3 col = r > 0.72 ? ${PAPER} : fill; float a = smoothstep(1.0, 0.9, r) * vFar * (vState > 1.5 ? 0.22 : 1.0);
@@ -163,7 +155,7 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
     destroy() { alive = false; ro.disconnect(); },
   };
   function turnTo(key) { // swing the brain so the region faces the viewer
-    const c = key === 'hippocampus' ? [0, -0.3, 0.3] : key === 'cerebellum' ? [0.60, -0.50, 0.3] : (() => { const l = geo.anchors[key].filter((a) => a.p[2] > 0); const m = [0, 0, 0]; l.forEach((a) => a.p.forEach((v, k) => { m[k] += v / (l.length || 1); })); return m; })();
+    const c = (() => { const l = geo.anchors[key].filter((a) => a.p[2] > 0), m = [0, 0, 0]; l.forEach((a) => a.p.forEach((v, k) => { m[k] += v / (l.length || 1); })); return m; })();
     tween = { y: Math.atan2(c[0], c[2]), p: Math.max(-0.5, Math.min(0.6, Math.asin(Math.max(-1, Math.min(1, -c[1] / (Math.hypot(...c) || 1)))) * 0.9 + 0.08)), d: 3.0, t: 0 };
     if (key === 'hippocampus') api.cut(true);
   }
@@ -188,18 +180,17 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
     if (best >= 0) return onNode(best);
     const hit = rayHit((x / r.width) * 2 - 1, 1 - (y / r.height) * 2); if (hit) return onRegion(hit); onClear();
   }
-  function rayHit(nx, ny) { // approximate: step along the ray and look at where it first enters the brain's shape
+  function rayHit(nx, ny) { // the region of the nearest particle on the near side that the tap line passes through
     const t = Math.tan(0.36), asp = W / H, d = [nx * t * asp, ny * t, -1], l = Math.hypot(...d), dirv = d.map((v) => v / l), R = rot;
     const back = (v) => [R[0] * v[0] + R[1] * v[1] + R[2] * v[2], R[4] * v[0] + R[5] * v[1] + R[6] * v[2], R[8] * v[0] + R[9] * v[1] + R[10] * v[2]];
-    const cam = back([0, -0.02, dist]), dm = back(dirv);
-    for (let s = dist - 1.4; s < dist + 1.4; s += 0.02) {
-      const p = [cam[0] + dm[0] * s, cam[1] + dm[1] * s, cam[2] + dm[2] * s], ex = p[0] / 1.05, ey = p[1] / 0.7, ez = p[2] / 0.82;
-      if (cut && p[2] > -0.1) continue;
-      const hc = [-(p[0] + 0.60) / 0.34, (p[1] + 0.50) / 0.2, p[2] / 0.45]; if (hc[0] ** 2 + hc[1] ** 2 + hc[2] ** 2 < 1) return 'cerebellum';
-      if (cut && Math.abs(p[2]) > 0.1 && Math.abs(p[1] + 0.25) < 0.2 && Math.abs(p[2]) < 0.35 && p[0] > -0.5 && p[0] < 0.4) return 'hippocampus';
-      if (ex * ex + ey * ey + ez * ez < 1) return ['frontal', 'parietal', 'occipital', 'temporal'][lobeOf(-p[0], p[1])];
+    const cam = back([0, -0.02, dist]), dm = back(dirv), P = geo.pos, N = geo.nrm; let best = -1, near = Infinity;
+    for (let i = 0; i < geo.count; i++) {
+      const g = geo.reg[i]; if (g > 5.5 || (cut && g < 4.5 && P[i * 3 + 2] > CUT)) continue;
+      const x = P[i * 3] - cam[0], y = P[i * 3 + 1] - cam[1], z = P[i * 3 + 2] - cam[2], s = x * dm[0] + y * dm[1] + z * dm[2];
+      if (s >= near || x * x + y * y + z * z - s * s > 0.0009 || N[i * 3] * dm[0] + N[i * 3 + 1] * dm[1] + N[i * 3 + 2] * dm[2] > 0) continue;
+      near = s; best = g;
     }
-    return null;
+    return best < 0 ? null : REGION_KEYS[best];
   }
 
   // ---------- drawing ----------

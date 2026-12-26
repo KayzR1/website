@@ -1,19 +1,19 @@
 // Run: node --test tests/brain-file.test.mjs
-// The 3D brain is built once by scripts/build-brain.mjs and saved as admin/brain.bin. These tests keep the saved file in step with the
-// generator and check that the page's reader accepts it and refuses damaged copies.
+// The 3D brain is built once by scripts/build-brain.mjs from a real brain scan and saved as admin/brain.bin. These tests check the saved
+// file is anatomically sensible and that the page's reader accepts it and refuses damaged copies.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { repoRoot } from './support.mjs';
 import { buildFile, OUT } from '../scripts/build-brain.mjs';
-import { parseMesh, REGION_KEYS, lobeOf, placeNodes } from '../admin/brain3d.mjs';
+import { parseMesh, REGION_KEYS, placeNodes } from '../admin/brain3d.mjs';
 
 const saved = fs.readFileSync(OUT), ab = (b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 
-test('the saved brain is exactly what the generator makes now (run: node scripts/build-brain.mjs)', () => {
-  assert.ok(buildFile().equals(saved), 'admin/brain.bin is out of date');
+test('the saved file stays small, and the generator is told where the scan meshes are (they are not kept in the repo)', () => {
   assert.ok(saved.length < 2600 * 1024, 'the file should stay small');
+  assert.throws(() => buildFile(path.join(repoRoot, 'no-such-folder')), /Missing/);
 });
 
 test('the reader accepts it: finite points inside the head, every region has places for memories', () => {
@@ -30,8 +30,14 @@ test('damaged or foreign files are refused', () => {
   assert.throws(() => parseMesh(new ArrayBuffer(3)), /Not a brain/);
 });
 
-test('the lobes sit where a brain has them (front is +1)', () => {
-  assert.equal(lobeOf(0.8, 0.3), 0); assert.equal(lobeOf(-0.2, 0.45), 1); assert.equal(lobeOf(-0.85, 0.1), 2); assert.equal(lobeOf(0.0, -0.35), 3);
+test('the lobes sit where a real brain has them (front is -x, up is +y, left is +z)', () => {
+  const m = parseMesh(ab(saved)), mean = (id, k) => { let s = 0, n = 0; for (let i = 0; i < m.count; i++) if (m.reg[i] === id) { s += m.pos[i * 3 + k]; n++; } assert.ok(n > 1000, `region ${id} has particles`); return s / n; };
+  const [F, P, O, T, H, C] = [0, 1, 2, 3, 4, 5].map((id) => [mean(id, 0), mean(id, 1), mean(id, 2)]);
+  assert.ok(F[0] < P[0] && P[0] < O[0], 'frontal is in front of parietal, parietal in front of occipital');
+  assert.ok(T[1] < P[1] && T[1] < F[1], 'temporal hangs below the frontal and parietal lobes');
+  assert.ok(C[0] > 0.3 && C[1] < T[1], 'the cerebellum is at the back and bottom');
+  assert.ok(Math.abs(H[1] - T[1]) < 0.25 && Math.abs(F[2]) < 0.1, 'the hippocampus is tucked under the temporal lobe; both halves are filled');
+  let left = 0; for (let i = 0; i < m.count; i++) if (m.pos[i * 3 + 2] > 0) left++; assert.ok(Math.abs(left / m.count - 0.5) < 0.1, 'left and right halves are balanced');
 });
 
 test('the page code has no network call besides the brain file and no eval', () => {
