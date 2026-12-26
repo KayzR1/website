@@ -151,7 +151,7 @@ select { font:inherit; font-size:1rem; color:var(--ink); background:#fbf9f4; bor
 .sections { display:flex; gap:8px; margin:0 0 18px; }
 .sections button { min-height:44px; padding:.4em 1.1em; background:none; border:1.5px solid var(--line); }
 .sections button[aria-current=page] { border-color:var(--ink); background:var(--ink); color:var(--bg); }
-@media (max-width:720px) { .sections { gap:6px; } .sections button { flex:1 1 0; min-width:0; padding-left:0; padding-right:0; font-size:.92rem; } }
+@media (max-width:720px) { .sections { gap:6px; } .sections button { flex:1 1 0; min-width:0; padding-left:0; padding-right:0; font-size:.86rem; } }
 .projects { display:grid; gap:10px; margin-top:14px; }
 .proj { border:1.5px solid var(--line); background:#fbf9f4; }
 .proj[open] { border-color:var(--ink); }
