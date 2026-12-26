@@ -210,12 +210,12 @@ select { font:inherit; font-size:1rem; color:var(--ink); background:#fbf9f4; bor
 .brain .cerebrum { fill:#f1ece0; }
 .brain .cerebrum-line { fill:none; stroke:var(--ink); stroke-width:1.6; pointer-events:none; }
 .brain .region { stroke:rgba(26,25,22,.18); stroke-width:1; cursor:pointer; transition:opacity .2s; }
-.brain .region.frontal { fill:rgba(180,140,90,.20); }
-.brain .region.parietal { fill:rgba(110,140,170,.22); }
-.brain .region.occipital { fill:rgba(160,110,140,.20); }
-.brain .region.temporal { fill:rgba(120,160,120,.22); }
-.brain .region.hippocampus { fill:rgba(200,110,90,.28); }
-.brain .region.cerebellum { fill:rgba(130,130,150,.26); stroke:var(--ink); stroke-width:1.2; }
+.brain .region.frontal { fill:rgba(184,131,74,.22); }
+.brain .region.parietal { fill:rgba(91,127,196,.22); }
+.brain .region.occipital { fill:rgba(154,95,134,.22); }
+.brain .region.temporal { fill:rgba(95,143,103,.22); }
+.brain .region.hippocampus { fill:rgba(196,87,74,.28); }
+.brain .region.cerebellum { fill:rgba(122,121,160,.26); stroke:var(--ink); stroke-width:1.2; }
 .brain .region.sel { stroke:var(--ink); stroke-width:2; }
 .brain .region.dim { opacity:.35; }
 .brain .region:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
@@ -228,7 +228,7 @@ select { font:inherit; font-size:1rem; color:var(--ink); background:#fbf9f4; bor
 @media (prefers-reduced-motion:reduce) { .brain .edge.similar.hot { animation:none; } .brain .region { transition:none; } }
 .brain .tag { font-size:11px; font-weight:600; fill:var(--ink); paint-order:stroke; stroke:#fbf9f4; stroke-width:3px; pointer-events:none; }
 
-.brain3d-wrap { position:relative; width:100%; aspect-ratio:1 / .82; background:radial-gradient(ellipse at 50% 40%, #fbf9f4 0%, #efeadd 100%); border:1px solid var(--line); }
+.brain3d-wrap { position:relative; width:100%; aspect-ratio:1 / .82; background:var(--bg); border:1px solid var(--line); }
 .brain3d { width:100%; height:100%; display:block; cursor:grab; touch-action:none; }
 .brain3d:active { cursor:grabbing; }
 .brain3d:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
@@ -237,4 +237,4 @@ select { font:inherit; font-size:1rem; color:var(--ink); background:#fbf9f4; bor
 .chip { font:inherit; font-size:.8rem; padding:.3rem .65rem .3rem .5rem; border:1px solid var(--line); background:transparent; color:var(--ink); cursor:pointer; display:inline-flex; align-items:center; gap:.4rem; }
 .chip::before { content:''; width:.65rem; height:.65rem; border-radius:50%; background:var(--c, #999); }
 .chip.on { background:var(--ink); color:var(--bg); }
-.chip.frontal { --c:#dea35c; } .chip.parietal { --c:#739ed1; } .chip.occipital { --c:#bd6ea3; } .chip.temporal { --c:#78b380; } .chip.hippocampus { --c:#ed7061; } .chip.cerebellum { --c:#9492bd; }
+.chip.frontal { --c:#b8834a; } .chip.parietal { --c:#5b7fc4; } .chip.occipital { --c:#9a5f86; } .chip.temporal { --c:#5f8f67; } .chip.hippocampus { --c:#c4574a; } .chip.cerebellum { --c:#7a79a0; }

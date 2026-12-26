@@ -1,4 +1,4 @@
-// The 3D brain on the Cortex map, drawn as a hologram made of thousands of glowing particles with plain WebGL (no library). The shape is NOT made here: it was built once
+// The 3D brain on the Cortex map, drawn as ink on the site's cream paper, a cloud of fine particles, with plain WebGL (no library). The shape is NOT made here: it was built once
 // by scripts/build-brain.mjs and saved as admin/brain.bin, which this file loads and draws. Memories are glowing dots on the lobe
 // that stores that kind of thing; connections are arcs over the surface with signals running along them. Drag to turn it, pinch
 // or scroll to zoom, tap a dot or a lobe. "Cut open" removes the near half so the hippocampus shows. The only thing this file
@@ -6,7 +6,8 @@
 
 // ---------- the regions (shared with scripts/build-brain.mjs) ----------
 export const REGION_KEYS = ['frontal', 'parietal', 'occipital', 'temporal', 'hippocampus', 'cerebellum'];
-export const COLORS = { frontal: [0.87, 0.64, 0.36], parietal: [0.45, 0.62, 0.82], occipital: [0.74, 0.43, 0.64], temporal: [0.47, 0.70, 0.50], hippocampus: [0.93, 0.44, 0.38], cerebellum: [0.58, 0.57, 0.74] };
+// muted tints that sit on the site's cream paper (#f4f1ea) next to its ink (#1a1916) and blue accent (#2f5fd0)
+export const COLORS = { frontal: [0.72, 0.51, 0.29], parietal: [0.36, 0.50, 0.77], occipital: [0.60, 0.37, 0.53], temporal: [0.37, 0.56, 0.40], hippocampus: [0.77, 0.34, 0.29], cerebellum: [0.48, 0.47, 0.63] };
 export const REG_ID = { frontal: 0, parietal: 1, occipital: 2, temporal: 3, hippocampus: 4, cerebellum: 5, stem: 6 };
 
 // a is the front-to-back position (front +1), y is up. Which lobe a point of the cortex belongs to.
@@ -58,24 +59,24 @@ const trans = (x, y, z) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0,
 const xform = (m, p) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14], m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15]];
 
 // ---------- shaders: everything is added onto a dark screen, so it glows like a hologram ----------
+const INK = 'vec3(0.102, 0.098, 0.086)', ACCENT = 'vec3(0.184, 0.373, 0.816)', PAPER = 'vec3(0.957, 0.945, 0.918)'; // the site's ink, blue accent and cream
 const CLOUD_VS = `attribute vec3 aPos; attribute vec3 aNrm; attribute vec3 aCol; attribute float aReg; attribute float aFold;
 uniform mat4 uMVP; uniform mat4 uRot; uniform float uDpr; uniform float uTime; uniform float uFocus; uniform float uDist; varying vec3 vCol; varying float vGlow; varying vec3 vModel; varying float vReg;
 void main(){
   vec4 p = uMVP * vec4(aPos, 1.0);
-  float sweep = exp(-pow((aPos.y - (-0.75 + 1.7 * fract(uTime * 0.2))) / 0.014, 2.0));
+  float sweep = exp(-pow((aPos.y - (-0.75 + 1.7 * fract(uTime * 0.2))) / 0.008, 2.0));
   float crown = pow(clamp((aFold - 0.35) / 0.65, 0.0, 1.0), 1.3), depthFade = clamp(0.5 - (p.w - uDist) * 1.6, 0.04, 1.0);
-  float tw = 0.8 + 0.2 * sin(uTime * 2.0 + aPos.x * 31.0 + aPos.z * 27.0);
   float facing = (mat3(uRot) * aNrm).z, seen = smoothstep(-0.12, 0.3, facing), rim = pow(1.0 - clamp(abs(facing), 0.0, 1.0), 2.0);
-  float glow = ((0.22 + 1.5 * crown) * (0.55 + 0.45 * facing) + 0.7 * rim * (0.2 + 0.8 * crown)) * depthFade * tw * seen + 0.5 * sweep * seen;
-  float s = (1.9 + 0.5 * sweep) * uDpr * (3.4 / p.w);
-  if (uFocus > -0.5) { float on = 1.0 - min(1.0, abs(aReg - uFocus)); glow *= mix(0.10, 1.4, on); s *= mix(0.6, 1.2, on); }
-  vec3 body = mix(vec3(0.18, 0.88, 0.72), vec3(0.16, 0.45, 1.0), smoothstep(0.30, 0.95, abs(aPos.x) + max(0.0, -aPos.y - 0.2)));
-  vCol = mix(body, aCol, uFocus > -0.5 ? 0.85 : 0.18); vGlow = glow; vModel = aPos; vReg = aReg; gl_PointSize = s; gl_Position = p; }`;
+  float ink = ((0.42 + 0.58 * (1.0 - crown)) * (0.7 + 0.3 * facing) + 0.25 * rim) * depthFade * seen; // furrows are the dark engraved lines
+  float s = (2.0 + 0.4 * sweep) * uDpr * (3.4 / p.w);
+  vec3 tint = mix(${INK}, aCol, 0.3);
+  if (uFocus > -0.5) { float on = 1.0 - min(1.0, abs(aReg - uFocus)); ink *= mix(0.10, 1.25, on); tint = mix(tint, aCol, on * 0.8); s *= mix(0.6, 1.15, on); }
+  vCol = mix(tint, ${ACCENT}, clamp(sweep, 0.0, 1.0)); vGlow = ink + 0.6 * sweep * seen; vModel = aPos; vReg = aReg; gl_PointSize = s; gl_Position = p; }`;
 const CLOUD_FS = `precision mediump float; varying vec3 vCol; varying float vGlow; varying vec3 vModel; varying float vReg; uniform float uCut;
 void main(){
   if (uCut > 0.5 && vModel.z > -0.10 && vReg < 4.5) discard;
   float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard;
-  float a = exp(-r * r * 3.0) * vGlow * 0.85; gl_FragColor = vec4(vCol * (0.8 + 0.5 * vGlow), clamp(a, 0.0, 1.0)); }`;
+  gl_FragColor = vec4(vCol, clamp(smoothstep(1.0, 0.55, r) * vGlow, 0.0, 0.92)); }`;
 const EDGE_VS = `attribute vec3 aPos; attribute vec3 aOther; attribute float aSide; attribute float aT; attribute float aKind; attribute float aState;
 uniform mat4 uMVP; uniform vec2 uRes; uniform float uWidth; varying float vT; varying float vKind; varying float vState; varying vec3 vModel;
 void main(){
@@ -86,12 +87,11 @@ void main(){
 const EDGE_FS = `precision mediump float; varying float vT; varying float vKind; varying float vState; varying vec3 vModel; uniform float uTime; uniform float uCut;
 void main(){
   if (uCut > 0.5 && vModel.z > -0.10) discard;
-  vec3 col = vKind > 0.5 ? vec3(1.0, 0.72, 0.28) : vec3(0.35, 0.95, 1.0);
-  float a = 0.55;
-  { float pulse = smoothstep(0.82, 1.0, fract(vT * 1.0 - uTime * 0.45 + vModel.x * 0.7)); a = a * 0.55 + pulse * 0.9; }
-  if (vKind > 0.5 && vKind < 1.5) { float dash = step(fract(vT * 7.0 - uTime * 1.6), 0.6); a *= 0.4 + 0.6 * dash; }
-  if (vState > 1.5) a *= 0.12; if (vState > 0.5 && vState < 1.5) { a = min(1.0, a * 1.8 + 0.3); col = mix(col, vec3(1.0), 0.35); }
-  gl_FragColor = vec4(col, a); }`;
+  vec3 col = vKind > 0.5 ? ${ACCENT} : ${INK}; float a = vKind > 0.5 ? 0.75 : 0.38;
+  float pulse = smoothstep(0.86, 1.0, fract(vT - uTime * 0.35 + vModel.x * 0.7)); col = mix(col, ${ACCENT}, pulse); a += pulse * 0.5;
+  if (vKind > 0.5) { float dash = step(fract(vT * 7.0 - uTime * 1.6), 0.6); a *= 0.45 + 0.55 * dash; }
+  if (vState > 1.5) a *= 0.10; if (vState > 0.5 && vState < 1.5) a = min(1.0, a * 1.6 + 0.3);
+  gl_FragColor = vec4(col, min(a, 1.0)); }`;
 const PT_VS = `attribute vec3 aPos; attribute vec3 aCol; attribute float aSize; attribute float aState;
 uniform mat4 uMVP; uniform float uDpr; uniform float uTime; uniform float uDist; varying vec3 vCol; varying float vState; varying vec3 vModel; varying float vFar;
 void main(){ vec4 p = uMVP * vec4(aPos, 1.0); vFar = clamp(1.25 - (p.w - uDist) * 0.5, 0.25, 1.0); float s = aSize * uDpr * (3.6 / p.w) * (1.0 + 0.12 * sin(uTime * 2.2 + aPos.x * 23.0 + aPos.y * 17.0));
@@ -100,9 +100,9 @@ void main(){ vec4 p = uMVP * vec4(aPos, 1.0); vFar = clamp(1.25 - (p.w - uDist) 
 const PT_FS = `precision mediump float; varying vec3 vCol; varying float vState; varying vec3 vModel; varying float vFar; uniform float uCut;
 void main(){
   if (uCut > 0.5 && vModel.z > -0.10) discard;
-  vec2 c = gl_PointCoord - 0.5; float r = length(c) * 2.0; if (r > 1.0) discard;
-  float core = smoothstep(0.30, 0.0, r), halo = exp(-r * r * 3.2);
-  vec3 col = mix(vCol * 1.4 + vec3(0.05, 0.2, 0.25), vec3(0.9, 1.0, 1.0), core * 0.8); float a = halo * vFar * (vState > 1.5 ? 0.2 : 1.0);
+  float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard;
+  vec3 fill = (vState > 0.5 && vState < 1.5) ? ${ACCENT} : vCol; // a solid dot with a paper-coloured ring, like the dots on the site
+  vec3 col = r > 0.72 ? ${PAPER} : fill; float a = smoothstep(1.0, 0.9, r) * vFar * (vState > 1.5 ? 0.22 : 1.0);
   gl_FragColor = vec4(col, a); }`;
 
 function program(gl, vs, fs) {
@@ -127,7 +127,7 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
   // memories sit on the surface, lifted a little so the folds do not hide them
   const place = placeNodes(nodes.map((n) => n.region), geo.anchors);
   const at = place.map((q, i) => (nodes[i].region === 'hippocampus' ? q.p : q.p.map((v, k) => v + q.n[k] * 0.05)));
-  const ptCol = nodes.map((n) => COLORS[n.region] || [0.5, 0.5, 0.5]), ptSize = nodes.map((n) => (n.kind === 'project' ? 22 : n.kind === 'note' || n.week ? 17 : 13 + Math.min(n.degree || 0, 4)));
+  const ptCol = nodes.map((n) => (n.kind === 'project' ? [0.102, 0.098, 0.086] : COLORS[n.region] || [0.5, 0.5, 0.5])), ptSize = nodes.map((n) => (n.kind === 'project' ? 20 : n.kind === 'note' || n.week ? 16 : 12 + Math.min(n.degree || 0, 4)));
   const state = new Float32Array(nodes.length);
   const ptPos = buf(gl, new Float32Array(at.flat())), ptC = buf(gl, new Float32Array(ptCol.flat())), ptS = buf(gl, new Float32Array(ptSize)), ptState = buf(gl, state, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
 
@@ -206,7 +206,7 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
 
   // ---------- drawing ----------
   const ro = new ResizeObserver(() => resize()); ro.observe(canvas); resize();
-  gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE); gl.clearColor(0.0, 0.012, 0.02, 1);
+  gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.clearColor(0.957, 0.945, 0.918, 1);
   const attr = (p, name, b, size) => { const l = A(p, name); if (l < 0) return; gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 0, 0); };
   let last = performance.now();
   function frame(now) {
