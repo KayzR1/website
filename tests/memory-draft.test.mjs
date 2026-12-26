@@ -72,6 +72,13 @@ test('links, hashtags, hype words, a closing question, markup and odd lengths ar
   behave = () => ({ status: 200, body: GOOD(BODY.replace('Skylane planner', '`Skylane` **planner**')) }); await run(); assert.ok(!/[`*]/.test(cands()[0].draft.text)); // markup is stripped, the words stay
 });
 
+test('a draft over 1300 characters or with a pile of numbers is rejected; the prompt asks for a short one that leads with the surprise', async () => {
+  await run(); assert.match(prompts[0], /700 to 1000 characters/); assert.match(prompts[0], /most surprising/); assert.match(prompts[0], /at most five numbers/);
+  save([C({ answer: 'It took 1 2 3 4 5 6 7 8 9 tries and 10 weekends.' })]);
+  behave = () => ({ status: 200, body: GOOD(`${BODY}\n\n${'It went like this: '}${'1 2 3 4 5 6 7 8 9'}.`) }); await run(); assert.equal(cands()[0].status, 'answered');
+  save([C()]); behave = () => ({ status: 200, body: GOOD(`${BODY}\n\n${'Filler sentence for length. '.repeat(30)}`) }); await run(); assert.equal(cands()[0].status, 'answered');
+});
+
 test('a hook that is not on the list is rejected', async () => {
   behave = () => ({ status: 200, body: GOOD(BODY, 'fakeout') }); await run(); assert.equal(cands()[0].status, 'answered');
 });

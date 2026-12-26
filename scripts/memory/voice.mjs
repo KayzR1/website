@@ -6,7 +6,7 @@
 export const FORMATS = {
   project: {
     label: 'Project demo',
-    formula: 'Open with a plain line about what it is, or a light line that is true. Say what it does in one sentence. Give three or four short, concrete facts (a number, how it works, what makes it hard). Then the part only the author knows, taken from their answer. End on one honest line.',
+    formula: 'Open with the most surprising true thing from the author\'s answer. Say in one sentence what the project is. Tell that one moment: the problem, what was unexpected, the fix, with the few numbers that carry it. End on one honest line.',
   },
   hackathon: {
     label: 'Hackathon',

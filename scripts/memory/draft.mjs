@@ -67,7 +67,10 @@ RULES:
 - First person, plain words, short sentences, short paragraphs with a blank line between. A dry joke is fine only if it comes naturally from a true detail.
 - Use ONLY the material and the answer. Never invent a number, name, result, feeling, quote or reason. If the material is thin, write a shorter post. Every number you write must appear in the material or the answer.
 - No links, no hashtags, no emojis, no bullet lists, no "I'm excited/thrilled/humbled", no buzzwords, no engagement bait ("Thoughts?", "Agree?").
-- 600 to 1500 characters. End on one honest line (what you learned or what is next). Do not end with a question.`;
+- 700 to 1000 characters, never more than 1100. Short beats complete: leave out details a reader could ask about in the comments (test counts, tool names, setup).
+- The first line is the most surprising or counterintuitive true thing in the author's answer, stated plainly. Do not open with "I built...", a spec, or a list of what the project is.
+- Tell one moment (the problem, why it was surprising, the fix) and stop. Use at most five numbers in the whole post, and only ones that carry the story.
+- End on one honest line (what you learned or what is next). Do not end with a question.`;
 }
 
 function parseDraft(c) {
@@ -75,7 +78,8 @@ function parseDraft(c) {
   return (json) => {
     const o = replyJson(json); const text = String(o.text ?? '').replace(/\r\n?/g, '\n').replace(/[`*<>]/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
     const hook = String(o.hook ?? '');
-    if (text.length < 300 || text.length > 1800) throw new GeminiError('the draft has an odd length');
+    if (text.length < 300 || text.length > 1300) throw new GeminiError('the draft is too short or too long');
+    if ((text.replace(/(\d),(\d)/g, '$1$2').match(NUMBER) || []).length > 8) throw new GeminiError('the draft has too many numbers');
     if (!Object.hasOwn(HOOKS, hook)) throw new GeminiError('the draft names no known hook');
     if (/https?:\/\/|www\.|\S+\.(com|io|dev|app|org)\b/i.test(text)) throw new GeminiError('the draft has a link');
     if (/(^|\s)#\w/.test(text)) throw new GeminiError('the draft has a hashtag');
