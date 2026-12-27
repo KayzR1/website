@@ -138,6 +138,14 @@ describe('the endpoints', () => {
     assert.equal(mk.parseFile(read(`memory/marks/${month}.json`)).get('dd2').marks.todos[0].done, true);
     mock.put('drafts', `memory/marks/${month}.json`, '{broken'); b = await (await api(site, jar, '/api/memory?brief=1')).json(); assert.deepEqual(b.open, []);
   });
+  it('the brief counts days where you are: a log from your today is not "yesterday" even when it is already tomorrow on the server', async () => {
+    mock.put('drafts', `memory/${month}.json`, mf.serializeMonth([E({ id: 'dd1', type: 'daily', title: 'Daily log', date: today, detail: RECAP })]));
+    const next = new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10), far = new Date(Date.parse(today) + 5 * 86400000).toISOString().slice(0, 10);
+    const day = async (q) => (await (await api(site, jar, `/api/memory?brief=1${q}`)).json()).day;
+    assert.equal(await day(`&today=${today}`), null, 'your own today is never in the brief');
+    assert.equal(await day(`&today=${next}`), today, 'your tomorrow makes it the day before');
+    assert.equal(await day(`&today=${far}`), null, 'a date far from the server\'s is ignored; the server\'s date is used'); assert.equal(await day('&today=nonsense'), null); assert.equal(await day(''), null);
+  });
   it('Ask reads only the pieces closest in meaning once the memory is big, and reads everything otherwise', async () => {
     const list = [E({ id: 'old1', title: 'Radar noise filtering', date: '2026-01-05', facts: ['Kalman filter tuned'] }), ...Array.from({ length: 80 }, (_, i) => E({ id: `n${String(i).padStart(2, '0')}`, title: `Unrelated thing ${i}`, date: `2026-12-${String(1 + (i % 28)).padStart(2, '0')}` }))];
     mock.put('drafts', 'memory/2026-12.json', mf.serializeMonth(list.slice(1))); mock.put('drafts', 'memory/2026-01.json', mf.serializeMonth(list.slice(0, 1)));

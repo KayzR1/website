@@ -595,8 +595,9 @@ const TYPE_LABEL = { shipped: 'Shipped', fixed: 'Fixed', started: 'Started', rel
 const prettyDate = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 async function showLog(month) {
   main.replaceChildren(sectionTabs('log'), h('p', { class: 'meta' }, 'Loading…'));
-  let d; const briefReq = request('/api/memory?brief=1').catch(() => null); // the start-of-day brief; the Log tab works without it
+  let d; const briefReq = request(`/api/memory?brief=1&today=${today()}`).catch(() => null); // the start-of-day brief; the Log tab works without it
   try { d = await request(`/api/memory${month ? `?month=${month}` : ''}`); } catch (e) { return main.replaceChildren(sectionTabs('log'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: () => showLog(month) }, 'Try again')); }
+  d.today = today(); // your own date, not the server's (it is already tomorrow in UTC on a US evening)
   let draft = { text: '', date: d.today };
   try { const r = JSON.parse(sessionStorage.getItem(RESCUE_LOG) || 'null'); if (r && typeof r.text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date)) { draft = { text: r.text, date: r.date }; clearRescueLog(); notice('warn', 'Your unsaved daily log from before was restored. Save it to keep it.'); } } catch { /* ignore */ }
   log = { ...d, edit: null, draft, brief: await briefReq };
@@ -824,7 +825,7 @@ function markLines(m) { // what was pulled out of a daily recap: decisions, bloc
 // the start-of-day brief: the last day you logged, what is still open (tick to finish), what blocked you, where you left off
 function briefCard(b) {
   if (!b || !(b.yesterday.length || b.open.length || b.blocked.length || b.left.length)) return null;
-  const when = b.day === new Date(Date.now() - 86400000).toISOString().slice(0, 10) ? 'Yesterday' : b.day ? prettyDate(b.day) : '';
+  const when = b.day === ((t) => { t.setDate(t.getDate() - 1); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; })(new Date()) ? 'Yesterday' : b.day ? prettyDate(b.day) : '';
   const block = (title, list) => (list.length ? h('div', { class: 'brief-block' }, h('h3', {}, title), h('ul', {}, list)) : null);
   const tick = (it) => h('li', {}, h('label', { class: 'brief-todo' }, h('input', { type: 'checkbox', 'aria-label': `Finished: ${it.text}`, onchange: (ev) => act(async () => {
     try { await request('/api/memory', { action: 'mark', month: it.month, sha: it.sha, id: it.id, index: it.i, done: true }); } catch (e) { ev.target.checked = false; throw e; }
