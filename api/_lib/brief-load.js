@@ -8,7 +8,7 @@ const gh = require('./github');
 // (It is not its own function because the Hobby plan allows at most 12 on Vercel.)
 // `today` is the date where you are (the page sends it); it is only used when it is within a day of the server's date.
 function dayOf(today) {
-  const utc = new Date().toISOString().slice(0, 10);
+  const utc = require('./localday').dayIn(require('../../scripts/config.json').timezone); // used when the page sends no date
   return typeof today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(today) && Math.abs(Date.parse(today) - Date.parse(utc)) <= 86400000 ? today : utc;
 }
 async function load(c, token, today) {

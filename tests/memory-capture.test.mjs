@@ -176,3 +176,8 @@ test('commit step: nothing to commit says so and pushes nothing', () => {
   assert.match(execFileSync('bash', [path.join(repoRoot, 'scripts/memory/commit-and-push.sh')], { cwd: runner, encoding: 'utf8', env: { ...process.env, CODE: repoRoot } }), /No changes\./);
   fs.rmSync(base, { recursive: true, force: true });
 });
+
+test('a day is your day, not UTC\'s: a commit at 8:30 pm New York time on the 7th is the 7th, even though it is the 8th in UTC', async () => {
+  world.commits.skylane = [commit('b'.repeat(40), 'Late night grid fix', '2026-12-08T01:30:00Z')];
+  const r = await run(); assert.equal(r.code, 0, r.out); const [e] = month(); assert.equal(e.date, '2026-12-07'); assert.equal(e.id, 'commits:KayzR1/skylane:2026-12-07');
+});

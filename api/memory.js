@@ -7,13 +7,14 @@ const gh = require('./_lib/github');
 const marks = require('./_lib/marks-format');
 const brief = require('./_lib/brief-load');
 const { askJson, GeminiFail } = require('./_lib/gemini');
-const { geminiModels } = require('../scripts/config.json');
+const { geminiModels, timezone } = require('../scripts/config.json');
+const localday = require('./_lib/localday');
 
 const SHA = /^[0-9a-f]{40}$/;
 const sha = (v) => { if (v !== null && (typeof v !== 'string' || !SHA.test(v))) throw new ApiError(400, 'bad_request', 'Missing file version.'); return v; };
 const month = (v) => { if (typeof v !== 'string' || !mf.MONTH.test(v)) throw new ApiError(400, 'bad_request', 'Bad month.'); return v; };
 const guard = (fn) => { try { return fn(); } catch (e) { if (e instanceof mf.MemoryError) throw new ApiError(400, 'invalid', e.message); throw e; } };
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localday.dayIn(timezone);
 
 async function load(c, token, m) { // { sha, entries } of one month; a month with no file yet is empty
   const f = await gh.getFile(c, token, c.drafts, mf.fileOf(m));

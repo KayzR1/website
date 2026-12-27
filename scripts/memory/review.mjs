@@ -18,6 +18,7 @@ const require = createRequire(import.meta.url);
 const mf = require('../../api/_lib/memory-format.js');
 const cf = require('../../api/_lib/candidates-format.js');
 const li = require('../../api/_lib/linkedin-format.js');
+const localday = require('../../api/_lib/localday.js');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8'));
 const dir = process.env.MEMORY_DIR || 'memory';
@@ -89,7 +90,7 @@ async function main() {
   if (recentCand) return console.log(`A candidate was made ${recentCand.created.slice(0, 10)}; at most one every ${CAP} days. Nothing to do.`);
 
   const used = new Set(cands.flatMap((c) => c.entries.map((e) => e.id)));
-  const since = new Date(now.getTime() - WINDOW * DAY).toISOString().slice(0, 10);
+  const since = localday.dayIn(cfg.timezone, new Date(now.getTime() - WINDOW * DAY));
   const pool = loadEntries().filter((e) => !e.deleted && e.type !== 'week' && e.date >= since && !used.has(e.id)); // a weekly summary only repeats entries that are already here
   const fresh = pool.filter((e) => !review.lastReviewed || e.created > review.lastReviewed);
   if (!fresh.length) return console.log('Nothing new since the last check. Nothing to do.');
@@ -107,7 +108,7 @@ async function main() {
   if (!v.post) return record('none', v.reason);
   if (v.score < MIN_SCORE || v.concrete < MIN_CONCRETE) return record('below-bar', `The best story, "${v.title}", scored ${v.score} of 10 and ${v.concrete} of 5 for concreteness, under the bar of ${MIN_SCORE} and ${MIN_CONCRETE}. ${v.reason}`.slice(0, 400));
   const byId = new Map(pool.map((e) => [e.id, e]));
-  const id = `cand-${now.toISOString().slice(0, 10)}-${Math.random().toString(36).slice(2, 6)}`;
+  const id = `cand-${localday.dayIn(cfg.timezone, now)}-${Math.random().toString(36).slice(2, 6)}`;
   const cand = cf.cleanCandidate({ id, status: 'new', created: now.toISOString(), updated: now.toISOString(), title: v.title, why: v.why, question: v.question, answer: '', score: v.score, entries: v.ids.map((i) => cf.snapshot(byId.get(i))) });
   if (!DRY) write('candidates.json', cf.serializeCandidates([...cands, cand]));
   record('candidate', v.reason);

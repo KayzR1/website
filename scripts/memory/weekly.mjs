@@ -12,20 +12,21 @@ import { GeminiError, generateJson, replyJson } from '../gemini.mjs';
 
 const require = createRequire(import.meta.url);
 const fmt = require('../../api/_lib/memory-format.js');
+const localday = require('../../api/_lib/localday.js');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8'));
 const dir = process.env.MEMORY_DIR || 'memory';
 const DRY = !!process.env.DRY_RUN;
 const now = process.env.NOW ? new Date(process.env.NOW) : new Date();
 const DAY = 86400000;
-const iso = (d) => d.toISOString().slice(0, 10);
+const iso = (d) => d.toISOString().slice(0, 10); // for dates already worked out; "today" below is your day
 const NUMBER = /\d+(?:\.\d+)?/g;
 
 const months = () => Object.fromEntries((fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((f) => /^\d{4}-\d{2}\.json$/.test(f)).map((f) => [f.slice(0, 7), fmt.parseMonth(fs.readFileSync(path.join(dir, f), 'utf8'))]));
 
 // the Mondays of the last finished weeks, oldest first
 function weeks() {
-  const today = new Date(`${iso(now)}T00:00:00Z`);
+  const today = new Date(`${localday.dayIn(cfg.timezone, now)}T00:00:00Z`);
   const thisMonday = new Date(today.getTime() - ((today.getUTCDay() + 6) % 7) * DAY);
   return Array.from({ length: Number(process.env.WEEKS_BACK || 4) }, (_, i) => iso(new Date(thisMonday.getTime() - (i + 1) * 7 * DAY))).reverse();
 }

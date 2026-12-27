@@ -93,7 +93,7 @@ describe('the endpoints', () => {
     calls = []; behave = () => ({ status: 200, body: reply(MARKS) });
     for (const k of [...mock.files.drafts.keys()]) if (k.startsWith('memory/')) mock.files.drafts.delete(k); mock.log.length = 0; jar = (await signIn(site, mock)).jar;
   });
-  const today = new Date().toISOString().slice(0, 10), month = today.slice(0, 7);
+  const today = require('../api/_lib/localday.js').dayIn(require('../scripts/config.json').timezone), month = today.slice(0, 7);
   const save = async (detail = RECAP, type = 'daily') => { const r = await api(site, jar, '/api/memory', { action: 'add', entry: { type, date: today, detail, ...(type === 'daily' ? {} : { title: 'Won a thing' }) } }); return { status: r.status, body: await r.json() }; };
 
   const read = (name) => mock.files.drafts.get(name);

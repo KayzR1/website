@@ -20,6 +20,7 @@ import { createRequire } from 'node:module';
 import { GeminiError, generateJson, replyJson } from '../gemini.mjs';
 
 const fmt = createRequire(import.meta.url)('../../api/_lib/memory-format.js');
+const localday = createRequire(import.meta.url)('../../api/_lib/localday.js');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8'));
 const dir = process.env.MEMORY_DIR || 'memory';
@@ -53,7 +54,7 @@ async function gh(p) {
   if (!r.ok) throw new Error(`GitHub ${r.status} ${p.split('?')[0]}`);
   return r.json();
 }
-const day = (iso) => iso.slice(0, 10);
+const day = (iso) => localday.ofIso(iso, cfg.timezone); // your calendar day, not UTC's
 const redact = (t) => t.replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[email]').replace(/\+?\d[\d\s().-]{8,}\d/g, '[number]').replace(/[A-Za-z0-9_-]{32,}/g, '[redacted]');
 const clip = (t, n) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
