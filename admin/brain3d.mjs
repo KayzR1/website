@@ -133,7 +133,7 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
   const eData = new Float32Array(ev), eBuf = buf(gl, eData, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW), eCount = eData.length / 10;
 
   // ---------- camera and interaction ----------
-  let yaw = 0, pitch = 0.1, dist = 3.35, cut = 0, focus = -1, selNode = -1, time = 0, auto = !matchMedia('(prefers-reduced-motion: reduce)').matches, alive = true, tween = null, near = new Set();
+  let yaw = 0, pitch = 0.1, dist = 3.35, cut = 0, focus = -1, selNode = -1, time = 0, spins = !matchMedia('(prefers-reduced-motion: reduce)').matches, touched = -Infinity, alive = true, tween = null, near = new Set();
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   let W = 1, H = 1, mvp = new Float32Array(16), rot = new Float32Array(16);
   const resize = () => { const r = canvas.getBoundingClientRect(); W = Math.max(1, Math.round(r.width * dpr)); H = Math.max(1, Math.round(r.height * dpr)); if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; } };
@@ -152,7 +152,7 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
     focus(key) { focus = key ? REG_ID[key] : -1; if (key) { selNode = -1; near = new Set(); turnTo(key); } setStates(); },
     clear() { selNode = -1; focus = -1; near = new Set(); setStates(); },
     cut(on) { cut = on ? 1 : 0; },
-    reset() { tween = { y: 0, p: 0.1, d: 3.35, t: 0 }; api.clear(); },
+    reset() { touched = -Infinity; tween = { y: 0, p: 0.1, d: 3.35, t: 0 }; api.clear(); },
     destroy() { alive = false; ro.disconnect(); },
   };
   function turnTo(key) { // swing the brain so the region faces the viewer
@@ -163,17 +163,17 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
 
   let down = null; const pointers = new Map(); let pinch = 0;
   canvas.style.touchAction = 'none';
-  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); down = { t: performance.now(), moved: 0, px: e.clientX, py: e.clientY }; auto = false; tween = null; pointers.set(e.pointerId, [e.clientX, e.clientY]); });
+  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); down = { t: performance.now(), moved: 0, px: e.clientX, py: e.clientY }; touched = performance.now(); tween = null; pointers.set(e.pointerId, [e.clientX, e.clientY]); });
   canvas.addEventListener('pointermove', (e) => {
     if (!down) return; pointers.set(e.pointerId, [e.clientX, e.clientY]);
     if (pointers.size === 2) { const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) dist = Math.min(5, Math.max(2.2, dist * (pinch / d))); pinch = d; down.moved = 99; return; }
     const dx = e.clientX - down.px, dy = e.clientY - down.py; down.px = e.clientX; down.py = e.clientY; down.moved += Math.abs(dx) + Math.abs(dy);
     yaw += dx * 0.008; pitch = Math.max(-1.2, Math.min(1.2, pitch + dy * 0.008));
   });
-  canvas.addEventListener('pointerup', (e) => { pointers.delete(e.pointerId); pinch = 0; if (!down || pointers.size) return; const d = down; down = null; if (d.moved < 8 && performance.now() - d.t < 500) tap(e.clientX, e.clientY); });
+  canvas.addEventListener('pointerup', (e) => { touched = performance.now(); pointers.delete(e.pointerId); pinch = 0; if (!down || pointers.size) return; const d = down; down = null; if (d.moved < 8 && performance.now() - d.t < 500) tap(e.clientX, e.clientY); });
   canvas.addEventListener('pointercancel', () => { pointers.clear(); down = null; pinch = 0; });
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); dist = Math.min(5, Math.max(2.2, dist * (1 + e.deltaY * 0.001))); auto = false; }, { passive: false });
-  canvas.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') yaw -= 0.15; else if (e.key === 'ArrowRight') yaw += 0.15; else if (e.key === 'ArrowUp') pitch = Math.max(-1.2, pitch - 0.1); else if (e.key === 'ArrowDown') pitch = Math.min(1.2, pitch + 0.1); else return; e.preventDefault(); auto = false; });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); dist = Math.min(5, Math.max(2.2, dist * (1 + e.deltaY * 0.001))); touched = performance.now(); }, { passive: false });
+  canvas.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') yaw -= 0.15; else if (e.key === 'ArrowRight') yaw += 0.15; else if (e.key === 'ArrowUp') pitch = Math.max(-1.2, pitch - 0.1); else if (e.key === 'ArrowDown') pitch = Math.min(1.2, pitch + 0.1); else return; e.preventDefault(); touched = performance.now(); });
 
   function tap(cx, cy) {
     const r = canvas.getBoundingClientRect(), x = cx - r.left, y = cy - r.top; let best = -1, bd = 26;
@@ -202,7 +202,7 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
   function frame(now) {
     if (!alive || !canvas.isConnected) { ro.disconnect(); return; } requestAnimationFrame(frame);
     if (document.hidden) return; const dt = Math.min(0.05, (now - last) / 1000); last = now; time += dt; resize();
-    if (auto) yaw += dt * 0.25;
+    if (spins && !down && !tween && focus < 0 && selNode < 0 && now - touched > 1500) yaw += dt * 0.25; // turns by itself, and picks up again 1.5 s after you let go, after Reset view, or when nothing is picked
     if (tween) { tween.t = Math.min(1, tween.t + dt * 2.2); const k = tween.t * tween.t * (3 - 2 * tween.t), shortest = ((tween.y - yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; yaw += shortest * (tween.t < 1 ? 0.14 : 1); pitch += (tween.p - pitch) * 0.14 * (k + 0.2); dist += (tween.d - dist) * 0.14; if (tween.t >= 1 && Math.abs(shortest) < 0.01) tween = null; }
     const k = Math.min(1.2, Math.max(0.42, (W / dpr) / 700)); // particle and dot size follow the canvas width, so a phone does not turn the cloud into a blob
     camera(); gl.viewport(0, 0, W, H); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
