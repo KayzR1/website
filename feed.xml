@@ -5,7 +5,22 @@
     <link>https://kartavyahirani.com/notes.html</link>
     <description>Half-finished ideas from Kartavya Hirani.</description>
     <language>en-us</language>
+    <lastBuildDate>Sat, 26 Dec 2026 12:00:00 GMT</lastBuildDate>
     <atom:link href="https://kartavyahirani.com/feed.xml" rel="self" type="application/rss+xml"/>
-
+    <item>
+      <title>#1</title>
+      <link>https://kartavyahirani.com/notes/1.html</link>
+      <guid isPermaLink="true">https://kartavyahirani.com/notes/1.html</guid>
+      <pubDate>Sat, 26 Dec 2026 12:00:00 GMT</pubDate>
+      <description>I took three Python courses before I wrote a single Python program I actually had a use for.</description>
+      <content:encoded><![CDATA[      <p>I took three Python courses before I wrote a single Python program I actually had a use for.</p>
+      <p>I was talking to a friend today about learning to code. His argument was that you have to start from the basics, because one-tapping AI won't help you understand what's going on behind it. Completely valid.</p>
+      <p>My argument was that if you wait until you've learned everything before you build something, you lose most of it along the way, and then you're back at square one.</p>
+      <p>Think about a conductor. An orchestra has 15 to 30 different types of instruments. A conductor might know one or two really well, but if they had to master all of them first, they'd never get to conduct. They need a real foundation (one or two instruments) and then they learn the rest by working with the orchestra.</p>
+      <p>For the longest time, I was just learning and never applying, and I didn't realize how much I was losing because of it. I can only imagine what I could have done with the hours I spent just looking at a screen and trying to make sense of it. This goes for school too. I spent so much time just trying to understand what I was doing by looking at some information on a slide deck. I don't think you can learn that way. </p>
+      <p>But you live and learn. I think it's an on-the-go thing. You learn as you go, you apply as you learn, and then you master it.</p>
+      <p>Usually this friend and I just laugh at the stupidest jokes, and I love that. But I'm glad we had this conversation, because it opened my eyes. Don't stop learning, but don't wait to use it either.</p>
+      <p>Thanks for the talk, AP</p>]]></content:encoded>
+    </item>
   </channel>
 </rss>
