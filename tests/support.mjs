@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const FIXTURE_NOTES = path.join(repoRoot, 'tests', 'fixtures', 'notes'); // three sample notes the tests publish from; the real notes/ folder may be empty or missing
 export const gitSha = (text) => { const b = Buffer.from(text); return crypto.createHash('sha1').update(`blob ${b.length}\0`).update(b).digest('hex'); };
 const rnd = (n = 9) => crypto.randomBytes(n).toString('hex');
 // the shape of the real profile README in KayzR1/KayzR1 (the project list sits between markers the update script owns)
@@ -139,7 +140,7 @@ export async function startMock() {
   });
   const port = await listen(srv);
   s.url = `http://127.0.0.1:${port}`; s.close = () => new Promise((r) => { srv.closeAllConnections?.(); srv.close(r); });
-  for (const f of fs.readdirSync(path.join(repoRoot, 'notes')).filter((f) => f.endsWith('.md'))) s.put('site', `notes/${f}`, fs.readFileSync(path.join(repoRoot, 'notes', f), 'utf8'));
+  for (const f of fs.readdirSync(FIXTURE_NOTES).filter((f) => f.endsWith('.md'))) s.put('site', `notes/${f}`, fs.readFileSync(path.join(FIXTURE_NOTES, f), 'utf8')); // not the real notes: you can delete all of those
   s.put('site', 'projects.json', fs.readFileSync(path.join(repoRoot, 'projects.json'), 'utf8'));
   s.put('site', 'home.json', fs.readFileSync(path.join(repoRoot, 'home.json'), 'utf8'));
   s.put('profile', 'README.md', PROFILE_README);

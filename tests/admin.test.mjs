@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { startMock, startSite, signIn, api, Jar, repoRoot, gitSha, CLIENT_SECRET, ALLOWED } from './support.mjs';
+import { startMock, startSite, signIn, api, Jar, repoRoot, FIXTURE_NOTES, gitSha, CLIENT_SECRET, ALLOWED } from './support.mjs';
 import { render, renderBody, inline, safeHref } from '../scripts/markdown.mjs';
 
 const require = createRequire(import.meta.url);
@@ -18,7 +18,7 @@ let mock, site;
 const seen = [], consoleLines = [];
 const realFetch = globalThis.fetch;
 const origConsole = { log: console.log, error: console.error, warn: console.warn };
-const originalNotes = () => Object.fromEntries(fs.readdirSync(path.join(repoRoot, 'notes')).filter((f) => f.endsWith('.md')).map((f) => [`notes/${f}`, fs.readFileSync(path.join(repoRoot, 'notes', f), 'utf8')]));
+const originalNotes = () => Object.fromEntries(fs.readdirSync(FIXTURE_NOTES).filter((f) => f.endsWith('.md')).map((f) => [`notes/${f}`, fs.readFileSync(path.join(FIXTURE_NOTES, f), 'utf8')]));
 const note = (title, date, body) => fmt.serialize({ title, date, body });
 const reset = () => { mock.files.site.clear(); mock.files.drafts.clear(); for (const [p, t] of Object.entries(originalNotes())) mock.put('site', p, t); mock.user = { id: ALLOWED, login: 'KayzR1' }; mock.failRevoke = false; mock.accessTtl = 28800; mock.refreshDelayMs = 0; mock.tokens.clear(); mock.refresh.clear(); mock.grants.length = 0; };
 const sessionOf = (jar) => open(jar.get(SESSION), site.secret, 'session');
@@ -241,6 +241,10 @@ describe('validation', () => {
 
 describe('notes operations', () => {
   const P = { slug: 'fresh-note', title: 'A fresh note', date: '2026-12-26', body: 'Hello **world**.' };
+  it('an empty notes folder is an empty list: Git drops the folder when the last note is deleted', async () => {
+    const jar = await good(); for (const k of [...mock.files.site.keys()]) if (k.startsWith('notes/')) mock.files.site.delete(k);
+    const r = await api(site, jar, '/api/notes?op=list'); assert.equal(r.status, 200); const d = await r.json(); assert.deepEqual(d.notes, []);
+  });
   it('lists published notes and drafts, flags unreadable files, never lists generated pages', async () => {
     const jar = await good(); mock.put('site', 'notes/broken.md', 'no front matter'); mock.put('site', 'notes/page.html', '<html>');
     mock.put('drafts', 'drafts/wip.md', note('WIP', '2026-11', 'later'));
@@ -368,7 +372,7 @@ describe('script injection and unsafe links', () => {
   });
   const buildIn = (files) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'b-')); fs.cpSync(repoRoot, dir, { recursive: true, filter: (p) => !/[\\/](\.git|node_modules|tests)([\\/]|$)/.test(p) });
-    for (const f of fs.readdirSync(path.join(dir, 'notes'))) fs.unlinkSync(path.join(dir, 'notes', f));
+    fs.mkdirSync(path.join(dir, 'notes'), { recursive: true }); for (const f of fs.readdirSync(path.join(dir, 'notes'))) fs.unlinkSync(path.join(dir, 'notes', f));
     for (const [n, t] of Object.entries(files)) fs.writeFileSync(path.join(dir, 'notes', n), t);
     const out = execFileSync('node', ['scripts/build.mjs'], { cwd: dir, encoding: 'utf8' }); return { dir, out };
   };
@@ -387,7 +391,8 @@ describe('script injection and unsafe links', () => {
   });
   it('your existing notes and pages still build byte-identical', () => {
     const { dir } = buildIn(Object.fromEntries(Object.entries(originalNotes()).map(([p, t]) => [path.basename(p), t])));
-    for (const f of ['notes.html', 'projects.html', 'notes/no-one-is-flying-the-drones.html', 'notes/the-value-of-curiosity.html', 'notes/why-i-like-building-things.html']) assert.equal(fs.readFileSync(path.join(dir, f), 'utf8'), fs.readFileSync(path.join(repoRoot, f), 'utf8'), f);
+    assert.equal(fs.readFileSync(path.join(dir, 'projects.html'), 'utf8'), fs.readFileSync(path.join(repoRoot, 'projects.html'), 'utf8'), 'projects.html');
+    for (const f of fs.readdirSync(FIXTURE_NOTES).filter((x) => x.endsWith('.html'))) assert.equal(fs.readFileSync(path.join(dir, 'notes', f), 'utf8'), fs.readFileSync(path.join(FIXTURE_NOTES, f), 'utf8'), f); // pages the site really published, kept as they were
     assert.equal(renderBody('a\n\nb'), '      <p>a</p>\n      <p>b</p>');
   });
 });
@@ -418,7 +423,7 @@ describe('headers, cookies and secrets', () => {
   });
   it('nothing on the site links to /admin', () => {
     for (const f of fs.readdirSync(repoRoot).filter((f) => /\.(html|xml|txt|js|json)$/.test(f) && f !== 'vercel.json')) assert.doesNotMatch(fs.readFileSync(path.join(repoRoot, f), 'utf8'), /\/admin\b/i, f);
-    for (const f of fs.readdirSync(path.join(repoRoot, 'notes'))) assert.doesNotMatch(fs.readFileSync(path.join(repoRoot, 'notes', f), 'utf8'), /\/admin\b/i, f);
+    for (const f of fs.existsSync(path.join(repoRoot, 'notes')) ? fs.readdirSync(path.join(repoRoot, 'notes')) : []) assert.doesNotMatch(fs.readFileSync(path.join(repoRoot, 'notes', f), 'utf8'), /\/admin\b/i, f);
   });
   it('no token, client secret or session secret ever reaches a response, log line or page', async () => {
     const jar = (await signIn(site, mock)).jar;

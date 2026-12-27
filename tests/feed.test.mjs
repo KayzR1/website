@@ -57,10 +57,10 @@ describe('feedXml', () => {
 describe('the built site', () => {
   it('feed.xml in the repo is exactly what the build makes from the notes', () => {
     const before = read('feed.xml'); execFileSync('node', ['scripts/build.mjs'], { cwd: repoRoot, stdio: 'pipe' }); assert.equal(read('feed.xml'), before); assertWellFormed(before);
-    const slugs = fs.readdirSync(path.join(repoRoot, 'notes')).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.md$/, ''));
+    const slugs = (fs.existsSync(path.join(repoRoot, 'notes')) ? fs.readdirSync(path.join(repoRoot, 'notes')) : []).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.md$/, ''));
     assert.deepEqual([...before.matchAll(/<guid[^>]*>[^<]*\/notes\/([^<]+)\.html</g)].map((m) => m[1]).sort(), slugs.sort());
   });
-  const publicPages = () => ['index.html', 'projects.html', 'notes.html', ...fs.readdirSync(path.join(repoRoot, 'notes')).filter((f) => f.endsWith('.html')).map((f) => `notes/${f}`)];
+  const publicPages = () => ['index.html', 'projects.html', 'notes.html', ...(fs.existsSync(path.join(repoRoot, 'notes')) ? fs.readdirSync(path.join(repoRoot, 'notes')) : []).filter((f) => f.endsWith('.html')).map((f) => `notes/${f}`)];
   it('every public page links the feed and loads Vercel Web Analytics once, from this site, in the head', () => {
     for (const f of publicPages()) {
       const html = read(f); const head = html.slice(0, html.indexOf('</head>'));

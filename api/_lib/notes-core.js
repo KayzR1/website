@@ -29,7 +29,8 @@ async function pool(items, n, fn) {
   return out;
 }
 async function entries(c, token, target) {
-  const files = (await gh.listDir(c, token, target, target.dir, target === c.drafts || !!c.foldersMayBeMissing)).filter((f) => /\.md$/.test(f.name));
+  // Git does not keep an empty folder: after your last note is deleted the folder is gone, and that is an empty list, not an error.
+  const files = (await gh.listDir(c, token, target, target.dir, true)).filter((f) => /\.md$/.test(f.name));
   const rows = await pool(files, 5, async (f) => {
     const slug = f.name.replace(/\.md$/, '');
     try {
