@@ -5,15 +5,7 @@
     <link>https://kartavyahirani.com/notes.html</link>
     <description>Half-finished ideas from Kartavya Hirani.</description>
     <language>en-us</language>
-    <lastBuildDate>Wed, 01 Oct 2025 12:00:00 GMT</lastBuildDate>
     <atom:link href="https://kartavyahirani.com/feed.xml" rel="self" type="application/rss+xml"/>
-    <item>
-      <title>Why I like building things</title>
-      <link>https://kartavyahirani.com/notes/why-i-like-building-things.html</link>
-      <guid isPermaLink="true">https://kartavyahirani.com/notes/why-i-like-building-things.html</guid>
-      <pubDate>Wed, 01 Oct 2025 12:00:00 GMT</pubDate>
-      <description>Making something from scratch is a kind of clarity. It forces you to translate thought into form. That’s why I keep building.</description>
-      <content:encoded><![CDATA[      <p>Making something from scratch is a kind of clarity. It forces you to translate thought into form. That’s why I keep building.</p>]]></content:encoded>
-    </item>
+
   </channel>
 </rss>
