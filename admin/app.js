@@ -616,7 +616,7 @@ function drawLog() {
   const form = otherForm();
   refreshButtons = () => { refresh(); form.refresh(); };
 
-  const other = h('details', { class: 'log-other' }, h('summary', {}, 'Extras (competition, hackathon, win…)'), form.el);
+  const other = h('details', { class: 'log-other' }, h('summary', {}, 'Extras'), form.el);
   const monthSel = h('select', { id: 'log-month', 'aria-label': 'Month', onchange: async () => { if (!(await leaveDraft())) { monthSel.value = log.month; return; } showLog(monthSel.value); } },
     log.months.map((m) => h('option', { value: m, selected: m === log.month }, new Date(`${m}-15T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))));
   const days = [...new Set(log.entries.map((e) => e.date))];
