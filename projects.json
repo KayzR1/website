@@ -56,7 +56,7 @@
       "name": "Heelsville",
       "repo": "KayzR1/heelsville",
       "url": "https://github.com/KayzR1/heelsville",
-      "live": null,
+      "live": "https://kayzr1.github.io/heelsville/",
       "website": "UNC’s campus as a 3D world in your browser. Walk it, or fly it as the ram. Built from OpenStreetMap, real building heights and USGS terrain, with quests like ringing the Bell Tower. It works on phones with touch controls.",
       "readme": "browser-playable 3D UNC campus built from OpenStreetMap, Overture building heights, and USGS terrain."
     },
