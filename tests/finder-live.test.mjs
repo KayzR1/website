@@ -150,7 +150,18 @@ describe('the weekly run', () => {
     env({ FINDER_INTERESTS: 'Simulation and software.' });
     const r = await finder.live(deps({ deps: { gemini: async () => { throw new Error('no answer'); } }, feed: feed(12) }).deps);
     assert.equal(r.result.problem, ''); const its = file().items.filter((i) => i.kind === 'internship'); assert.ok(its.length > 0 && its.length <= 6);
-    assert.ok(its.every((i) => /Picked by keywords/.test(i.reason) && /simulation/.test(i.reason)));
+    assert.ok(its.every((i) => i.unranked === true && /simulation/i.test(i.reason)));
+  });
+  it('listings kept without a ranking are offered to Gemini again; a ranked one takes its place without counting as new, and a dismissed one stays gone', async () => {
+    env({ FINDER_INTERESTS: 'Simulation and software.' });
+    const down = async () => { throw new Error('no answer'); };
+    await finder.live(deps({ deps: { gemini: down }, feed: feed(12) }).deps); const first = file(), raw = first.items.filter((i) => i.unranked);
+    const gone = raw[0].id; fs.writeFileSync(path.join(mem, 'opportunities.json'), store.serialize(store.mark(first, gone, 'dismissed', TODAY)));
+    await finder.live(deps({ deps: { gemini: down }, feed: feed(12) }).deps); const second = file(); // still down: the next ones are added, the first ones are kept
+    assert.ok(second.items.filter((i) => i.unranked).length > raw.length - 1); assert.ok(!store.undecided(second).some((i) => i.id === gone));
+    const waiting = store.waitingForRank(second); await finder.live(deps({ feed: feed(12) }).deps); const third = file();
+    const now = third.items.filter((i) => waiting.has(i.id) && !i.unranked); assert.ok(now.length > 0, 'some were ranked this time'); assert.ok(now.every((i) => third.record[i.id].s === 'seen'));
+    assert.equal(new Set(third.items.map((i) => i.id)).size, third.items.length, 'nothing is listed twice'); assert.equal(third.run.added, third.items.filter((i) => !second.record[i.id]).length); assert.equal(third.record[gone].s, 'dismissed');
   });
   it('the keyword picker: topics from the interests line score role over category; nothing matching gives nothing; capped at the wanted number', () => {
     const of = require('../api/_lib/opps-format.js'), mk = (role, category, posted = 1) => ({ name: 'Co', role, category, posted, places: [] });

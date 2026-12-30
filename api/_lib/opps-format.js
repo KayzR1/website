@@ -128,7 +128,7 @@ function fallbackPicks(internships, want, interests = '') {
     for (const w of extra) if (role.toLowerCase().includes(w)) { score += 2; hits.push(w); }
     return { item, score, hits };
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || b.item.posted - a.item.posted);
-  return scored.slice(0, want.internships).map(({ item, hits }) => ({ item, project: '', reason: plain(`${item.role}: matches your interest in ${hits.slice(0, 2).join(' and ')}. Picked by keywords, not ranked by Gemini.`, 140) }));
+  return scored.slice(0, want.internships).map(({ item, hits }) => ({ item, project: '', unranked: true, reason: plain(`Matches ${hits.slice(0, 2).join(' and ')}.`, 140) }));
 }
 
 // ---- reading a listing's own page. Gemini quotes what it relies on, and a quote only counts if it is really on the page.

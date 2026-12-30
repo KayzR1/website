@@ -52,7 +52,7 @@ const ask = async (prompt, schema, what) => (await generateJson({ models: cfg.ge
 // -> the printed report as lines, and { list, problem }. Dry run: never any write. Live: still no write here (see main below); a source, the Pipeline or Gemini
 // failing gives { list: [], problem } so the old list is kept, and a problem is one plain sentence.
 export async function run({ get = getText, fetchP = fetchPage, gemini = ask, names = pipelineNames, projects = projectsOf, now = process.env.NOW ? new Date(process.env.NOW) : new Date(), out = console.log,
-  live = false, record = {}, interests = process.env.FINDER_INTERESTS || '' } = {}) {
+  live = false, record = {}, waiting = new Set(), interests = process.env.FINDER_INTERESTS || '' } = {}) {
   const standing = standingOf(), today = localday.dayIn(cfg.timezone, now), nowSec = Math.floor(now / 1000), say = (s = '') => out(s), line = of.interestsOf(interests);
   say(live ? 'LIVE RUN: the list is saved only if every source answers.' : 'DRY RUN: nothing is written, saved or sent.'); say();
   const [sRaw, mRaw] = await Promise.allSettled([get(process.env.SIMPLIFY_URL || SIMPLIFY).then(JSON.parse), get(process.env.MLH_URL || MLH)]);
@@ -66,7 +66,7 @@ export async function run({ get = getText, fetchP = fetchPage, gemini = ask, nam
   const kj = known ? known.jobs : [], kh = known ? known.hackathons : [];
 
   const a = of.narrowInternships(intern, kj, opt, nowSec), b = of.narrowHackathons(hacks, kh, opt, today);
-  if (live) for (const [r, kind] of [[a, 'internship'], [b, 'hackathon']]) { const kept = r.kept.filter((x) => !record[of.idOf(x)]); r.steps.push({ why: 'suggested before (waiting, added or dismissed)', removed: r.kept.length - kept.length }); r.kept = kept; }
+  if (live) for (const [r, kind] of [[a, 'internship'], [b, 'hackathon']]) { const kept = r.kept.filter((x) => !record[of.idOf(x)] || waiting.has(of.idOf(x))); r.steps.push({ why: 'suggested before (waiting, added or dismissed)', removed: r.kept.length - kept.length }); r.kept = kept; }
   say(); say(`Internships: ${intern.length} in the feed`); for (const s of a.steps) say(`  - ${String(s.removed).padStart(6)}  ${s.why}`); say(`  = ${a.kept.length} left`);
   say(); say(`Hackathons: ${hacks.length} on the page`); for (const s of b.steps) say(`  - ${String(s.removed).padStart(6)}  ${s.why}`); say(`  = ${b.kept.length} left`);
   const cand = a.kept.sort((x, y) => y.posted - x.posted).slice(0, opt.candidates); if (a.kept.length > cand.length) say(`  (only the ${cand.length} newest internships are sent to Gemini)`);
@@ -77,9 +77,9 @@ export async function run({ get = getText, fetchP = fetchPage, gemini = ask, nam
   let picks = [], drops = [];
   if (cand.length) {
     try { const reply = await gemini(of.rankPrompt(proj, cand, want, line), rankSchema, 'ranking'); ({ picks, drops } = of.checkPicks(reply, proj, cand, want, line)); }
-    catch (e) { if (!live) throw e; say(`  ! ${e.message || 'unknown'}`); picks = of.fallbackPicks(cand, want, line); drops = []; say(`  Gemini could not rank, so ${picks.length} were picked by the words in your interests line instead.`); if (!picks.length && !b.kept.length) return { list: [], problem: 'Gemini could not rank the listings.' }; }
+    catch (e) { if (!live) throw e; say(`  ! ${e.message || 'unknown'}`); picks = of.fallbackPicks(cand.filter((x) => !waiting.has(of.idOf(x))), want, line); drops = []; say(`  Gemini could not rank, so ${picks.length} were picked by the words in your interests line instead.`); if (!picks.length && !b.kept.length && !waiting.size) return { list: [], problem: 'Gemini could not rank the listings.' }; }
   }
-  if (picks.length && !picks.some((p) => p.reason.includes("Picked by keywords"))) say(`  Gemini picked ${picks.length}${drops.length ? `; rejected ${drops.length}: ${[...new Set(drops)].join('; ')}` : ''}`);
+  if (picks.length && !picks.some((p) => p.unranked)) say(`  Gemini picked ${picks.length}${drops.length ? `; rejected ${drops.length}: ${[...new Set(drops)].join('; ')}` : ''}`);
   picks = [...picks, ...of.soonest(b.kept, want.hackathons)];
 
   say(); say('Reading each pick\'s own page:');
@@ -103,7 +103,7 @@ export async function run({ get = getText, fetchP = fetchPage, gemini = ask, nam
   const final = read.map((p) => {
     const hack = p.item.kind === 'hackathon', f = facts.has(p) ? of.checkPage(facts.get(p), p.text, standing) : { deadline: 'not found', standing: 'not found', detail: '' };
     say(`  ${p.label}${p.note}`); if (!hack) say(`      deadline: ${f.deadline}    class year: ${f.standing}${f.detail ? ` (${f.detail})` : ''}`);
-    return { item: p.item, project: p.project, reason: p.reason, facts: f, id: of.idOf(p.item) };
+    return { item: p.item, project: p.project, reason: p.reason, unranked: p.unranked, facts: f, id: of.idOf(p.item) };
   });
   if (problem) say(`  ! Gemini could not read some pages this time (${problem}); those say "not found".`);
   if (dead.length) { say(); say('Dropped after reading the page:'); for (const d of dead) say(`  - ${d}`); }
@@ -128,7 +128,7 @@ function apply(result) { // a result -> the file as it is now
 }
 export async function live(deps = {}) {
   const state = readState(), now = deps.now || (process.env.NOW ? new Date(process.env.NOW) : new Date());
-  const { list, problem } = await run({ ...deps, live: true, record: state.record, now });
+  const { list, problem } = await run({ ...deps, live: true, record: state.record, waiting: store.waitingForRank(state), now });
   const result = { at: now.toISOString(), kind: process.env.FINDER_SCHEDULED === 'true' ? 'scheduled' : 'manual', problem, items: list.map((p) => store.toItem(p, today())) };
   if (process.env.RESULT_FILE) fs.writeFileSync(process.env.RESULT_FILE, JSON.stringify(result));
   const next = apply(result), out = deps.out || console.log;
