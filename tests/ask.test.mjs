@@ -30,7 +30,7 @@ describe('asking', () => {
   it('answers from your entries, notes and projects, and shows the sources the code knows', async () => {
     const r = await ask('How did I get Skylane to 300 drones?'); assert.equal(r.status, 200);
     assert.equal(r.body.answer, 'You moved Skylane to a grid and reached 300 drones [1].'); assert.equal(r.body.sources.length, 1);
-    const s = r.body.sources[0]; assert.equal(s.n, 1); assert.ok(['entry', 'note', 'project'].includes(s.kind)); assert.ok(s.title);
+    const s = r.body.sources[0]; assert.equal(s.n, 1); assert.ok(['entry', 'note', 'project'].includes(s.kind)); assert.ok(s.title); assert.ok(s.id, 'each source says which entry, note or project it is, so the page can link it to the map');
     assert.equal(prompts.length, 1); assert.equal(prompts[0].key, 'test-key'); assert.match(prompts[0].text, /Grid collision check in Skylane/); assert.match(prompts[0].text, /QUESTION: How did I get Skylane to 300 drones\?/); assert.match(prompts[0].text, /ONLY the numbered sources/);
     assert.equal(mock.writes().length, 0);
   });

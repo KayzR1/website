@@ -266,6 +266,7 @@ function drawEditor() {
   const tabPrev = h('button', { type: 'button', id: 'tab-preview', role: 'tab', 'aria-selected': 'false', onclick: () => tab('preview') }, 'Preview');
   const wrap = h('div', { class: 'editor', 'data-tab': 'edit' },
     h('div', { class: 'bar' }, h('button', { class: 'linklike', type: 'button', onclick: async () => { if (await leaveEditor()) (isPage ? showProjects : showList)(); } }, isPage ? '← Projects' : '← All notes'),
+      ed.kind === 'note' && !isPage ? h('button', { class: 'linklike', type: 'button', onclick: () => showOnMap('note', ed.slug) }, 'On the map') : null,
       h('span', { class: 'meta', id: 'state' })),
     h('div', { class: 'fields' },
       h('div', {}, h('label', { for: 'f-title' }, 'Title'), title),
@@ -437,9 +438,10 @@ async function showProjects() {
   main.replaceChildren(sectionTabs('projects'), h('p', { class: 'meta' }, 'Loading…'));
   let d;
   try { d = await request('/api/projects'); } catch (e) { return main.replaceChildren(sectionTabs('projects'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: showProjects }, 'Try again')); }
-  pj = { sha: d.sha, origin: d.origin, list: d.projects, orig: pjSnap(d.projects), open: new Set(d.projects.filter((p) => p.new).map((p) => p.slug)) };
+  pj = { sha: d.sha, origin: d.origin, list: d.projects, orig: pjSnap(d.projects), open: new Set([...d.projects.filter((p) => p.new).map((p) => p.slug), ...(focusProject ? [focusProject] : [])]) };
   ideasEl = ideasSection(d.ideas);
   drawProjects();
+  if (focusProject) { main.querySelector(`details.proj[data-slug="${CSS.escape(focusProject)}"]`)?.scrollIntoView({ block: 'start' }); focusProject = null; }
 }
 // Write or edit the page that belongs to a project. A new one starts with the four headings and nothing else.
 const PAGE_HEADINGS = ['The problem', 'How it works', 'What broke', "What I'd do differently"];
@@ -464,7 +466,7 @@ function ideasSection(first) {
   const el = h('details', { class: 'entry-detail ideas', id: 'ideas-details' });
   const save = (items, ok) => act(async () => { clearNotices(); const r = await request('/api/projects', { action: 'ideas', sha: cur.sha, ideas: items }); cur = r.ideas; draw(true); if (ok) notice('ok', ok); });
   const title = h('input', { type: 'text', id: 'idea-title', maxlength: cur.limits.title, placeholder: 'A project idea', 'aria-label': 'Idea title', autocomplete: 'off' });
-  const note = h('textarea', { id: 'idea-note', rows: 3, maxlength: cur.limits.note, placeholder: 'What is it, and why? (optional)', 'aria-label': 'Idea note' });
+  const note = h('textarea', { id: 'idea-note', rows: 3, maxlength: cur.limits.note, placeholder: 'Note', 'aria-label': 'Idea note' });
   const add = h('button', { class: 'btn primary', type: 'button', onclick: () => { if (!title.value.trim()) return notice('warn', 'Give the idea a title.'); const items = [{ title: title.value, note: note.value, status: 'idea' }, ...cur.items]; title.value = ''; note.value = ''; save(items, 'Added.'); } }, 'Add idea');
   const row = (it, i) => {
     const sel = h('select', { 'aria-label': `Status of ${it.title}`, onchange: () => save(cur.items.map((x, j) => (j === i ? { ...x, status: sel.value } : x))) }, cur.statuses.map((s) => h('option', { value: s, selected: s === it.status }, STATUS_LABEL[s])));
@@ -480,8 +482,8 @@ function ideasSection(first) {
     const open = keepOpen ? el.open : false;
     el.replaceChildren(h('summary', {}, `Ideas (${cur.items.length})`),
       ...(cur.problem ? [h('p', { class: 'meta' }, cur.problem)] : [
-        h('label', { class: 'story-q', for: 'idea-title' }, 'Add an idea'), title, note, h('div', { class: 'actions' }, add),
-        ...(cur.items.length ? cur.items.map(row) : [h('p', { class: 'meta empty' }, 'No ideas yet.')])]));
+        title, note, h('div', { class: 'actions' }, add),
+        ...(cur.items.length ? cur.items.map(row) : [])]));
     el.open = open;
   };
   draw(false); return el;
@@ -497,7 +499,7 @@ function drawProjects() {
       return h('div', {}, h('label', { for: id }, label), el);
     };
     const nm = h('span', { class: 'nm' }, p.name || p.slug);
-    const d = h('details', { class: `proj${p.hidden ? ' is-hidden' : ''}`, open: pj.open.has(p.slug), ontoggle: () => { d.open ? pj.open.add(p.slug) : pj.open.delete(p.slug); } },
+    const d = h('details', { class: `proj${p.hidden ? ' is-hidden' : ''}`, 'data-slug': p.slug, open: pj.open.has(p.slug), ontoggle: () => { d.open ? pj.open.add(p.slug) : pj.open.delete(p.slug); } },
       h('summary', {}, nm, p.new && h('span', { class: 'badge new' }, 'New'), p.hidden && h('span', { class: 'badge hid' }, 'Hidden'), p.page && h('span', { class: 'badge' }, p.page === 'published' ? 'Page' : 'Page draft')),
       h('div', { class: 'body' },
         field('name', 'Name'), field('url', 'Link'), field('live', 'Live link (optional)'),
@@ -505,6 +507,7 @@ function drawProjects() {
         h('div', { class: 'row page-row' },
           h('span', { class: 'meta' }, p.page === 'published' ? ['Page: ', h('a', { href: `/projects/${p.slug}.html`, target: '_blank', rel: 'noopener' }, `/projects/${p.slug}.html`)] : p.page ? 'Page: draft, not on the site' : 'No page yet'),
           h('span', { class: 'spacer' }),
+          p.hidden ? null : h('button', { class: 'btn', type: 'button', onclick: () => showOnMap('project', p.slug) }, 'On the map'),
           h('button', { class: 'btn', type: 'button', onclick: () => openPage(p) }, p.page ? 'Edit page' : 'Write page')),
         h('div', { class: 'row' },
           h('button', { class: 'btn', type: 'button', disabled: i === 0, 'aria-label': `Move ${p.name} up`, onclick: () => move(i, -1) }, '↑ Up'),
@@ -679,7 +682,7 @@ function searchBox() {
     out.replaceChildren(d.results.length ? h('ul', { class: 'hits' }, d.results.map((r) => h('li', { class: 'hit' },
       h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, r.kind === 'entry' ? TYPE_LABEL[r.type] : KIND[r.kind]), r.date ? h('span', { class: 'meta' }, r.date.length === 10 ? prettyDate(r.date) : r.date) : null, r.repo ? h('span', { class: 'meta' }, r.repo.split('/')[1]) : null),
       r.kind === 'entry' ? h('button', { class: 'linklike', type: 'button', onclick: async () => { if (await leaveDraft()) showLog(r.date.slice(0, 7)); } }, r.title) : h('p', { class: 'entry-title' }, r.title),
-      h('p', { class: 'meta hit-snippet' }, r.snippet)))) : h('p', { class: 'meta' }, 'Nothing found. Every word has to appear, so try fewer words.'));
+      h('p', { class: 'meta hit-snippet' }, r.snippet), h('button', { class: 'linklike', type: 'button', onclick: () => showOnMap(r.kind, r.id) }, 'On the map')))) : h('p', { class: 'meta' }, 'Nothing found. Every word has to appear, so try fewer words.'));
   };
   input.addEventListener('input', () => { clearTimeout(input._t); input._t = setTimeout(go, 300); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(input._t); go(); } });
@@ -690,7 +693,7 @@ function searchBox() {
     askBtn.disabled = true; askBtn.textContent = 'Thinking…'; aout.replaceChildren();
     try {
       const d = await request('/api/ask', { question });
-      aout.replaceChildren(h('p', { class: 'ask-text' }, d.answer), d.sources.length ? h('ul', { class: 'ask-sources' }, d.sources.map((x) => h('li', { class: 'meta' }, `[${x.n}] ${{ entry: 'Log', note: 'Note', project: 'Project' }[x.kind]}${x.date ? ` · ${x.date.length === 10 ? prettyDate(x.date) : x.date}` : ''} · ${x.title}`))) : null);
+      aout.replaceChildren(h('p', { class: 'ask-text' }, d.answer), d.sources.length ? h('ul', { class: 'ask-sources' }, d.sources.map((x) => h('li', { class: 'meta' }, `[${x.n}] ${{ entry: 'Log', note: 'Note', project: 'Project' }[x.kind]}${x.date ? ` · ${x.date.length === 10 ? prettyDate(x.date) : x.date}` : ''} · ${x.title} `, h('button', { class: 'linklike', type: 'button', onclick: () => showOnMap(x.kind, x.id) }, 'On the map')))) : null);
     } catch (e) { aout.replaceChildren(h('p', { class: 'meta' }, e.message)); } finally { if (askBtn.isConnected) { askBtn.disabled = false; askBtn.textContent = 'Ask'; } }
   } }, 'Ask');
   aq.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); askBtn.click(); } });
@@ -767,6 +770,9 @@ function flatBrain(g, pos, reg, pickNode, pickRegion, pickNothing) { // the same
       shapes.forEach((r) => { r.classList.toggle('sel', r.classList.contains(key)); r.classList.toggle('dim', !r.classList.contains(key)); });
     } };
 }
+// "On the map" links from anywhere: the Log tab opens with the map open and that one thing picked.
+let mapTarget = null, focusProject = null;
+async function showOnMap(kind, id) { mapTarget = { kind, id, at: Date.now() }; mapWasOpen = true; await goSection('log'); }
 let mapWasOpen = false; // saving rebuilds the Log tab; the map stays open and loads the new data
 function mapSection() {
   const box = h('div', { class: 'map-box' });
@@ -783,7 +789,7 @@ function mapSection() {
       info.replaceChildren(
         h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, n.kind === 'entry' ? TYPE_LABEL[n.type] : n.kind === 'note' ? 'Note' : 'Project'), h('span', { class: 'meta' }, REGIONS[reg[i]].name), n.date ? h('span', { class: 'meta' }, n.date.length === 10 ? prettyDate(n.date) : n.date) : null),
         h('p', { class: 'entry-title' }, n.label), n.snippet ? h('p', { class: 'meta' }, n.snippet) : null,
-        n.kind === 'entry' ? h('button', { class: 'btn', type: 'button', onclick: async () => { if (await leaveDraft()) showLog(n.date.slice(0, 7)); } }, 'Open in the log') : null,
+        h('button', { class: 'btn', type: 'button', onclick: async () => { if (n.kind === 'entry') { if (await leaveDraft()) showLog(n.date.slice(0, 7)); } else if (n.kind === 'note') { if (await leaveDraft()) openExisting('note', n.id); } else { focusProject = n.id; goSection('projects'); } } }, n.kind === 'entry' ? 'Open in the log' : n.kind === 'note' ? 'Open the note' : 'Open the project'),
         near.length ? h('ul', { class: 'map-near' }, near.map((x) => h('li', {}, h('button', { class: 'linklike', type: 'button', onclick: () => pickNode(x.j) }, g.nodes[x.j].label), h('span', { class: 'meta' }, ` ${WHY[x.kind]}, ${REGIONS[reg[x.j]].name.toLowerCase()}`)))) : h('p', { class: 'meta' }, 'Nothing connects to this yet.'));
     };
     const pickRegion = (key) => {
@@ -807,6 +813,11 @@ function mapSection() {
     } catch { board = null; }
     if (!board) { const flat = flatBrain(g, pos, reg, pickNode, pickRegion, () => { if (view) pickNothing(); }); view = flat; box.replaceChildren(flat.el); }
     box.append(...[tools, chips, info, h('p', { class: 'meta map-key' }, `${g.nodes.length} things, ${g.edges.length} connections. ${tools ? 'Drag to turn it, pinch to zoom, tap a dot.' : 'Tap a region or a dot.'}`)].filter(Boolean));
+    const want = mapTarget; mapTarget = null; // sent here by an "On the map" link
+    if (want && Date.now() - want.at < 15000) {
+      const i = g.nodes.findIndex((n) => n.kind === want.kind && n.id === want.id);
+      if (i >= 0) { pickNode(i); el.scrollIntoView({ block: 'start' }); } else notice('warn', 'That is not on the map: it shows your 120 newest log entries, published notes and your projects.');
+    }
   };
   const load = async () => {
     loaded = true; box.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
@@ -881,6 +892,7 @@ function entryCard(e) {
     e.links.length ? h('p', { class: 'entry-links' }, e.links.map((l, i) => h('a', { href: l, target: '_blank', rel: 'noopener' }, e.links.length > 1 ? `Link ${i + 1}` : 'Link'))) : null,
     h('div', { class: 'entry-actions' },
       h('button', { class: 'btn', type: 'button', onclick: () => { log.edit = e.id; drawLog(); } }, 'Edit'),
+      h('button', { class: 'btn', type: 'button', onclick: () => showOnMap('entry', e.id) }, 'On the map'),
       h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox('Delete this entry? It is hidden here and the daily capture will not add it back.', 'Delete')) act(async () => { clearNotices(); const r = await request('/api/memory', { action: 'delete', month: log.month, sha: log.sha, id: e.id }); log.sha = r.sha; log.entries = r.entries; drawLog(); }); } }, 'Delete')));
 }
 function editCard(e) {

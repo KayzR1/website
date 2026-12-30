@@ -56,6 +56,8 @@ Under Ask, **Map of connections** draws your memory as a 3D hologram brain made 
 
 ### Ask my memory
 
+**On the map.** Everything links to the map of connections. Log entries, search results, Ask sources, notes (in the editor) and projects each have an "On the map" link that opens the map with that one thing picked and its connections listed. From the map, "Open in the log", "Open the note" or "Open the project" goes back to the thing itself.
+
 **Project ideas.** At the bottom of the Projects tab, "Ideas" keeps the projects you want to build: a title, an optional note, and a status (Idea, Building, Parked, Done), newest first. Each change saves at once to `memory/ideas.json` in the private drafts repo (`action: "ideas"` in `api/projects.js`, validated in `api/_lib/ideas-format.js`), so they never appear on the public site.
 
 **Your timezone.** Every date the memory writes or compares is a calendar day in your timezone, set once as `timezone` in `scripts/config.json` (currently `America/New_York`), not in UTC: GitHub entries are dated by your day (`api/_lib/localday.js`), the weekly summaries and the story check count weeks and windows in it, the Log form and the start-of-day brief use the date on your device. Only the schedule of the daily job (06:41 UTC, about 1:41 am here) is in UTC.

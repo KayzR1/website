@@ -73,6 +73,6 @@ module.exports = async function handler(req, res) {
       throw new ApiError(502, 'gemini', 'Gemini did not answer this time. Try again in a moment.');
     }
     // the sources shown are the ones the code knows, never text the model wrote
-    return json(res, 200, { answer: out.answer, sources: out.used.map((n) => ({ n, kind: src[n - 1].kind, title: src[n - 1].title, date: src[n - 1].date || null, repo: src[n - 1].repo || null })) });
+    return json(res, 200, { answer: out.answer, sources: out.used.map((n) => ({ n, kind: src[n - 1].kind, id: src[n - 1].id, title: src[n - 1].title, date: src[n - 1].date || null, repo: src[n - 1].repo || null })) });
   } catch (e) { fail(res, e); }
 };
