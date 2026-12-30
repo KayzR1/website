@@ -13,7 +13,7 @@ export function dueRow(e, now) {
   return { name: e.name, what, when: word, overdue: n < 0, view: VIEW[e.group] || (e.kind === 'followup' ? 'jobs' : 'hackathons'), id: e.id, act: e.act || null, to: e.to || null, was: e.was || e.name, prev: e.prev || null };
 }
 
-export function createToday({ h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, rescue, openPipeline, openMenu, openNew, openPosts = () => {}, openNotes = () => {}, queueFit, mark }) {
+export function createToday({ mountBrain = () => {}, h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, rescue, openPipeline, openMenu, openNew, openPosts = () => {}, openNotes = () => {}, queueFit, mark }) {
   let st = null; // the open screen: { draft: { text, date, restored }, box, sections, n: the newest load }
   const mac = /Mac/.test(navigator.platform);
 
@@ -138,7 +138,8 @@ export function createToday({ h, main, request, act, notice, clearNotices, today
     main.replaceChildren(h('div', { class: 'today' },
       h('div', { class: 'screen-head' }, h('div', {}, h('h1', {}, 'Today'), h('p', { class: 'meta screen-date' }, h('span', { class: 'd-short' }, short), h('span', { class: 'd-long' }, long))),
         h('div', { class: 'screen-tools' }, h('button', { type: 'button', class: 'linklike refresh-small', onclick: () => { clearNotices(); load(); } }, 'Refresh'), h('button', { type: 'button', class: 'menu-btn', id: 'menu-open', 'aria-label': 'Menu', onclick: openMenu }, h('span', { 'aria-hidden': 'true' }, '•••')))),
-      wrap, sections));
+      wrap, sections, h('div', { class: 't-brain' })));
+    mountBrain(main.querySelector('.t-brain')); // the brain beside the lists on a Mac (admin/today-brain.mjs)
     st = { draft, box, sections, answer, askBtn, turns: [], root: main.firstChild, n: st ? st.n : 0 };
     refresh(); queueFit();
     load(); // the sections fill in when the brief arrives; the box is usable at once

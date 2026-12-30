@@ -7,6 +7,7 @@ import { createPipeline } from '/admin/pipeline.mjs';
 import { createNotify } from '/admin/notify.mjs';
 import { createShell, menuScreen, postsWaiting } from '/admin/shell.mjs';
 import { createToday } from '/admin/today.mjs';
+import { createTodayBrain } from '/admin/today-brain.mjs';
 import { createNew } from '/admin/new.mjs';
 import { createSearch } from '/admin/search.mjs';
 import { slugify, ideaDraft } from '/admin/idea.mjs';
@@ -772,7 +773,15 @@ const notify = createNotify({ h, request, act, notice, clearNotices });
 const speech = window.SpeechRecognition || window.webkitSpeechRecognition;
 const showMenu = menuScreen({ h, main, request, go: (name) => goSection(name), signOut, notifyState: () => notify.state() });
 const showNotifications = () => { main.replaceChildren(h('div', { class: 'screen-head' }, h('h1', {}, 'Notifications')), notify.section()); };
-const todayScreen = createToday({ h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, queueFit, mark,
+// What the brain shows, read without waiting its turn behind other requests or holding them up, so a save is never kept waiting by it. Only a session that has to be renewed first goes the usual way.
+async function quietGraph(fresh) {
+  if (!fresh && graph && Date.now() - graph.at < 600000) return graph.data;
+  const r = await once('/api/links', {}), data = r.status === 200 ? r.data : await request('/api/links');
+  graph = { at: Date.now(), data }; return data;
+}
+const todayBrain = createTodayBrain({ h, prettyDate, graph: quietGraph, regions: (g) => layout(g.nodes, g.edges).reg, open: (n) => openHit(n),
+  flat: (g, onNode, onClear) => { const { pos, reg } = layout(g.nodes, g.edges); return flatBrain(g, pos, reg, onNode, onClear, onClear); } });
+const todayScreen = createToday({ mountBrain: todayBrain.mount, h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, queueFit, mark,
   rescue: { read: () => { try { const r = JSON.parse(sessionStorage.getItem(RESCUE_TODAY) || 'null'); return r && typeof r.text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r : null; } catch { return null; } }, clear: clearRescueToday },
   openPipeline: (view) => goSection('pipeline', view), openMenu: () => goSection('menu'), openNew: () => goSection('new'), openPosts: () => goSection('posts'), openNotes: () => goSection('notes') });
 const newScreen = createNew({ h, main, request, notice, clearNotices, fail, mark, go: (name) => goSection(name), findNow: (...a) => findNow(...a) });

@@ -532,6 +532,22 @@ test('Pipeline: a follow-up due within a week has Followed up on its row; it mov
   await page.locator('.notice.ok').getByRole('button', { name: 'Undo' }).click(); await row.locator('.pipe-step').waitFor(); assert.equal(await row.locator('.pipe-when').innerText(), before); await ctx.close();
 });
 
+test('Today brain: which dots a project, a saved entry and an answer light', async () => {
+  const { dotsFor } = await import('../admin/today-brain.mjs');
+  const nodes = [{ kind: 'project', id: 'sky', repo: 'KayzR1/Skylane' }, { kind: 'entry', id: 'a', repo: 'KayzR1/skylane' }, { kind: 'entry', id: 'b', repo: null }, { kind: 'note', id: 'a', repo: null }];
+  assert.deepEqual(dotsFor(nodes, { kind: 'project', repo: 'skylane' }), [0, 1]); assert.deepEqual(dotsFor(nodes, { kind: 'project', repo: '' }), []);
+  assert.deepEqual(dotsFor(nodes, { kind: 'saved', id: 'a' }), [1]); assert.deepEqual(dotsFor(nodes, { kind: 'sources', sources: [{ kind: 'note', id: 'a' }] }), [3]); assert.deepEqual(dotsFor(nodes, null), []);
+});
+test('Today brain: beside the lists on a wide screen only, and a slow or failed read of it never holds up a save', { skip }, async () => {
+  const count = async (vp, opts) => { seed(); const { page, ctx } = await open(vp, opts); let n = 0; page.on('request', (r) => { if (/\/api\/links|brain\.bin/.test(r.url())) n++; }); await page.reload(); await page.waitForSelector('.t-sec'); await page.waitForTimeout(600); const shown = await page.locator('.t-brain').isVisible(); await ctx.close(); return [n > 0, shown]; };
+  assert.deepEqual(await count(PHONE, { mobile: true }), [false, false]); assert.deepEqual(await count({ width: 1100, height: 800 }), [false, false]);
+  seed(); const { page, ctx } = await open(MAC); await page.waitForSelector('.tb-stage canvas, .tb-stage svg');
+  let free; const held = new Promise((r) => { free = r; }); await page.route('**/api/links', async (r) => { await held; await r.fulfill({ status: 502, json: { error: 'x', message: 'down' } }); });
+  await page.reload(); await page.waitForSelector('.t-sec'); await page.fill('#log-text', 'Saved while the brain loads'); await page.click('#log-save'); await page.waitForSelector('.notice.ok');
+  assert.ok(dailyOf().some((e) => e.detail === 'Saved while the brain loads')); free(); await page.waitForTimeout(300);
+  assert.equal(await page.locator('.notice.err, .notice.error').count(), 0); assert.ok(await page.locator('.t-due').isVisible()); await ctx.close();
+});
+
 test('Log: weeks with their summary on top; Add takes a daily log for another day, or a titled entry', { skip }, async () => {
   seed(); const mon = (() => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return ymd(d); })();
   mock.put('drafts', `memory/${month}.json`, mf.serializeMonth([E({ id: 'aa1', title: 'Built the grid', date: day }), E({ id: `week:${mon}`, type: 'week', title: 'The week of the grid', facts: ['Built it.'], date: day, source: 'auto' })]));
