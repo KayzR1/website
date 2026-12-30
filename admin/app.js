@@ -438,6 +438,7 @@ async function showProjects() {
   let d;
   try { d = await request('/api/projects'); } catch (e) { return main.replaceChildren(sectionTabs('projects'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: showProjects }, 'Try again')); }
   pj = { sha: d.sha, origin: d.origin, list: d.projects, orig: pjSnap(d.projects), open: new Set(d.projects.filter((p) => p.new).map((p) => p.slug)) };
+  ideasEl = ideasSection(d.ideas);
   drawProjects();
 }
 // Write or edit the page that belongs to a project. A new one starts with the four headings and nothing else.
@@ -454,6 +455,36 @@ async function copyText(t) {
   const ta = h('textarea', { class: 'offscreen', readonly: true, 'aria-hidden': 'true' }); ta.value = t; document.body.append(ta); ta.select();
   let ok = false; try { ok = document.execCommand('copy'); } catch { /* not allowed */ }
   ta.remove(); return ok;
+}
+// Project ideas, kept in the private drafts repo. Every change saves at once, so there is nothing unsaved to lose. The element is built
+// once per visit and reused each time the Projects tab redraws.
+let ideasEl = null;
+function ideasSection(first) {
+  let cur = first; const STATUS_LABEL = { idea: 'Idea', building: 'Building', parked: 'Parked', done: 'Done' };
+  const el = h('details', { class: 'entry-detail ideas', id: 'ideas-details' });
+  const save = (items, ok) => act(async () => { clearNotices(); const r = await request('/api/projects', { action: 'ideas', sha: cur.sha, ideas: items }); cur = r.ideas; draw(true); if (ok) notice('ok', ok); });
+  const title = h('input', { type: 'text', id: 'idea-title', maxlength: cur.limits.title, placeholder: 'A project idea', 'aria-label': 'Idea title', autocomplete: 'off' });
+  const note = h('textarea', { id: 'idea-note', rows: 3, maxlength: cur.limits.note, placeholder: 'What is it, and why? (optional)', 'aria-label': 'Idea note' });
+  const add = h('button', { class: 'btn primary', type: 'button', onclick: () => { if (!title.value.trim()) return notice('warn', 'Give the idea a title.'); const items = [{ title: title.value, note: note.value, status: 'idea' }, ...cur.items]; title.value = ''; note.value = ''; save(items, 'Added.'); } }, 'Add idea');
+  const row = (it, i) => {
+    const sel = h('select', { 'aria-label': `Status of ${it.title}`, onchange: () => save(cur.items.map((x, j) => (j === i ? { ...x, status: sel.value } : x))) }, cur.statuses.map((s) => h('option', { value: s, selected: s === it.status }, STATUS_LABEL[s])));
+    const edit = h('button', { class: 'btn', type: 'button', onclick: () => {
+      const t = h('input', { type: 'text', maxlength: cur.limits.title, 'aria-label': 'Title' }), n = h('textarea', { rows: 4, maxlength: cur.limits.note, 'aria-label': 'Note' }); t.value = it.title; n.value = it.note;
+      box.replaceChildren(t, n, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', onclick: () => save(cur.items.map((x, j) => (j === i ? { ...x, title: t.value, note: n.value } : x)), 'Saved.') }, 'Save'), h('button', { class: 'btn', type: 'button', onclick: () => draw(true) }, 'Cancel')));
+    } }, 'Edit');
+    const del = h('button', { class: 'btn', type: 'button', onclick: async () => { if (await confirmBox(`Delete "${it.title}"?`, 'Delete')) save(cur.items.filter((_, j) => j !== i), 'Deleted.'); } }, 'Delete');
+    const box = h('div', { class: 'entry' }, h('p', { class: 'entry-title' }, it.title), it.note ? h('p', { class: 'idea-note' }, it.note) : null, h('p', { class: 'meta' }, `Added ${prettyDate(it.added)}`), h('div', { class: 'actions' }, sel, edit, del));
+    return box;
+  };
+  const draw = (keepOpen) => {
+    const open = keepOpen ? el.open : false;
+    el.replaceChildren(h('summary', {}, `Ideas (${cur.items.length})`),
+      ...(cur.problem ? [h('p', { class: 'meta' }, cur.problem)] : [
+        h('label', { class: 'story-q', for: 'idea-title' }, 'Add an idea'), title, note, h('div', { class: 'actions' }, add),
+        ...(cur.items.length ? cur.items.map(row) : [h('p', { class: 'meta empty' }, 'No ideas yet.')])]));
+    el.open = open;
+  };
+  draw(false); return el;
 }
 function drawProjects() {
   const L = pj.list;
@@ -508,7 +539,8 @@ function drawProjects() {
       h('button', { class: 'btn', type: 'button', onclick: async () => { if (!pjDirty() || await confirmBox('Reload and lose your unsaved changes?', 'Reload')) showProjects(); } }, 'Refresh'))),
     ...(newCount > 0 ? [h('p', { class: 'meta' }, `${newCount} new from the sync. Read the blurbs, fix anything, then click Reviewed and Save.`)] : []), // replaceChildren would print a bare false
     L.length ? h('div', { class: 'projects' }, L.map(card)) : h('p', { class: 'empty' }, 'No projects.'),
-    h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', onclick: saveProjects }, 'Save changes'), h('span', { class: 'spacer' }), stateEl));
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', onclick: saveProjects }, 'Save changes'), h('span', { class: 'spacer' }), stateEl),
+    ideasEl);
   state(); queueFit();
 }
 const saveProjects = () => act(async () => {
