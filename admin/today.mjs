@@ -22,6 +22,7 @@ export function createToday({ h, main, request, act, notice, clearNotices, today
     const mine = ++st.n; st.sections.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
     let b; try { b = await request(`/api/memory?brief=1&today=${today()}`); } catch (e) { if (st && mine === st.n) st.sections.replaceChildren(h('p', { class: 'meta' }, e.message), h('button', { class: 'btn', type: 'button', onclick: load }, 'Try again')); return; }
     if (!st || mine !== st.n) return;
+    window.dispatchEvent(new CustomEvent('cortex:new-count', { detail: b.fresh ? b.fresh.count : 0 })); // the New tab's badge
     if (b.limits && b.limits.detail) st.box.maxLength = b.limits.detail;
     const parts = sections(b); st.root.classList.toggle('has-due', parts.some((p) => p.classList.contains('t-due')));
     st.sections.replaceChildren(...parts);

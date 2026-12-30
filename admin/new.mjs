@@ -26,8 +26,8 @@ export function createNew({ h, main, request, notice, clearNotices, fail, mark, 
 
   function draw(d) {
     const countEl = h('span', { class: 'n-count' }, d.count ? String(d.count) : ''), working = new Set();
-    st = { left: d.count, countEl };
-    const setLeft = (k) => { st.left = k; countEl.textContent = k ? String(k) : ''; };
+    st = { left: d.count, countEl }; window.dispatchEvent(new CustomEvent('cortex:new-count', { detail: d.count }));
+    const setLeft = (k) => { st.left = k; countEl.textContent = k ? String(k) : ''; window.dispatchEvent(new CustomEvent('cortex:new-count', { detail: k })); };
     const find = h('button', { type: 'button', class: 'btn', id: 'find-now', onclick: (ev) => findNow(ev.currentTarget, 'Find now', async () => { const before = new Set(d.items.map((i) => i.id)); const r = await load(true); if (!r) return ''; if (r.run && r.run.problem) return ''; const k = r.items.filter((i) => !before.has(i.id)).length; return k ? `${k} new.` : 'Nothing new.'; }) }, 'Find now');
     const list = h('ul', { class: 'n-list' });
     const paint = (li, it, state) => {

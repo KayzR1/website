@@ -110,7 +110,7 @@ test('ticking a to-do on Today finishes it in the marks file and removes the row
 
 test('iPhone: three tabs at the bottom, Menu from Today with the Website and Cortex groups, and every old screen reachable', { skip }, async () => {
   seed(); const { page, ctx } = await open(PHONE, { mobile: true });
-  assert.deepEqual(await page.locator('#tabbar .tab').allInnerTexts(), ['Today', 'Pipeline', 'Search']);
+  assert.deepEqual((await page.locator('#tabbar .tab').allInnerTexts()).map((t) => t.replace(/\s*\d+\+?$/, '')), ['Today', 'Pipeline', 'New', 'Search']);
   assert.equal(await page.locator('#side').isVisible(), false);
   assert.equal(await page.locator('#tabbar .tab[aria-current=page]').innerText(), 'Today');
   await page.locator('#menu-open').click(); await page.waitForSelector('.m-list');
@@ -167,7 +167,7 @@ test('Search is its own screen: one box with a Filter control, All log entries a
 test('Mac: a sidebar with a search box, Today, Pipeline, Log, the Website group, Notifications and Sign out; no bottom bar, no refresh button except the one on Pipeline', { skip }, async () => {
   seed(); const { page, ctx } = await open(MAC);
   assert.equal(await page.locator('#tabbar').isVisible(), false);
-  assert.deepEqual(await page.locator('#side .side-item').allInnerTexts(), ['Today', 'Pipeline', 'Ask and map', 'Log', 'Notes', 'Projects', 'Posts', 'Home page text', 'Notifications', 'Sign out']);
+  assert.deepEqual((await page.locator('#side .side-item').allInnerTexts()).map((t) => t.replace(/\s*\d+\+?$/, '')), ['Today', 'Pipeline', 'New', 'Ask and map', 'Log', 'Notes', 'Projects', 'Posts', 'Home page text', 'Notifications', 'Sign out']);
   assert.equal(await page.locator('#side .side-title').innerText(), 'Website');
   assert.equal(await page.locator('.refresh-small, #menu-open').first().isVisible(), false);
   assert.match(await page.locator('#side-search').innerText(), /Search or ask\s*(⌘K|Ctrl K)/);
@@ -404,7 +404,7 @@ test('Today shows New after Due soon: the first item and "See all 4"; one item h
   assert.deepEqual(await page.locator('.t-sec h2').allInnerTexts(), ['Due soon', 'New', 'Still open', 'Blocked on', 'Where you left off']);
   assert.equal(await page.locator('#new-first .t-name').innerText(), 'Orbit Robotics 1'); assert.equal(await page.locator('#new-first .t-sub').innerText(), 'Simulation intern, remote in the US'); assert.equal(await page.locator('#new-all').innerText(), 'See all 4');
   await page.locator('#new-first').click(); await page.waitForSelector('.new-screen .n-item'); assert.equal(await page.locator('.n-item').count(), 4);
-  assert.equal(await page.locator('#tabbar .tab[aria-current=page]').innerText(), 'Today', 'New belongs to Today in the bottom bar');
+  assert.match(await page.locator('#tabbar .tab[aria-current=page]').innerText(), /New/, 'the New screen lights the New tab');
   await page.locator('#new-back').click(); await page.waitForSelector('.today');
   seedOpps([opp(1)]); await page.getByRole('button', { name: 'Refresh' }).click(); await page.waitForFunction(() => document.querySelector('#new-first') && !document.querySelector('#new-all'));
   seedOpps([]); await page.getByRole('button', { name: 'Refresh' }).click(); await page.waitForFunction(() => !document.querySelector('.t-new') && document.querySelector('.t-due'));

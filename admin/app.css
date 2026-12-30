@@ -546,3 +546,12 @@ dialog.palette[open] { display:flex; flex-direction:column; }
   .n-actions .btn { min-width:7.5rem; }
 }
 /* end step 6: new */
+
+/* the New tab: a count of finds waiting */
+.nbadge { display:inline-block; min-width:20px; padding:0 6px; font-size:.78rem; font-weight:600; line-height:20px; text-align:center; background:var(--ink); color:var(--bg); }
+.nbadge[hidden] { display:none; }
+.tab-ico { position:relative; }
+.tab .nbadge { position:absolute; top:-6px; left:calc(50% + 6px); }
+.side-item .nbadge { float:right; margin-top:11px; }
+.side-item[aria-current=page] .nbadge { background:var(--bg); color:var(--ink); }
+

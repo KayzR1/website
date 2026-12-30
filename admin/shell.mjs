@@ -9,9 +9,10 @@ const ICONS = {
   today: () => icon(['circle', { cx: 12, cy: 12, r: 4 }], ['path', { d: 'M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4' }]),
   pipeline: () => icon(['path', { d: 'M5 7h14M5 12h14M5 17h9' }]),
   search: () => icon(['circle', { cx: 11, cy: 11, r: 6 }], ['path', { d: 'm16 16 4.5 4.5' }]),
+  new: () => icon(['path', { d: 'M4 13 6 6h12l2 7v5H4zM4 13h5l1 2h4l1-2h5' }]), // an inbox tray
 };
 // Where each screen sits in the frame: the bottom-bar tab that is lit, and whether a phone shows "Menu" above it to get back.
-const TAB_OF = { today: 'today', menu: 'today', new: 'today', pipeline: 'pipeline', search: 'search' };
+const TAB_OF = { today: 'today', menu: 'today', new: 'new', pipeline: 'pipeline', search: 'search' };
 const FROM_MENU = ['notes', 'projects', 'home', 'posts', 'log', 'notifications'];
 
 export function createShell({ h, go, signOut, openSearch }) {
@@ -27,12 +28,14 @@ export function createShell({ h, go, signOut, openSearch }) {
   side.replaceChildren(
     h('button', { type: 'button', class: 'side-name', onclick: () => go('today') }, 'Cortex'),
     h('div', { class: 'side-search' }, q),
-    group('', item('side-item', 'today', 'Today'), item('side-item', 'pipeline', 'Pipeline'), item('side-item', 'search', 'Ask and map'), item('side-item', 'log', 'Log')), // Search is the screen with Ask, All log entries and the Map
+    group('', item('side-item', 'today', 'Today'), item('side-item', 'pipeline', 'Pipeline'), item('side-item', 'new', 'New', h('span', { class: 'nbadge', hidden: true, 'data-new-badge': '' })), item('side-item', 'search', 'Ask and map'), item('side-item', 'log', 'Log')), // Search is the screen with Ask, All log entries and the Map
     group('Website', item('side-item', 'notes', 'Notes'), item('side-item', 'projects', 'Projects'), item('side-item', 'posts', 'Posts'), item('side-item', 'home', 'Home page text')),
     h('div', { class: 'side-foot' }, who, item('side-item', 'notifications', 'Notifications'), h('button', { type: 'button', class: 'side-item', id: 'signout', onclick: signOut }, 'Sign out')));
 
   // ---- bottom bar (below 900px)
-  for (const [screen, label] of [['today', 'Today'], ['pipeline', 'Pipeline'], ['search', 'Search']]) tabbar.append(item('tab', screen, h('span', { class: 'tab-ico' }, ICONS[screen]()), h('span', { class: 'tab-label' }, label)));
+  for (const [screen, label] of [['today', 'Today'], ['pipeline', 'Pipeline'], ['new', 'New'], ['search', 'Search']]) tabbar.append(item('tab', screen, h('span', { class: 'tab-ico' }, ICONS[screen](), screen === 'new' ? h('span', { class: 'nbadge', hidden: true, 'data-new-badge': '' }) : null), h('span', { class: 'tab-label' }, label)));
+  // how many finds are waiting, shown on the New tab and the sidebar entry (Today and the New screen report it)
+  window.addEventListener('cortex:new-count', (ev) => { const k = Number(ev.detail) || 0; for (const b of document.querySelectorAll('[data-new-badge]')) { b.textContent = k > 99 ? '99+' : String(k); b.hidden = !k; } });
 
   // ---- keyboard: the bar gets out of the way while a phone's keyboard is up (the screen got much shorter while a text box has the cursor)
   const coarse = window.matchMedia('(pointer: coarse)'), vv = window.visualViewport, cls = document.body.classList;
