@@ -463,3 +463,25 @@ dialog.palette[open] { display:flex; flex-direction:column; }
 /* focus rings in the shell: thin and dark like the rest of Cortex, not the blue accent */
 .side-item:focus-visible, .side-name:focus-visible, .side-search-btn:focus-visible, .tab:focus-visible, .m-row:focus-visible { outline:2px solid var(--ink); outline-offset:-3px; }
 .side-item[aria-current=page]:focus-visible, .tab[aria-current=page]:focus-visible { outline-color:var(--bg); outline-offset:-5px; }
+
+/* step 4: details panel */
+@media (min-width:1200px) {
+  .stage:has(.pipe-split) { max-width:1400px; }
+  .pipe-split { display:grid; grid-template-columns:minmax(0, 1fr) 21rem; column-gap:40px; align-items:start; }
+  .pipe-side { display:flex; flex-direction:column; position:sticky; top:0; height:100dvh; margin:-30px 0 0; padding:30px 0 22px 28px; border-left:1px solid var(--line); overflow-y:auto; }
+  .pipe-side-body { flex:1 1 auto; }
+  .pipe-side-name { margin:0; font-size:1.5rem; font-weight:600; letter-spacing:-.02em; line-height:1.15; overflow-wrap:anywhere; }
+  .pipe-side-role { margin:.3em 0 0; font-size:1.05rem; }
+  .pipe-side .actions { margin:16px 0 18px; }
+  .pipe-side .actions select { flex:1 1 7rem; }
+  .pipe-fields { display:grid; grid-template-columns:5.5rem minmax(0, 1fr); gap:10px 12px; margin:0 0 18px; }
+  .pipe-fields dt { color:var(--muted); }
+  .pipe-fields dd { margin:0; font-weight:500; overflow-wrap:anywhere; }
+  .pipe-side h3 { margin:0 0 6px; font-size:1rem; font-weight:400; color:var(--muted); }
+  .pipe-notes-box { min-height:5rem; padding:10px 12px; background:var(--surface); border:1px solid var(--line); }
+  .pipe-keys { display:flex; flex-wrap:wrap; gap:6px 18px; margin:18px 0 0; color:var(--muted); font-size:.9375rem; }
+  .pipe-head:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  .pipe.open > .pipe-head { background:rgba(26,25,22,.1); }
+  .pipe-closed { margin-top:1.2em; }
+}
+/* end step 4: details panel */
