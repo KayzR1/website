@@ -12,5 +12,17 @@
   "notify": {
     "awakeFrom": 8,
     "awakeUntil": 21
+  },
+  "opportunities": {
+    "season": "Summer 2027",
+    "maxPostedDays": 21,
+    "exclude": [],
+    "maxItems": 8,
+    "maxPerKind": 4,
+    "rank": {
+      "internships": 12,
+      "hackathons": 6
+    },
+    "candidates": 300
   }
 }

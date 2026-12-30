@@ -1,0 +1,88 @@
+// The Opportunity finder, DRY RUN: it reads two public listing feeds (SimplifyJobs internships, MLH hackathons), filters them, has Gemini rank the
+// survivors by number, reads each pick's own page, and PRINTS the list with how many each filter removed and why. It writes nothing: not the Pipeline
+// sheet, not the drafts repo, no notification, no file. It reads the Pipeline only to skip what is already in it.
+// Run: node scripts/memory/find.mjs        Env: GEMINI_API_KEY; optional PIPELINE_NAMES_FILE (json) or GOOGLE_SERVICE_ACCOUNT_JSON + PIPELINE_SHEET_ID;
+//      FINDER_GRAD_YEAR (required: your graduation year); SIMPLIFY_URL, MLH_URL (tests); NOW=ISO (tests)
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { generateJson, replyJson } from '../gemini.mjs';
+import { fetchPage } from './opps-fetch.mjs';
+
+const require = createRequire(import.meta.url);
+const of = require('../../api/_lib/opps-format.js');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8')), opt = cfg.opportunities;
+// the graduation year is a setting of yours, kept out of this public repository: FINDER_GRAD_YEAR in the private workflow
+const standingOf = () => { const gradYear = Number(process.env.FINDER_GRAD_YEAR); if (!Number.isInteger(gradYear)) throw new Error('Set FINDER_GRAD_YEAR (your graduation year) in the environment.'); return { gradYear, seasonYear: Number(/\d{4}/.exec(opt.season)[0]) }; };
+const SIMPLIFY = 'https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/dev/.github/scripts/listings.json', MLH = 'https://www.mlh.com/seasons/2027/events';
+
+const getText = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(90000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); };
+// the public descriptions of the projects shown on the site: all that is ever sent to Gemini about you
+const projectsOf = () => (JSON.parse(fs.readFileSync(path.join(root, 'projects.json'), 'utf8')).projects || []).filter((p) => !p.hidden && p.website).map((p) => ({ name: p.name, about: of.plain(p.website, 220) }));
+
+// what is already in the Pipeline: { jobs: [names], hackathons: [{ name, year }] }
+async function pipelineNames() {
+  if (process.env.PIPELINE_NAMES_FILE) return JSON.parse(fs.readFileSync(process.env.PIPELINE_NAMES_FILE, 'utf8'));
+  const c = { sheetKey: process.env.GOOGLE_SERVICE_ACCOUNT_JSON, sheetId: process.env.PIPELINE_SHEET_ID, googleApi: 'https://sheets.googleapis.com', googleToken: 'https://oauth2.googleapis.com/token' };
+  const sheet = require('../../api/_lib/pipeline-sheet.js'); if (sheet.setup(c).length) return null;
+  const items = (await sheet.read(c)).items;
+  return { jobs: items.filter((i) => i.group !== 'hackathons').map((i) => i.name), hackathons: items.filter((i) => i.group === 'hackathons').map((i) => ({ name: i.name, year: (i.starts || '').slice(0, 4) })) };
+}
+
+const rankSchema = { type: 'OBJECT', properties: { picks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, project: { type: 'STRING' }, reason: { type: 'STRING' } }, required: ['n', 'project', 'reason'] } } }, required: ['picks'] };
+const q = { type: 'OBJECT', properties: { value: { type: 'STRING' }, quote: { type: 'STRING' } } };
+const pageSchema = { type: 'OBJECT', properties: { deadline: q, standing: { type: 'OBJECT', properties: { list: { type: 'ARRAY', items: { type: 'STRING' } }, gradYears: { type: 'ARRAY', items: { type: 'INTEGER' } }, quote: { type: 'STRING' } } } } };
+const ask = async (prompt, schema, what) => (await generateJson({ models: cfg.geminiModels, prompt, schema, what, parse: (j) => replyJson(j) })).value;
+
+// -> the printed report as lines (and the final list), never any write
+export async function run({ get = getText, fetchP = fetchPage, gemini = ask, names = pipelineNames, projects = projectsOf, now = process.env.NOW ? new Date(process.env.NOW) : new Date(), out = console.log } = {}) {
+  const standing = standingOf(), today = now.toISOString().slice(0, 10), nowSec = Math.floor(now / 1000), say = (s = '') => out(s);
+  say('DRY RUN: nothing is written, saved or sent.'); say();
+  const [sRaw, mRaw] = await Promise.allSettled([get(process.env.SIMPLIFY_URL || SIMPLIFY).then(JSON.parse), get(process.env.MLH_URL || MLH)]);
+  const failed = [sRaw.status === 'rejected' && 'SimplifyJobs', mRaw.status === 'rejected' && 'MLH'].filter(Boolean);
+  const intern = sRaw.status === 'fulfilled' ? of.fromSimplify(sRaw.value) : [], hacks = mRaw.status === 'fulfilled' ? of.fromMlh(mRaw.value) : [];
+  say(`Sources: SimplifyJobs ${intern.length} internships, MLH ${hacks.length} hackathons${failed.length ? `. COULD NOT READ: ${failed.join(', ')}` : ''}`);
+  if (failed.length === 2) throw new Error('Neither source could be read.');
+  let known = null; try { known = await names(); } catch (e) { say(`(Could not read the Pipeline: ${e.message || 'unknown'}. Nothing was skipped for being already in it.)`); }
+  if (!known) say('(The Pipeline was not read, so nothing is skipped for being already in it.)');
+  const kj = known ? known.jobs : [], kh = known ? known.hackathons : [];
+
+  const a = of.narrowInternships(intern, kj, opt, nowSec), b = of.narrowHackathons(hacks, kh, opt, today);
+  say(); say(`Internships: ${intern.length} in the feed`); for (const s of a.steps) say(`  - ${String(s.removed).padStart(6)}  ${s.why}`); say(`  = ${a.kept.length} left`);
+  say(); say(`Hackathons: ${hacks.length} on the page`); for (const s of b.steps) say(`  - ${String(s.removed).padStart(6)}  ${s.why}`); say(`  = ${b.kept.length} left`);
+  const cand = a.kept.sort((x, y) => y.posted - x.posted).slice(0, opt.candidates); if (a.kept.length > cand.length) say(`  (only the ${cand.length} newest internships are sent to Gemini)`);
+  if (!cand.length && !b.kept.length) { say(); say('Nothing left to rank.'); return { list: [] }; }
+
+  const proj = projects(), want = opt.rank;
+  say(); say(`Ranking: ${cand.length + b.kept.length} listings and ${proj.length} public project descriptions go to Gemini, nothing else.`);
+  const reply = await gemini(of.rankPrompt(proj, cand, b.kept, want), rankSchema, 'ranking');
+  const { picks, drops } = of.checkPicks(reply, proj, cand, b.kept, want);
+  say(`  Gemini picked ${picks.length}${drops.length ? `; rejected ${drops.length}: ${[...new Set(drops)].join('; ')}` : ''}`);
+
+  say(); say('Reading each pick\'s own page:');
+  const final = [], dead = [];
+  for (const p of picks) {
+    const x = p.item, page = await fetchP(x.link), text = page.html ? of.pageText(page.html) : '';
+    const label = `${x.kind === 'hackathon' ? 'Hackathon' : 'Internship'}: ${x.name}${x.role ? ` - ${x.role}` : ''}`;
+    if (page.status === 404 || page.status === 410) { dead.push(`${label} (link dead, HTTP ${page.status})`); continue; }
+    if (text && of.CLOSED.test(text)) { dead.push(`${label} (the page says it is closed)`); continue; }
+    let facts = { deadline: 'not found', standing: 'not found', detail: '' };
+    if (text.length > 200) { try { facts = of.checkPage(await gemini(of.pagePrompt(text), pageSchema, 'page facts'), text, standing); } catch (e) { say(`  ! ${label}: could not read facts (${e.message})`); } }
+    const note = text.length > 200 ? '' : typeof page.status === 'number' && page.status < 300 ? ' [page has no readable text]' : ` [page ${page.status}; kept because the feed still lists it]`;
+    say(`  ${label}${note}`); say(`      deadline: ${facts.deadline}    class year: ${facts.standing}${facts.detail ? ` (${facts.detail})` : ''}`);
+    final.push({ ...p, facts, id: of.idOf(x) });
+  }
+  if (dead.length) { say(); say('Dropped after reading the page:'); for (const d of dead) say(`  - ${d}`); }
+
+  const count = { internship: 0, hackathon: 0 }, list = [];
+  for (const p of final) { if (list.length >= opt.maxItems || count[p.item.kind] >= opt.maxPerKind) continue; count[p.item.kind]++; list.push(p); }
+  say(); say(`THE LIST (${list.length}: at most ${opt.maxItems} in all and ${opt.maxPerKind} of one kind; ${final.length - list.length} more passed but did not fit):`);
+  list.forEach((p, i) => { const x = p.item; say(); say(`${i + 1}. ${x.kind === 'hackathon' ? 'HACKATHON' : 'INTERNSHIP'}  ${x.name}${x.role ? `: ${x.role}` : ''}`);
+    say(`   ${x.kind === 'hackathon' ? `${x.starts} to ${x.ends}, ${x.place || x.mode}` : `${x.places.join(' / ') || 'place not stated'}, posted ${new Date(x.posted * 1000).toISOString().slice(0, 10)}`}`);
+    say(`   why: ${p.reason}${p.project ? ` (${p.project})` : ''}`); say(`   deadline: ${p.facts.deadline}${x.kind === 'internship' ? `   class year: ${p.facts.standing}` : ''}`); say(`   ${x.link}`); });
+  return { list };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) run().catch((e) => { console.error(`::error::${e.message}`); process.exit(1); });

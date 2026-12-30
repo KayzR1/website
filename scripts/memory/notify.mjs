@@ -1,4 +1,4 @@
-// Sends Cortex's notifications to your phone. Run every 15 minutes by notify.yml in the private drafts repo, in two steps so a message is never sent twice:
+// Sends Cortex's notifications to your phone. Run every 30 minutes (waking hours only) by notify.yml in the private drafts repo, in two steps so a message is never sent twice:
 //   plan  works out what is worth a notification right now and records it in memory/notified.json (which the workflow commits)
 //   send  sends what the plan holds, then forgets any phone that has unsubscribed
 // What is worth one: a Pipeline follow-up due, a deadline or hackathon starting today or tomorrow, a daily log you did not write, a post story
