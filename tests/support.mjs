@@ -216,12 +216,13 @@ export const api = (site, jar, p, body, extra = {}) => fetch(`${site.url}${p}`, 
 // grids you can edit. Cells hold values; `formulas` holds the text of a formula cell (the grid holds its result). Like the real
 // sheet, "Follow up by" on the jobs and funding tabs is worked out from Status and Date sent whenever something is written.
 export const SHEET_ID = 'sheet-test-1';
+export const CALENDAR_ID = 'cortex-cal@group.calendar.google.com';
 export const serial = (iso) => Math.round(Date.parse(`${iso}T00:00:00Z`) / 86400000) + 25569;
 export async function startSheets() {
   const pair = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const key = JSON.stringify({ type: 'service_account', client_email: 'robot@test-project.iam.gserviceaccount.com', private_key: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }) });
   const grids = new Map(), formulas = new Map();
-  const m = { key, grids, formulas, tokens: 0, reads: 0, writes: [], deny: false, rawOnly: true };
+  const m = { events: new Map(), calls: [], key, grids, formulas, tokens: 0, reads: 0, writes: [], deny: false, rawOnly: true };
   const colOf = (s) => s.charCodeAt(0) - 65;
   const parse = (r) => { const w = /^'(.+)'$/.exec(r); if (w) return { tab: w[1], c1: 0, r1: 1, c2: 25, r2: 100000 }; const x = /^'(.+)'!([A-Z])(\d+)(?::([A-Z])(\d+))?$/.exec(r); if (!x) return null; return { tab: x[1], c1: colOf(x[2]), r1: Number(x[3]), c2: x[4] ? colOf(x[4]) : colOf(x[2]), r2: x[5] ? Number(x[5]) : Number(x[3]) }; };
   const recalc = (tab) => {
@@ -236,10 +237,19 @@ export async function startSheets() {
       const jwt = new URLSearchParams(body).get('assertion') || ''; const [h, p, sig] = jwt.split('.');
       const ok = sig && crypto.createVerify('RSA-SHA256').update(`${h}.${p}`).verify(pair.publicKey, sig, 'base64url');
       const claims = ok ? JSON.parse(Buffer.from(p, 'base64url').toString()) : {};
-      if (!ok || claims.iss !== 'robot@test-project.iam.gserviceaccount.com' || claims.scope !== 'https://www.googleapis.com/auth/spreadsheets' || claims.aud !== `${m.url}/token`) return send(400, { error: 'invalid_grant' });
+      if (!ok || claims.iss !== 'robot@test-project.iam.gserviceaccount.com' || !['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/calendar.events'].includes(claims.scope) || claims.aud !== `${m.url}/token`) return send(400, { error: 'invalid_grant' });
       m.tokens++; return send(200, { access_token: 'tok-1', expires_in: 3600 });
     }
     if (req.headers.authorization !== 'Bearer tok-1' || m.deny) return send(403, { error: { status: 'PERMISSION_DENIED' } });
+    const ce = /^\/calendar\/v3\/calendars\/([^/]+)\/events(?:\/([a-v0-9]+))?$/.exec(u.pathname);
+    if (ce) { // a made-up Google Calendar: events by id, only the calls Cortex makes
+      if (decodeURIComponent(ce[1]) !== CALENDAR_ID) return send(404, { error: { status: 'NOT_FOUND' } });
+      const ev = m.events, id = ce[2], b = body ? JSON.parse(body) : {}; m.calls.push(`${req.method} ${id || ''}`.trim());
+      if (req.method === 'GET') return send(200, { items: [...ev.values()].filter((e) => e.status !== 'cancelled' && e.extendedProperties?.private?.cortex === u.searchParams.get('privateExtendedProperty').split('=')[1]) });
+      if (req.method === 'POST') { if (ev.has(b.id)) return send(409, {}); ev.set(b.id, b); return send(200, b); }
+      if (req.method === 'PATCH') { if (!ev.has(id)) return send(404, {}); ev.set(id, { ...ev.get(id), ...b }); return send(200, ev.get(id)); }
+      if (req.method === 'DELETE') { if (!ev.has(id)) return send(404, {}); ev.set(id, { ...ev.get(id), status: 'cancelled' }); res.writeHead(204); return res.end(); }
+    }
     const mm = /^\/v4\/spreadsheets\/([^/]+)\/values:(batchGet|batchUpdate)$/.exec(u.pathname);
     if (!mm) return send(404, {}); if (mm[1] !== SHEET_ID) return send(404, { error: { status: 'NOT_FOUND' } });
     if (mm[2] === 'batchGet') {
@@ -262,7 +272,8 @@ export async function startSheets() {
   await new Promise((r) => srv.listen(0, '127.0.0.1', r)); m.url = `http://127.0.0.1:${srv.address().port}`;
   m.close = () => new Promise((r) => { srv.closeAllConnections?.(); srv.close(r); });
   m.env = () => Object.assign(process.env, { ADMIN_GOOGLE_API: m.url, ADMIN_GOOGLE_TOKEN: `${m.url}/token`, GOOGLE_SERVICE_ACCOUNT_JSON: key, PIPELINE_SHEET_ID: SHEET_ID });
-  m.reset = () => { m.tokens = 0; m.reads = 0; m.writes = []; m.deny = false; seed(m); };
+  m.calEnv = () => Object.assign(process.env, { GOOGLE_CALENDAR_ID: CALENDAR_ID, ADMIN_CALENDAR_API: `${m.url}/calendar/v3` });
+  m.reset = () => { m.events = new Map(); m.calls = []; m.tokens = 0; m.reads = 0; m.writes = []; m.deny = false; seed(m); };
   seed(m);
   return m;
 }

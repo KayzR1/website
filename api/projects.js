@@ -10,6 +10,8 @@ const { forSpace } = require('./_lib/spaces');
 const ideasFmt = require('./_lib/ideas-format');
 const pushApi = require('./_lib/push-api');
 const sheet = require('./_lib/pipeline-sheet');
+const calendar = require('./_lib/calendar');
+const { lookup } = require('./_lib/lookup');
 const pipelineFmt = require('./_lib/pipeline-format');
 
 const FILE = 'projects.json';
@@ -23,7 +25,7 @@ async function loadIdeas(c, token) {
   try { return { sha: f.sha, items: ideasFmt.parse(f.text) }; } catch (e) { if (e instanceof ideasFmt.IdeaError) return { sha: f.sha, items: [], problem: `${e.message} Fix ${IDEAS} on GitHub.` }; throw e; }
 }
 // The pipeline is read from your Google Sheet, never stored here. Its own tab asks for it with ?pipeline=1.
-const pipelineReply = (r) => ({ pipeline: { items: r.items, lists: r.lists, events: pipelineFmt.events(r.items), closed: pipelineFmt.CLOSED, limits: pipelineFmt.LIMITS, groups: pipelineFmt.GROUPS } });
+const pipelineReply = (r, c, extra = {}) => ({ pipeline: { ...extra, calendar: !calendar.setup(c).length, items: r.items, lists: r.lists, events: pipelineFmt.events(r.items), closed: pipelineFmt.CLOSED, limits: pipelineFmt.LIMITS, groups: pipelineFmt.GROUPS } });
 const ideasReply = (i) => ({ ideas: { ...i, statuses: ideasFmt.STATUSES, limits: ideasFmt.LIMITS } });
 
 async function load(c, token) {
@@ -77,13 +79,20 @@ module.exports = async function handler(req, res) {
     const s = await requireSession(req, res, c);
     if (req.method === 'GET' && new URL(req.url, 'http://x').searchParams.has('push')) return json(res, 200, await pushApi.read(c, s.at));
     if (req.method === 'GET' && new URL(req.url, 'http://x').searchParams.has('pipeline')) {
-      const need = sheet.setup(c); return json(res, 200, need.length ? { pipeline: { setup: need } } : pipelineReply(await sheet.read(c)));
+      const need = sheet.setup(c); return json(res, 200, need.length ? { pipeline: { setup: need } } : pipelineReply(await sheet.read(c), c));
     }
     if (req.method === 'GET') { const [{ sha, data }, ideas] = await Promise.all([load(c, s.at), loadIdeas(c, s.at)]); return json(res, 200, { ...reply(c, sha, data, await pageStatus(c, s.at)), ...ideasReply(ideas) }); }
 
     const b = await readJson(req);
     if (b.action === 'push') return json(res, 200, await pushApi.change(c, s.at, b));
-    if (b.action === 'pipeline') { if (sheet.setup(c).length) throw new ApiError(400, 'not_set_up', 'The sheet is not connected yet.'); return json(res, 200, pipelineReply(await sheet.change(c, b))); }
+    if (b.action === 'pipeline') { if (sheet.setup(c).length) throw new ApiError(400, 'not_set_up', 'The sheet is not connected yet.'); const r = await sheet.change(c, b); let calendarFailed = false; // the calendar follows the sheet; if it cannot, the change is still saved
+      if (!calendar.setup(c).length) { try { await calendar.sync(c, r.items); } catch { calendarFailed = true; } }
+      return json(res, 200, pipelineReply(r, c, calendarFailed ? { calendarFailed } : {})); }
+    if (b.action === 'calendar') { // put every date in the sheet on the calendar now
+      if (calendar.setup(c).length) throw new ApiError(400, 'not_set_up', 'The calendar is not connected yet.'); if (sheet.setup(c).length) throw new ApiError(400, 'not_set_up', 'The sheet is not connected yet.');
+      return json(res, 200, { calendar: await calendar.sync(c, (await sheet.read(c)).items) });
+    }
+    if (b.action === 'lookup') return json(res, 200, await lookup({ group: b.group, name: b.name, role: b.role }));
     if (b.action === 'ideas') { // your project ideas, saved as one file
       const now = await loadIdeas(c, s.at); if (now.problem) throw new ApiError(422, 'unreadable', now.problem);
       if (b.sha !== null && (typeof b.sha !== 'string' || !SHA.test(b.sha))) throw new ApiError(400, 'bad_request', 'Missing file version.');

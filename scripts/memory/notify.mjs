@@ -4,6 +4,7 @@
 // What is worth one: a Pipeline follow-up due, a deadline or hackathon starting today or tomorrow, a daily log you did not write, a post story
 // waiting for your answer. Each goes the first time it is true (within minutes), never at a fixed time of day; only the hours you are awake
 // (scripts/config.json, notify.awakeFrom and awakeUntil) are skipped.
+// A third step, calendar, keeps the Google Calendar in step with the sheet (GOOGLE_CALENDAR_ID, optional).
 // Env: MEMORY_DIR, CODE (this repo's scripts), PUSH_PUBLIC_KEY + PUSH_PRIVATE_KEY, GOOGLE_SERVICE_ACCOUNT_JSON + PIPELINE_SHEET_ID (optional),
 //      NOW=ISO (tests), PLAN_FILE (where plan leaves the messages)
 import fs from 'node:fs';
@@ -15,7 +16,7 @@ const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8'));
 const mf = require('../../api/_lib/memory-format.js'), cf = require('../../api/_lib/candidates-format.js'), pf = require('../../api/_lib/pipeline-format.js');
-const pushf = require('../../api/_lib/push-format.js'), wp = require('../../api/_lib/webpush.js'), sheet = require('../../api/_lib/pipeline-sheet.js'), localday = require('../../api/_lib/localday.js');
+const pushf = require('../../api/_lib/push-format.js'), wp = require('../../api/_lib/webpush.js'), sheet = require('../../api/_lib/pipeline-sheet.js'), cal = require('../../api/_lib/calendar.js'), localday = require('../../api/_lib/localday.js');
 
 const MAX = 4, KEEP_DAYS = 60;
 const dirOf = () => process.env.MEMORY_DIR || 'memory'; // read when used, so a test can run it more than once
@@ -40,6 +41,14 @@ export async function due({ today, hour, items, entries, candidates }) {
   return out; // the title is the kind of thing, because the phone already adds "from Cortex"
 }
 
+const google = () => ({ sheetKey: process.env.GOOGLE_SERVICE_ACCOUNT_JSON, sheetId: process.env.PIPELINE_SHEET_ID, calendarId: process.env.GOOGLE_CALENDAR_ID || '', googleApi: process.env.ADMIN_GOOGLE_API || 'https://sheets.googleapis.com', googleToken: process.env.ADMIN_GOOGLE_TOKEN || 'https://oauth2.googleapis.com/token', calendarApi: process.env.ADMIN_CALENDAR_API || 'https://www.googleapis.com/calendar/v3' });
+
+// Keeps the Google Calendar in step with the sheet, so a date typed straight into the sheet reaches the calendar within minutes too. Never fails the run.
+export async function calendar() {
+  const c = google(); if (c.calendarId === '' || sheet.setup(c).length) return console.log('The calendar is not set up; nothing to keep in step.');
+  try { const r = await cal.sync(c, (await sheet.read(c)).items); console.log(`Calendar: ${r.created} added, ${r.updated} changed, ${r.removed} removed.`); } catch (e) { console.log(`::warning::Could not update the calendar (${e.message || 'unknown'}).`); }
+}
+
 export async function plan() {
   const now = process.env.NOW ? new Date(process.env.NOW) : new Date();
   const devices = pushf.parse(read('push.json')), planFile = process.env.PLAN_FILE; if (!planFile) throw new Error('PLAN_FILE is not set.');
@@ -49,7 +58,7 @@ export async function plan() {
   const { awakeFrom, awakeUntil } = cfg.notify; // the only clock in here: nothing is sent while you are likely asleep. Everything else goes the moment it is true.
   if (hour < awakeFrom || hour >= awakeUntil) { console.log(`It is ${hour}:00 for you; messages wait until ${awakeFrom}:00.`); return finish([]); }
   let items = [];
-  const c = { sheetKey: process.env.GOOGLE_SERVICE_ACCOUNT_JSON, sheetId: process.env.PIPELINE_SHEET_ID, googleApi: process.env.ADMIN_GOOGLE_API || 'https://sheets.googleapis.com', googleToken: process.env.ADMIN_GOOGLE_TOKEN || 'https://oauth2.googleapis.com/token' };
+  const c = google();
   if (!sheet.setup(c).length) { try { items = (await sheet.read(c)).items; } catch (e) { console.log(`::warning::Could not read the Pipeline sheet (${e.message || 'unknown'}); no Pipeline notifications this time.`); } }
   const entries = fs.existsSync(dirOf()) ? fs.readdirSync(dirOf()).filter((f) => /^\d{4}-\d{2}\.json$/.test(f)).flatMap((f) => mf.parseMonth(read(f))) : [];
   const candidates = read('candidates.json') ? cf.parseCandidates(read('candidates.json')) : [];
@@ -75,5 +84,5 @@ export async function send() {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const step = process.argv[2];
-  (step === 'plan' ? plan() : step === 'send' ? send() : Promise.reject(new Error('Say plan or send.'))).catch((e) => { console.error(`::error::${e.message}`); process.exit(1); });
+  (step === 'plan' ? plan() : step === 'send' ? send() : step === 'calendar' ? calendar() : Promise.reject(new Error('Say plan, send or calendar.'))).catch((e) => { console.error(`::error::${e.message}`); process.exit(1); });
 }

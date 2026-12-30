@@ -9,6 +9,8 @@ function cfg() {
     googleToken: process.env.ADMIN_GOOGLE_TOKEN || 'https://oauth2.googleapis.com/token',
     sheetKey: process.env.GOOGLE_SERVICE_ACCOUNT_JSON || '', // the pipeline sheet's robot login (a service account key); optional
     sheetId: process.env.PIPELINE_SHEET_ID || '',
+    calendarId: process.env.GOOGLE_CALENDAR_ID || '', // the Google Calendar the Pipeline's dates are kept on; optional
+    calendarApi: process.env.ADMIN_CALENDAR_API || 'https://www.googleapis.com/calendar/v3',
     clientId: process.env.GITHUB_APP_CLIENT_ID || '',
     clientSecret: process.env.GITHUB_APP_CLIENT_SECRET || '',
     sessionSecret: process.env.SESSION_SECRET || '',

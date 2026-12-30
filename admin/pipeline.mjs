@@ -22,7 +22,7 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
     if (r.pipeline.setup) return main.replaceChildren(sectionTabs('pipeline'), h('p', { class: 'lead' }, `Not connected. Missing in Vercel: ${r.pipeline.setup.join(', ')}.`));
     pl = { d: r.pipeline, view: GROUP_LABEL[view] ? view : 'jobs', month: today().slice(0, 7), day: null }; draw();
   }
-  const send = (body, ok) => act(async () => { clearNotices(); const r = await request('/api/projects', { action: 'pipeline', ...body }); pl.d = r.pipeline; draw(); if (ok) notice('ok', ok); });
+  const send = (body, ok) => act(async () => { clearNotices(); const r = await request('/api/projects', { action: 'pipeline', ...body }); pl.d = r.pipeline; draw(); if (r.pipeline.calendarFailed) notice('warn', 'Saved to the sheet, but the calendar could not be updated. Try Sync calendar.'); else if (ok) notice('ok', ok); });
 
   // ---- the form, for adding and editing
   function form(group, it, onSave, ...extra) {
@@ -36,7 +36,16 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
       : [text('name', group === 'funding' ? 'Organization' : 'Company or school'), text('role', 'Role / program'), pick('type', 'Type', d.lists.type), text('via', 'Applied via', { list: 'via' }), pick('status', 'Status', d.lists.status), date('sent', 'Date sent'), text('contact', 'Contact'), text('next', 'Next step', { list: 'next' }), area('notes', 'Notes'), text('check', 'Check this')];
     const lists = ['via', 'next'].map((k) => h('datalist', { id: id(`list-${k}`) }, d.lists[k].map((o) => h('option', { value: o }))));
     const get = () => Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]));
-    return h('div', { class: 'pipe-form' }, ...body.flat(2), ...lists, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', onclick: () => onSave(get()) }, 'Save'), extra));
+    // Look up: finds facts on the web and fills in only what is still blank, for you to read and then Save. Nothing is saved by it.
+    const found = h('div', { class: 'pipe-found', 'aria-live': 'polite' });
+    const lookUp = h('button', { class: 'btn', type: 'button', onclick: () => act(async () => {
+      clearNotices(); found.replaceChildren(h('p', { class: 'meta' }, 'Looking it up…'));
+      let r; try { r = await request('/api/projects', { action: 'lookup', group, name: f.name.value, role: f.role ? f.role.value : '' }); } catch (e) { found.replaceChildren(h('p', { class: 'meta' }, e.message)); return; }
+      const filled = Object.entries(r.fields).filter(([k, v]) => f[k] && !f[k].value && f[k].tagName !== 'SELECT' && (f[k].value = v) !== undefined).map(([k]) => k);
+      found.replaceChildren(h('p', { class: 'meta' }, filled.length ? 'Filled in what was blank. Check it, then Save.' : 'Everything it found is already filled in.'), r.about ? h('p', { class: 'pipe-notes' }, r.about) : null,
+        r.pages.length ? h('p', { class: 'meta' }, 'From ', ...r.pages.flatMap((p, i) => [i ? ' · ' : '', h('a', { href: p.url, target: '_blank', rel: 'noopener noreferrer' }, p.title)])) : null);
+    }) }, 'Look up');
+    return h('div', { class: 'pipe-form' }, ...body.flat(2), ...lists, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', onclick: () => onSave(get()) }, 'Save'), lookUp, extra), found);
   }
 
   // ---- a card
@@ -110,7 +119,7 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
   function draw() {
     const open = main.querySelector('#pipe-add')?.open;
     main.replaceChildren(sectionTabs('pipeline'),
-      h('div', { class: 'bar' }, h('h1', {}, 'Pipeline'), h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => show(pl.view) }, 'Refresh'))),
+      h('div', { class: 'bar' }, h('h1', {}, 'Pipeline'), h('div', { class: 'row' }, pl.d.calendar ? h('button', { class: 'btn', type: 'button', onclick: () => act(async () => { clearNotices(); try { const r = await request('/api/projects', { action: 'calendar' }); notice('ok', `Calendar: ${r.calendar.created} added, ${r.calendar.updated} changed, ${r.calendar.removed} removed.`); } catch (e) { notice('warn', e.message); } }) }, 'Sync calendar') : null, h('button', { class: 'btn', type: 'button', onclick: () => show(pl.view) }, 'Refresh'))),
       h('nav', { class: 'subtabs', 'aria-label': 'Pipeline' }, [...Object.keys(GROUP_LABEL), 'calendar'].map((v) => h('button', { type: 'button', 'aria-current': pl.view === v ? 'page' : null, onclick: () => { pl.view = v; draw(); } }, v === 'calendar' ? 'Calendar' : GROUP_LABEL[v]))),
       ...(pl.view === 'calendar' ? calendar() : list(pl.view)).filter(Boolean)); // replaceChildren would print a bare null
     const add = main.querySelector('#pipe-add'); if (open && add) add.open = true;
