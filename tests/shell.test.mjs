@@ -517,12 +517,19 @@ test('New: listings that were never ranked show newest first with Try again, whi
 test('Pipeline: something not sent yet has its next step on the row; one tap writes the status and today, Undo puts both back', { skip }, async () => {
   for (const [vp, o] of [[PHONE, { mobile: true }], [MAC, {}]]) {
     seed(); const { page, ctx } = await open(vp, { ...o, url: '/admin?go=pipeline:hackathons', ready: '.pipe' }), row = page.locator('.pipe', { hasText: 'DeltaHack' }), cells = () => sheets.grids.get('Hackathons')[4];
-    assert.equal(await row.locator('.pipe-step').innerText(), 'Applied today'); const was = [...cells()];
-    await row.locator('.pipe-step').click(); await page.waitForSelector('.notice.ok:has-text("DeltaHack: applied today.")'); assert.equal(cells()[4], 'Sent'); assert.notDeepEqual(cells(), was); assert.equal(await row.locator('.pipe-step').count(), 0);
+    assert.equal(await row.locator('.pipe-step').innerText(), 'I applied'); const was = [...cells()];
+    await row.locator('.pipe-step').click(); await page.waitForSelector('.notice.ok:has-text("DeltaHack: applied.")'); assert.equal(cells()[4], 'Sent'); assert.notDeepEqual(cells(), was); assert.equal(await row.locator('.pipe-step').count(), 0);
     await page.locator('.notice.ok').getByRole('button', { name: 'Undo' }).click(); await row.locator('.pipe-step').waitFor(); assert.equal(cells()[4], 'Not started');
     assert.deepEqual(cells().map((v) => v ?? ''), was.map((v) => v ?? ''), 'the row is exactly as it was');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); await ctx.close();
   }
+});
+
+test('Pipeline: a follow-up due within a week has Followed up on its row; it moves the date without writing the sheet, and Undo brings it back', { skip }, async () => {
+  seed(); const { page, ctx } = await open(MAC, { url: '/admin?go=pipeline:jobs', ready: '.pipe' }), row = page.locator('.pipe', { hasText: 'Acme Robotics' }), writes = sheets.writes.length, before = await row.locator('.pipe-when').innerText();
+  assert.equal(await row.locator('.pipe-step').innerText(), 'Followed up'); await row.locator('.pipe-step').click(); await page.waitForSelector('.notice.ok:has-text("followed up.")');
+  assert.equal(await row.locator('.pipe-step').count(), 0, 'not offered again until it is due'); assert.notEqual(await row.locator('.pipe-when').innerText(), before); assert.equal(sheets.writes.length, writes); assert.match(mock.files.drafts.get('memory/followups.json'), /acme robotics/);
+  await page.locator('.notice.ok').getByRole('button', { name: 'Undo' }).click(); await row.locator('.pipe-step').waitFor(); assert.equal(await row.locator('.pipe-when').innerText(), before); await ctx.close();
 });
 
 test('Log: weeks with their summary on top; Add takes a daily log for another day, or a titled entry', { skip }, async () => {
