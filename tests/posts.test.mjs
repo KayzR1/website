@@ -100,6 +100,11 @@ describe('drafts: edit, mark posted, write again', () => {
   it('write again drops the draft and puts the story back to answered for the next run', async () => {
     assert.equal((await post({ action: 'redraft', sha: sha(), id })).status, 200); const [c] = parsed(); assert.equal(c.status, 'answered'); assert.ok(!c.draft); assert.equal(c.answer, 'My answer');
   });
+  it('write again also removes the story\'s demo picture so the next run retakes it, and leaves other pictures alone', async () => {
+    mock.put('drafts', `memory/images/${id}.png`, png()); mock.put('drafts', 'memory/images/cand-other.png', png());
+    assert.equal((await post({ action: 'redraft', sha: sha(), id })).status, 200);
+    assert.equal(mock.files.drafts.has(`memory/images/${id}.png`), false); assert.equal(mock.files.drafts.has('memory/images/cand-other.png'), true);
+  });
   it('a drafted story can be skipped and brought back as drafted; answering is only for new or answered stories', async () => {
     assert.equal((await post({ action: 'answer', sha: sha(), id, answer: 'changed' })).status, 409);
     assert.equal((await post({ action: 'skip', sha: sha(), id })).status, 200); assert.equal((await post({ action: 'restore', sha: sha(), id })).status, 200); assert.equal(parsed()[0].status, 'drafted'); assert.equal(parsed()[0].draft.text, D.text);

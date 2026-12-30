@@ -87,6 +87,9 @@ module.exports = async function handler(req, res) {
     else if (b.action === 'unpost') { need('posted'); const { postedAt, ...rest } = x; next[at] = { ...rest, status: 'drafted', updated: now }; }
     else { need('drafted'); const { draft, ...rest } = x; next[at] = { ...rest, status: 'answered', updated: now }; } // redraft: the next run writes a new draft
     const newSha = await gh.putFile(c, s.at, c.drafts, FILES.candidates, cf.serializeCandidates(next), 'Update post candidate', cur.sha);
+    if (b.action === 'redraft') for (const ext of ['jpg', 'png']) { // the next daily run takes a new picture along with the new draft
+      const pic = await gh.getFile(c, s.at, c.drafts, `memory/images/${x.id}.${ext}`); if (pic) await gh.deleteFile(c, s.at, c.drafts, `memory/images/${x.id}.${ext}`, 'Remove demo picture so it is retaken', pic.sha);
+    }
     return json(res, 200, { sha: newSha, candidates: newestFirst(next) });
   } catch (e) { fail(res, e); }
 };
