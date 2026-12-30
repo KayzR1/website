@@ -8,6 +8,7 @@ const wfs = require('./_lib/workflows');
 const core = require('./_lib/notes-core');
 const { forSpace } = require('./_lib/spaces');
 const ideasFmt = require('./_lib/ideas-format');
+const pushApi = require('./_lib/push-api');
 const sheet = require('./_lib/pipeline-sheet');
 const pipelineFmt = require('./_lib/pipeline-format');
 
@@ -74,12 +75,14 @@ module.exports = async function handler(req, res) {
     else if (req.method === 'POST') checkWrite(req);
     else throw new ApiError(405, 'method', 'Method not allowed.');
     const s = await requireSession(req, res, c);
+    if (req.method === 'GET' && new URL(req.url, 'http://x').searchParams.has('push')) return json(res, 200, await pushApi.read(c, s.at));
     if (req.method === 'GET' && new URL(req.url, 'http://x').searchParams.has('pipeline')) {
       const need = sheet.setup(c); return json(res, 200, need.length ? { pipeline: { setup: need } } : pipelineReply(await sheet.read(c)));
     }
     if (req.method === 'GET') { const [{ sha, data }, ideas] = await Promise.all([load(c, s.at), loadIdeas(c, s.at)]); return json(res, 200, { ...reply(c, sha, data, await pageStatus(c, s.at)), ...ideasReply(ideas) }); }
 
     const b = await readJson(req);
+    if (b.action === 'push') return json(res, 200, await pushApi.change(c, s.at, b));
     if (b.action === 'pipeline') { if (sheet.setup(c).length) throw new ApiError(400, 'not_set_up', 'The sheet is not connected yet.'); return json(res, 200, pipelineReply(await sheet.change(c, b))); }
     if (b.action === 'ideas') { // your project ideas, saved as one file
       const now = await loadIdeas(c, s.at); if (now.problem) throw new ApiError(422, 'unreadable', now.problem);

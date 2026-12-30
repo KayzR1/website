@@ -5,7 +5,7 @@ const { requireSession } = require('./_lib/session');
 const gh = require('./_lib/github');
 const wfs = require('./_lib/workflows');
 
-const KINDS = ['sync', 'readme', 'memory'];
+const KINDS = ['sync', 'readme', 'memory', 'notify'];
 const ID = /^\d{1,15}$/;
 
 module.exports = async function handler(req, res) {

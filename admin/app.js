@@ -4,6 +4,7 @@ import { render, renderBody, inline, IMAGE_SRC } from '/scripts/markdown.mjs';
 import { scrub } from '/scripts/image-scrub.mjs';
 import { createAutosaver } from '/admin/autosave.mjs';
 import { createPipeline } from '/admin/pipeline.mjs';
+import { createNotify } from '/admin/notify.mjs';
 import { slugify, ideaDraft } from '/admin/idea.mjs';
 import { projectItem } from '/scripts/projects-html.mjs';
 import { homeCopy } from '/scripts/home-html.mjs';
@@ -609,7 +610,8 @@ function drawHome() {
       area, count,
       h('h2', {}, 'Preview'), sitePreview,
       h('div', { class: 'actions' }, siteSave, h('span', { class: 'spacer' }), siteState)),
-    h('section', { class: 'home-section' }, h('h2', {}, 'GitHub README'), readmePart));
+    h('section', { class: 'home-section' }, h('h2', {}, 'GitHub README'), readmePart),
+    notify.section());
   refreshButtons = refresh; refresh(); queueFit();
 }
 const saveHomeSite = () => act(async () => {
@@ -774,6 +776,7 @@ function flatBrain(g, pos, reg, pickNode, pickRegion, pickNothing) { // the same
 // "On the map" links from anywhere: the Log tab opens with the map open and that one thing picked.
 let mapTarget = null, focusProject = null;
 async function showOnMap(kind, id) { mapTarget = { kind, id, at: Date.now() }; mapWasOpen = true; await goSection('log'); }
+const notify = createNotify({ h, request, act, notice, clearNotices, sendTest: (btn) => captureNow(btn, 'Send a test', null, 'notify', 'Test notification') });
 const pipeline = createPipeline({ h, main, request, act, notice, clearNotices, confirmBox, sectionTabs, today, queueFit });
 let mapWasOpen = false; // saving rebuilds the Log tab; the map stays open and loads the new data
 function mapSection() {
@@ -921,16 +924,16 @@ const saveDaily = () => act(async () => {
   log.draft.text = ''; clearRescueLog(); notice('ok', `Saved to your log for ${prettyDate(date)}.`);
   await showLog(r.month);
 });
-async function captureNow(btn, idle, onDone) {
+async function captureNow(btn, idle, onDone, kind = 'memory', label = 'Capture') {
   if (btn.disabled || ended) return;
   btn.disabled = true; btn.textContent = 'Working…';
   try {
     let after;
-    try { after = (await request('/api/sync', { action: 'memory' })).after; } catch (e) {
+    try { after = (await request('/api/sync', { action: kind })).after; } catch (e) {
       if (e.code !== 'already_running') throw e;
       after = e.data.after; notice('warn', 'It was already running. Following that run.');
     }
-    await follow('memory', 'Capture', after, onDone);
+    await follow(kind, label, after, onDone);
   } catch (e) { fail(e); } finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = idle; } }
 }
 

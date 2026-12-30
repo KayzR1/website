@@ -8,5 +8,9 @@
   "origin": "https://kartavyahirani.com",
   "embeddingModel": "gemini-embedding-001",
   "embeddingDims": 256,
-  "timezone": "America/New_York"
+  "timezone": "America/New_York",
+  "notify": {
+    "awakeFrom": 8,
+    "awakeUntil": 21
+  }
 }
