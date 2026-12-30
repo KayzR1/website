@@ -402,7 +402,7 @@ describe('headers, cookies and secrets', () => {
   const check = (h, name) => { for (const [k, v] of Object.entries(want)) v instanceof RegExp ? assert.match(h.get(k) || '', v, `${name} ${k}`) : assert.equal(h.get(k), v, `${name} ${k}`); const csp = h.get('content-security-policy'); assert.ok(csp, name); assert.match(csp, /default-src 'none'/); assert.match(csp, /script-src 'self'(;|$)/); assert.match(csp, /frame-ancestors 'none'/); assert.doesNotMatch(csp, /unsafe-(inline|eval)/); };
   it('every admin and API response, and the admin assets, carry the security headers', async () => {
     const jar = await good();
-    for (const [p, h] of [['/admin', { cookie: jar.header() }], ['/admin', {}], ['/admin/', { cookie: jar.header() }], ['/api/notes?op=me', { cookie: jar.header() }], ['/api/notes?op=me', {}], ['/api/auth/login', {}], ['/api/auth/callback', {}], ['/admin/app.js', {}], ['/admin/app.css', {}]]) check((await realFetch(`${site.url}${p}`, { headers: h, redirect: 'manual' })).headers, p);
+    for (const [p, h] of [['/admin', { cookie: jar.header() }], ['/admin', {}], ['/admin/', { cookie: jar.header() }], ['/api/notes?op=me', { cookie: jar.header() }], ['/api/notes?op=me', {}], ['/api/auth/login', {}], ['/api/auth/callback', {}], ['/admin/app.js', {}], ['/admin/app.css', {}], ['/admin/shell.mjs', {}], ['/admin/today.mjs', {}], ['/admin/search.mjs', {}]]) check((await realFetch(`${site.url}${p}`, { headers: h, redirect: 'manual' })).headers, p);
     check((await post(jar, { action: 'nope' })).headers, 'POST error');
   });
   it('other pages are untouched by the admin headers', async () => {
@@ -411,7 +411,7 @@ describe('headers, cookies and secrets', () => {
   it('the admin page uses no inline script, style or event handler (so the CSP can be strict)', async () => {
     const jar = await good(); const t = await (await realFetch(`${site.url}/admin`, { headers: { cookie: jar.header() } })).text();
     assert.doesNotMatch(t, /<script(?![^>]*\ssrc=)/i); assert.doesNotMatch(t, /\sstyle=/i); assert.doesNotMatch(t, /\son[a-z]+=/i);
-    for (const f of ['admin/app.js']) assert.doesNotMatch(fs.readFileSync(path.join(repoRoot, f), 'utf8'), /\beval\(|new Function|document\.write|insertAdjacentHTML|outerHTML/);
+    for (const f of ['admin/app.js', 'admin/shell.mjs', 'admin/today.mjs', 'admin/search.mjs', 'admin/notify.mjs']) assert.doesNotMatch(fs.readFileSync(path.join(repoRoot, f), 'utf8'), /\beval\(|new Function|document\.write|insertAdjacentHTML|outerHTML/);
   });
   it('the site stays within 12 serverless functions, the most the Hobby plan on Vercel will deploy (a 13th makes every deploy fail)', () => {
     const files = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.name.startsWith('_') ? [] : d.isDirectory() ? files(path.join(dir, d.name)) : /\.(js|mjs|ts)$/.test(d.name) ? [path.join(dir, d.name)] : []));

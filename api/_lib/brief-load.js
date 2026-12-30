@@ -27,6 +27,6 @@ async function load(c, token, today) {
     if (!f) return; let items = null; try { if (mfiles[i]) items = marks.parseFile(mfiles[i].text); } catch (e) { if (!(e instanceof marks.MarksError)) throw e; /* a damaged marks file: the brief just has no to-dos for that month */ }
     try { entries.push(...marks.attach(mf.parseMonth(f.text), items).map((e) => ({ ...e, month: names[i], sha: mfiles[i] ? mfiles[i].sha : null }))); } catch (e) { if (!(e instanceof mf.MemoryError)) throw e; /* a broken month is skipped; the Log tab says which */ }
   });
-  return { ...bf.build(entries, day), coming: await coming };
+  return { ...bf.build(entries, day), coming: await coming, limits: { detail: mf.LIMITS.detail } };
 }
 module.exports = { load, dayOf };

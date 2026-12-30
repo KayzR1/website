@@ -48,6 +48,7 @@ describe('pipeline-format', () => {
     const ev = pf.events(items); assert.deepEqual(ev.map((e) => `${e.date} ${e.kind} ${e.name}`), ['2027-01-03 deadline A', '2027-01-06 followup D', '2027-01-22 hackathon A', '2027-01-22 hackathon B', '2027-01-23 hackathon A', '2027-01-23 hackathon B', '2027-01-24 hackathon A', '2027-03-01 hackathon Applied']);
     assert.equal(ev[2].day, 1); assert.equal(ev[2].of, 3);
     assert.deepEqual(pf.coming(items, '2027-01-02').map((e) => `${e.kind} ${e.name}`), ['deadline A', 'followup D']);
+    assert.deepEqual(pf.coming(items, '2027-01-02').map((e) => `${e.id} ${e.group}`), ['h1 hackathons', 'j1 jobs'], 'Today opens the right Pipeline tab from these');
     assert.deepEqual(pf.coming(items, '2027-01-20').map((e) => `${e.date} ${e.name}${e.overdue ? ' overdue' : ''}`), ['2027-01-06 D overdue', '2027-01-22 A', '2027-01-22 B']);
   });
 });

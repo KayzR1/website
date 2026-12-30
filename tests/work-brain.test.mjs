@@ -129,7 +129,7 @@ describe('the endpoints', () => {
     mock.put('drafts', `memory/${month}.json`, mf.serializeMonth([d1, d2]));
     mock.put('drafts', `memory/marks/${month}.json`, mk.serializeFile(new Map([['dd1', { h: mk.hashOf(RECAP), marks: mk.clean({ todos: [{ text: 'Write the readme', done: false }] }) }], ['dd2', { h: mk.hashOf(RECAP), marks: mk.clean({ blockers: ['Waiting on CI'], todos: [{ text: 'Write the readme', done: false }] }) }]])));
     assert.equal((await fetch(`${site.url}/api/memory?brief=1`)).status, 401);
-    let b = await (await api(site, jar, '/api/memory?brief=1')).json(); assert.deepEqual(b.open.map((x) => x.text), ['Write the readme']); assert.equal(mock.writes().length, 0);
+    let b = await (await api(site, jar, '/api/memory?brief=1')).json(); assert.deepEqual(b.open.map((x) => x.text), ['Write the readme']); assert.equal(mock.writes().length, 0); assert.equal(b.limits.detail, mf.LIMITS.detail, 'Today limits its log box the same way the Log tab does');
     const it = b.open[0], entriesBefore = read(`memory/${month}.json`);
     let r = await api(site, jar, '/api/memory', { action: 'mark', month: it.month, sha: 'f'.repeat(40), id: it.id, index: it.i, done: true }); assert.equal(r.status, 409);
     r = await api(site, jar, '/api/memory', { action: 'mark', month: it.month, sha: it.sha, id: it.id, index: 5, done: true }); assert.equal(r.status, 404);

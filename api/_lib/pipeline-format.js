@@ -116,7 +116,8 @@ function piece(i) {
 // For the start-of-day brief: what is overdue (up to two weeks back) or due in the next week, and hackathons starting then.
 function coming(items, today) {
   const from = addDays(today, -14), to = addDays(today, 7);
-  return events(items).filter((e) => e.date >= from && e.date <= to && (e.kind !== 'hackathon' || e.day === 1)).slice(0, 8).map((e) => ({ date: e.date, kind: e.kind, name: e.name, contact: e.contact, overdue: e.date < today }));
+  const group = new Map(items.map((i) => [i.id, i.group])); // so a row on Today opens the right Pipeline tab
+  return events(items).filter((e) => e.date >= from && e.date <= to && (e.kind !== 'hackathon' || e.day === 1)).slice(0, 8).map((e) => ({ date: e.date, kind: e.kind, name: e.name, contact: e.contact, id: e.id, group: group.get(e.id) || null, overdue: e.date < today }));
 }
 
 module.exports = { GROUPS, CLOSED, APPLYING, LIMITS, FIRST_ROW, LAST_ROW, LISTS_TAB, TABS, Invalid, layoutOf, fromRows, listsFrom, writable, check, cellsFor, events, coming, piece, serialOf, isoOf, addDays };

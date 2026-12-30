@@ -1,4 +1,4 @@
-// The Notifications switch on the Home tab: lets this phone or computer receive Cortex's notifications. The sending is done by the hourly job.
+// The Notifications screen's switch: lets this phone or computer receive Cortex's notifications. The sending is done by the hourly job.
 const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const idOf = async (endpoint) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint)))].slice(0, 6).map((x) => x.toString(16).padStart(2, '0')).join('');
 
@@ -7,8 +7,8 @@ const active = async (reg) => { const sw = reg.active || reg.waiting || reg.inst
 
 export function createNotify({ h, request, act, notice, clearNotices }) {
   function section() {
-    const box = h('section', { class: 'home-section', id: 'notify-box' }, h('h2', {}, 'Notifications'));
-    const line = (...kids) => box.replaceChildren(h('h2', {}, 'Notifications'), ...kids.filter(Boolean));
+    const box = h('section', { class: 'home-section', id: 'notify-box' });
+    const line = (...kids) => box.replaceChildren(...kids.filter(Boolean));
     const draw = async () => {
       let d; try { d = (await request('/api/projects?push=1')).push; } catch (e) { return line(h('p', { class: 'meta' }, e.message)); }
       if (!d.key) return line(h('p', { class: 'meta' }, 'Not set up: PUSH_PUBLIC_KEY is missing in Vercel.'));
@@ -30,5 +30,12 @@ export function createNotify({ h, request, act, notice, clearNotices }) {
     const turnOff = async (sub) => { clearNotices(); const endpoint = sub.endpoint; await request('/api/projects', { action: 'push', op: 'unsubscribe', endpoint }); await sub.unsubscribe(); notice('ok', 'Notifications are off.'); await draw(); };
     draw(); return box; // fills in when the answer arrives
   }
-  return { section };
+  // "On" or "Off" for the Menu row; blank when this browser cannot get notifications at all
+  async function state() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return '';
+    const d = (await request('/api/projects?push=1')).push; if (!d.key) return '';
+    const reg = await navigator.serviceWorker.getRegistration('/admin/'), sub = reg ? await reg.pushManager.getSubscription() : null;
+    return sub && d.devices.includes(await idOf(sub.endpoint)) ? 'On' : 'Off';
+  }
+  return { section, state };
 }

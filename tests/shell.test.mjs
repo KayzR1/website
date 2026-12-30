@@ -1,0 +1,249 @@
+// Run: node --test --test-timeout=90000 tests/shell.test.mjs
+// The Cortex shell (bottom bar, sidebar, Menu) and the Today screen, driven in a real browser against the mock GitHub and a pretend sheet.
+// Needs Playwright (installed globally here); without it every test is skipped.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { startMock, startSite, startSheets, serial } from './support.mjs';
+
+const require = createRequire(import.meta.url);
+let chromium = null;
+for (const where of ['playwright', (() => { try { return `${execSync('npm root -g', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()}/playwright`; } catch { return ''; } })()]) {
+  if (chromium || !where) continue;
+  try { ({ chromium } = require(where)); } catch { /* not here */ }
+}
+const cf = require('../api/_lib/candidates-format.js');
+const mf = require('../api/_lib/memory-format.js'), mk = require('../api/_lib/marks-format.js');
+const skip = chromium ? false : 'Playwright is not installed';
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const plus = (n) => ymd(new Date(Date.now() + n * 86400000));
+const day = plus(0), yday = plus(-1), month = day.slice(0, 7);
+const RECAP = 'Switched Skylane to a grid because the pairwise check was too slow. The CI kept timing out, which blocked the merge. Still need to send Dana the simulator link.';
+const E = (o) => mf.cleanEntry({ id: 'x', date: day, type: 'shipped', title: 't', created: `${day}T00:00:00Z`, source: 'github', ...o });
+
+let mock, sheets, site, browser; const errs = [];
+const hack = (name, s, status, by) => [name, 'Somewhere University', serial(s), serial(s), status, '', '', by ? serial(by) : '', '', 'Finish it', '', '', '', '', ''];
+function seed({ brief = true } = {}) {
+  mock.files.drafts.clear(); mock.runs.length = 0; mock.dispatches.length = 0; mock.log.length = 0;
+  sheets.reset(); const g = sheets.grids.get('Hackathons');
+  g[4] = hack('DeltaHack', plus(60), 'Not started', plus(2));      // due in two days
+  g[5] = hack('EpsilonHack', plus(70), 'Not confirmed', plus(-3));  // three days late
+  if (!brief) return;
+  mock.put('drafts', `memory/${month}.json`, mf.serializeMonth([E({ id: 'dd1', type: 'daily', title: 'Daily log', date: yday, detail: RECAP }), E({ id: 'pr:KayzR1/skylane#7', title: 'Grid collision check in Skylane', repo: 'KayzR1/skylane', facts: ['300 drones'] })]));
+  mock.put('drafts', `memory/marks/${month}.json`, mk.serializeFile(new Map([['dd1', { h: mk.hashOf(RECAP), marks: mk.clean({ blockers: ['Waiting on CI to stop timing out'], todos: [{ text: 'Send Dana the simulator link', done: false }] }) }]])));
+}
+before(async () => {
+  if (!chromium) return;
+  mock = await startMock(); sheets = await startSheets(); sheets.env(); sheets.calEnv(); site = await startSite(mock, { buildDelayMs: 10 });
+  browser = await chromium.launch();
+});
+after(async () => { await browser?.close(); await site?.close(); await mock?.close(); await sheets?.close(); });
+
+async function open(vp, { mobile = false, init, url = '/admin', ready = '.today', first = '.today' } = {}) {
+  const ctx = await browser.newContext({ viewport: vp, ...(mobile ? { isMobile: true, hasTouch: true } : {}) });
+  await ctx.addInitScript(() => { sessionStorage.getItem('admin:pollMs') || sessionStorage.setItem('admin:pollMs', '200'); });
+  if (init) await ctx.addInitScript(init);
+  const page = await ctx.newPage(); page.on('console', (m) => { if (/content security policy/i.test(m.text())) errs.push(m.text()); }); page.on('pageerror', (e) => errs.push(`pageerror ${e.message}`));
+  await page.goto(site.url + '/admin'); await page.getByRole('link', { name: 'Sign in with GitHub' }).click(); await page.waitForSelector(first, { timeout: 8000 });
+  if (url !== '/admin') { await page.goto(site.url + url); await page.waitForSelector(ready, { timeout: 8000 }); }
+  return { page, ctx };
+}
+const PHONE = { width: 390, height: 844 }, MAC = { width: 1440, height: 900 };
+const dailyOf = () => [...mock.files.drafts].filter(([p]) => /^memory\/\d{4}-\d{2}\.json$/.test(p)).flatMap(([, t]) => mf.parseMonth(t)).filter((e) => e.type === 'daily');
+const hidden = async (page) => { await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); }); };
+const visible = async (page) => { await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); }); };
+
+test('Cortex opens on Today: the log box first, then Due soon with the overdue row in red and nothing else red', { skip }, async () => {
+  seed(); const { page, ctx } = await open(PHONE, { mobile: true });
+  await page.waitForSelector('.t-due');
+  assert.equal(await page.locator('h1').innerText(), 'Today');
+  const order = await page.locator('.today > *, .today .t-sec').evaluateAll((els) => els.map((e) => e.className.split(' ')[0]));
+  assert.deepEqual(order.filter((c) => ['today-log', 't-sec'].includes(c)).slice(0, 2), ['today-log', 't-sec']);
+  assert.deepEqual(await page.locator('.t-due .t-name').allInnerTexts(), ['EpsilonHack', 'DeltaHack', 'Acme Robotics (YC S25)']); // overdue first, then by date
+  assert.deepEqual(await page.locator('.t-when.overdue').allInnerTexts(), ['3 days overdue']);
+  assert.equal(await page.locator('.overdue').count(), 1);
+  assert.deepEqual(await page.locator('.t-sec h2').allInnerTexts(), ['Due soon', 'Still open', 'Blocked on', 'Where you left off']);
+  assert.equal(await page.getByLabel('Finished: Send Dana the simulator link').count(), 1);
+  await ctx.close();
+});
+
+test('empty sections are not drawn: nothing due and nothing logged leaves only the log box', { skip }, async () => {
+  seed({ brief: false }); sheets.grids.get('Hackathons').splice(4, 2, [], []); sheets.grids.get('Internships and jobs')[1] = []; sheets.grids.get('Internships and jobs')[2] = [];
+  const { page, ctx } = await open(PHONE, { mobile: true });
+  await page.waitForFunction(() => !document.querySelector('.t-sections')?.textContent.includes('Loading'));
+  assert.equal(await page.locator('.t-sec').count(), 0); assert.equal(await page.locator('#log-text').count(), 1);
+  assert.equal(await page.locator('.t-sections').innerText(), '');
+  await ctx.close();
+});
+
+test('Due soon shows at most five rows, and tapping one opens that Pipeline tab', { skip }, async () => {
+  seed(); const g = sheets.grids.get('Hackathons'); for (let i = 0; i < 6; i++) g[6 + i] = hack(`ExtraHack ${i}`, plus(90 + i), 'Not started', plus(1 + (i % 3)));
+  const { page, ctx } = await open(MAC);
+  await page.waitForSelector('.t-due');
+  assert.equal(await page.locator('.t-due .t-row').count(), 5);
+  await page.locator('.t-due .t-row').first().click(); await page.waitForSelector('.subtabs');
+  assert.equal(await page.locator('.subtabs [aria-current=page]').innerText(), 'Hackathons');
+  await ctx.close();
+});
+
+test('the log box saves exactly like the daily log did: one daily entry, the box empties, the date is today', { skip }, async () => {
+  seed(); const { page, ctx } = await open(MAC);
+  assert.equal(await page.locator('#log-save').isDisabled(), true);
+  await page.locator('#log-text').fill('Wired up the new Today screen and fixed the grid.');
+  await page.locator('#log-text').press('Control+s'); await page.waitForSelector('.notice.ok');
+  const mine = dailyOf().filter((e) => e.detail.startsWith('Wired up')); assert.equal(mine.length, 1); assert.equal(mine[0].date, day);
+  assert.equal(await page.locator('#log-text').inputValue(), '');
+  assert.match(await page.locator('.notice.ok').innerText(), /Saved to your log for/);
+  await ctx.close();
+});
+
+test('ticking a to-do on Today finishes it in the marks file and removes the row', { skip }, async () => {
+  seed(); const { page, ctx } = await open(PHONE, { mobile: true });
+  await page.getByLabel('Finished: Send Dana the simulator link').check();
+  await page.waitForFunction(() => !document.querySelector('.t-open'));
+  assert.equal(mk.parseFile(mock.files.drafts.get(`memory/marks/${month}.json`)).get('dd1').marks.todos[0].done, true);
+  assert.equal(await page.locator('.t-blocked').count(), 1);
+  await ctx.close();
+});
+
+test('iPhone: three tabs at the bottom, Menu from Today with the Website and Cortex groups, and every old screen reachable', { skip }, async () => {
+  seed(); const { page, ctx } = await open(PHONE, { mobile: true });
+  assert.deepEqual(await page.locator('#tabbar .tab').allInnerTexts(), ['Today', 'Pipeline', 'Search']);
+  assert.equal(await page.locator('#side').isVisible(), false);
+  assert.equal(await page.locator('#tabbar .tab[aria-current=page]').innerText(), 'Today');
+  await page.locator('#menu-open').click(); await page.waitForSelector('.m-list');
+  assert.deepEqual(await page.locator('.m-title').allInnerTexts(), ['Website', 'Cortex']);
+  assert.deepEqual(await page.locator('.m-name').allInnerTexts(), ['Notes', 'Projects', 'Posts', 'Home page text', 'Full log', 'Notifications', 'Sign out']);
+  for (const [name, h1] of [['Notes', 'Notes'], ['Projects', 'Projects'], ['Posts', 'Posts'], ['Home page text', 'Home page text'], ['Full log', 'Log'], ['Notifications', 'Notifications']]) {
+    await page.locator('.m-row', { hasText: name }).first().click(); await page.waitForFunction((t) => document.querySelector('main h1')?.textContent === t, h1);
+    await page.locator('#backbar button').click(); await page.waitForSelector('.m-list');
+  }
+  await page.getByRole('button', { name: 'Done' }).click(); await page.waitForSelector('.today');
+  await ctx.close();
+});
+
+test('Menu shows how many Posts wait for an answer, and the bottom bar steps aside while the keyboard is up', { skip }, async () => {
+  seed(); const ent = { id: 'pr:KayzR1/skylane#7', date: '2026-12-08', type: 'shipped', repo: 'KayzR1/skylane', title: 'Replaced the collision check with a grid', facts: ['300 drones'], links: [] };
+  const C = (id, status) => cf.cleanCandidate({ id, status, created: '2026-12-10T12:00:00Z', updated: '2026-12-10T12:00:00Z', title: `Story ${id}`, why: ['A number'], question: 'What surprised you?', answer: status === 'new' ? '' : 'The grid', score: 9, entries: [ent] });
+  mock.put('drafts', 'memory/candidates.json', cf.serializeCandidates([C('cand-2026-12-10-aa11', 'new'), C('cand-2026-12-10-bb22', 'answered')]));
+  const { page, ctx } = await open(PHONE, { mobile: true });
+  await page.locator('#menu-open').click(); await page.waitForFunction(() => document.querySelector('.m-row .m-right')?.textContent === '1 waiting');
+  await page.getByRole('button', { name: 'Done' }).click(); await page.waitForSelector('#log-text');
+  assert.equal(await page.locator('#tabbar').isVisible(), true);
+  await page.locator('#log-text').focus(); assert.equal(await page.locator('#tabbar').isVisible(), true, 'a focused box alone does not hide it');
+  await page.setViewportSize({ width: 390, height: 460 }); await page.waitForFunction(() => getComputedStyle(document.querySelector('#tabbar')).display === 'none'); // a keyboard makes the screen much shorter
+  await page.setViewportSize(PHONE); await page.waitForFunction(() => getComputedStyle(document.querySelector('#tabbar')).display !== 'none'); // and putting it away brings the bar back even if the cursor stays
+  await page.locator('#log-text').blur(); await page.waitForFunction(() => getComputedStyle(document.querySelector('#tabbar')).display !== 'none');
+  await ctx.close();
+});
+
+test('Full log keeps Capture now, Extras, the daily box, the month picker and the entries; the old Refresh buttons are gone', { skip }, async () => {
+  seed(); const { page, ctx } = await open(PHONE, { mobile: true });
+  await page.locator('#menu-open').click(); await page.locator('.m-row', { hasText: 'Full log' }).click(); await page.waitForSelector('#log-month');
+  for (const sel of ['#capture-now', '.log-other summary', '#log-text', '#log-month', '.entry']) assert.ok(await page.locator(sel).count() > 0, sel);
+  assert.equal(await page.getByRole('button', { name: 'Refresh', exact: true }).count(), 0);
+  for (const name of ['Notes', 'Projects', 'Posts']) { await page.locator('#backbar button').click(); await page.locator('.m-row', { hasText: name }).first().click(); await page.waitForSelector('main h1'); assert.equal(await page.getByRole('button', { name: 'Refresh', exact: true }).count(), 0, name); }
+  await ctx.close();
+});
+
+test('Search is its own screen: search box, ask box, All log entries and Map; Pipeline keeps Refresh on a phone only and Sync calendar under the calendar', { skip }, async () => {
+  seed(); const { page, ctx } = await open(PHONE, { mobile: true });
+  await page.locator('#tabbar .tab', { hasText: 'Search' }).click(); await page.waitForSelector('#search-q');
+  for (const sel of ['#ask-q', '#ask-go', '#all-log', '#map-open']) assert.equal(await page.locator(sel).count(), 1, sel);
+  await page.locator('#all-log').click(); await page.waitForSelector('#log-month');
+  await page.locator('#backbar button').click(); await page.getByRole('button', { name: 'Done' }).click();
+  await page.locator('#tabbar .tab', { hasText: 'Pipeline' }).click(); await page.waitForSelector('.pipe');
+  assert.equal(await page.locator('.bar .refresh-small').isVisible(), true);
+  assert.equal(await page.getByRole('button', { name: 'Sync calendar' }).count(), 0);
+  await page.locator('.subtabs').getByRole('button', { name: 'Calendar' }).click(); await page.waitForSelector('.cal-grid');
+  assert.equal(await page.getByRole('button', { name: 'Sync calendar' }).count(), 1);
+  await page.getByRole('button', { name: 'Sync calendar' }).click(); await page.waitForSelector('.notice:has-text("Calendar:")');
+  await ctx.close();
+});
+
+test('Mac: a sidebar with a search box, Today, Pipeline, Log, the Website group, Notifications and Sign out; no bottom bar, no refresh buttons', { skip }, async () => {
+  seed(); const { page, ctx } = await open(MAC);
+  assert.equal(await page.locator('#tabbar').isVisible(), false);
+  assert.deepEqual(await page.locator('#side .side-item').allInnerTexts(), ['Today', 'Pipeline', 'Log', 'Notes', 'Projects', 'Posts', 'Home page text', 'Notifications', 'Sign out']);
+  assert.equal(await page.locator('#side .side-title').innerText(), 'Website');
+  assert.equal(await page.locator('.refresh-small, #menu-open').first().isVisible(), false);
+  await page.locator('#side-search').fill('simulator'); await page.locator('#side-search').press('Enter'); await page.waitForSelector('#search-q');
+  assert.equal(await page.locator('#search-q').inputValue(), 'simulator');
+  await page.locator('#side .side-item', { hasText: 'Pipeline' }).click(); await page.waitForSelector('.pipe');
+  assert.equal(await page.locator('.refresh-small').first().isVisible(), false);
+  assert.equal(await page.locator('#side .side-item[aria-current=page]').innerText(), 'Pipeline');
+  await ctx.close();
+});
+
+test('the bar fits at 900px and the page does not scroll sideways at 390, 900 and 1440', { skip }, async () => {
+  seed();
+  for (const [vp, mobile, bar] of [[PHONE, true, true], [{ width: 899, height: 800 }, false, true], [{ width: 900, height: 800 }, false, false], [MAC, false, false]]) {
+    const { page, ctx } = await open(vp, { mobile }); await page.waitForSelector('.t-sec');
+    assert.equal(await page.locator('#tabbar').isVisible(), bar, `${vp.width}: bar`); assert.equal(await page.locator('#side').isVisible(), !bar, `${vp.width}: side`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${vp.width}: sideways`);
+    await ctx.close();
+  }
+});
+
+test('notification and shortcut links: pipeline, pipeline:jobs, pipeline:hackathons, posts and capture each open the right screen', { skip }, async () => {
+  seed();
+  for (const [go, want] of [['pipeline', 'jobs'], ['pipeline:jobs', 'jobs'], ['pipeline:hackathons', 'hackathons']]) {
+    const { page, ctx } = await open(PHONE, { mobile: true }); await page.goto(`${site.url}/admin?go=${encodeURIComponent(go)}`); await page.waitForSelector('.subtabs');
+    assert.equal((await page.locator('.subtabs [aria-current=page]').innerText()).toLowerCase(), want, go); assert.equal(await page.locator('#tabbar .tab[aria-current=page]').innerText(), 'Pipeline'); await ctx.close();
+  }
+  let { page, ctx } = await open(PHONE, { mobile: true }); await page.goto(`${site.url}/admin?go=posts`); await page.waitForFunction(() => document.querySelector('main h1')?.textContent === 'Posts'); await ctx.close();
+  ({ page, ctx } = await open(PHONE, { mobile: true })); await page.goto(`${site.url}/admin?capture=1`); await page.waitForSelector('.today');
+  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'log-text'); await ctx.close();
+  ({ page, ctx } = await open(PHONE, { mobile: true })); await page.goto(`${site.url}/admin?title=A+link&url=https://example.com/x`); await page.waitForSelector('.today');
+  assert.equal(await page.locator('#log-text').inputValue(), 'A link\nhttps://example.com/x'); await ctx.close();
+  // already open: a notification tapped while Cortex is on screen reaches the page as a message from the service worker
+  const tap = (page, go) => page.evaluate((g) => { const e = new Event('message'); e.data = { go: g }; navigator.serviceWorker.dispatchEvent(e); }, go);
+  ({ page, ctx } = await open(MAC)); await page.locator('#log-text').fill('half a thought'); await page.evaluate(() => document.activeElement.blur());
+  await tap(page, 'capture'); assert.equal(await page.evaluate(() => document.activeElement.id), 'log-text'); assert.equal(await page.locator('#log-text').inputValue(), 'half a thought');
+  await tap(page, 'pipeline:hackathons'); await page.waitForSelector('.subtabs'); assert.equal(await page.locator('.subtabs [aria-current=page]').innerText(), 'Hackathons');
+  await tap(page, 'capture'); await page.waitForSelector('#log-text'); assert.equal(await page.locator('#log-text').inputValue(), 'half a thought', 'the unsaved text was waiting');
+  await ctx.close();
+});
+
+test('unsaved text: it survives switching tabs, is kept when the app is hidden, and a restored text opens Today (or Full log) instead of anything else', { skip }, async () => {
+  seed(); let { page, ctx } = await open(PHONE, { mobile: true });
+  await page.locator('#log-text').fill('not saved yet');
+  await page.locator('#tabbar .tab', { hasText: 'Pipeline' }).click(); await page.waitForSelector('.pipe');
+  await page.locator('#tabbar .tab', { hasText: 'Today' }).click(); await page.waitForSelector('#log-text');
+  assert.equal(await page.locator('#log-text').inputValue(), 'not saved yet');
+  await hidden(page); assert.equal(JSON.parse(await page.evaluate(() => sessionStorage.getItem('admin:rescue-today'))).text, 'not saved yet');
+  const store = await page.evaluate(() => JSON.stringify(sessionStorage)); await page.close();
+  const page2 = await ctx.newPage(); await page2.addInitScript((s) => { for (const [k, v] of Object.entries(JSON.parse(s))) sessionStorage.setItem(k, v); }, store);
+  await page2.goto(`${site.url}/admin?go=capture`); await page2.waitForSelector('#log-text');
+  assert.equal(await page2.locator('#log-text').inputValue(), 'not saved yet'); assert.match(await page2.locator('.notice.warn').first().innerText(), /restored/); await ctx.close();
+  // text kept from Full log opens Full log, not Today
+  ({ page, ctx } = await open(PHONE, { mobile: true, first: '#log-month', init: () => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); sessionStorage.setItem('admin:rescue-log', JSON.stringify({ text: 'from the full log', date: new Date().toISOString().slice(0, 10) })); } } }));
+  assert.equal(await page.locator('main h1').innerText(), 'Log'); assert.equal(await page.locator('#log-text').inputValue(), 'from the full log'); await ctx.close();
+});
+
+test('Full log: leaving with an unsaved daily log still asks first', { skip }, async () => {
+  seed(); const { page, ctx } = await open(PHONE, { mobile: true });
+  await page.locator('#menu-open').click(); await page.locator('.m-row', { hasText: 'Full log' }).click(); await page.waitForSelector('#log-text');
+  await page.locator('#log-text').fill('typed in the full log'); await page.locator('#backbar button').click();
+  await page.waitForSelector('#dialog[open]'); assert.match(await page.locator('#dialog-text').innerText(), /unsaved daily log/);
+  await page.locator('#dialog button[value=cancel]').click(); assert.equal(await page.locator('#log-text').inputValue(), 'typed in the full log'); await ctx.close();
+});
+
+test('coming back after five minutes reloads the screen, unless there is unsaved text', { skip }, async () => {
+  seed(); const { page, ctx } = await open(MAC, { init: () => sessionStorage.setItem('admin:awayMs', '50') });
+  await page.waitForSelector('.t-due'); const before = mock.log.length;
+  await hidden(page); await page.waitForTimeout(120); await visible(page); await page.waitForTimeout(600);
+  assert.ok(mock.log.length > before, 'the screen asked for fresh data');
+  await page.locator('#log-text').fill('keep me'); const mid = mock.log.length;
+  await hidden(page); await page.waitForTimeout(120); await visible(page); await page.waitForTimeout(600);
+  assert.equal(mock.log.length, mid, 'nothing is reloaded while there is unsaved text'); assert.equal(await page.locator('#log-text').inputValue(), 'keep me'); await ctx.close();
+});
+
+test('Sign out from the sidebar ends the session and takes the navigation away', { skip }, async () => {
+  seed(); const { page, ctx } = await open(MAC);
+  await page.locator('#signout').click(); await page.waitForSelector('text=Signed out');
+  assert.equal(await page.locator('#side').isVisible(), false); assert.equal(await page.locator('#tabbar').isVisible(), false); await ctx.close();
+});
+
+test('no Content Security Policy violations in any of the above', { skip }, () => { assert.deepEqual(errs, []); });

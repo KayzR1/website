@@ -1,0 +1,94 @@
+// The Today screen: the daily-log box, what is due soon, what is still open, what blocked you and where you left off.
+// Everything but the box comes from the start-of-day brief (/api/memory?brief=1); a section with nothing in it is not drawn.
+const DAY = 86400000;
+const at = (s) => new Date(`${s}T12:00:00`);
+const gap = (a, b) => Math.round((at(a) - at(b)) / DAY);
+const DUE_ROWS = 5, VIEW = { jobs: 'jobs', funding: 'funding', hackathons: 'hackathons' };
+
+// One Due soon row, from an item of the brief's `coming` list: its name, a line saying what it is, and when.
+export function dueRow(e, now) {
+  const n = gap(e.date, now), word = n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? '1 day overdue' : n < 0 ? `${-n} days overdue` : at(e.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  const what = e.kind === 'followup' ? `Follow up${e.contact ? ` with ${e.contact}` : ''}` : e.kind === 'deadline' ? 'Apply by' : 'Hackathon starts';
+  return { name: e.name, what, when: word, overdue: n < 0, view: VIEW[e.group] || (e.kind === 'followup' ? 'jobs' : 'hackathons') };
+}
+
+export function createToday({ h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, rescue, openPipeline, openMenu, queueFit, mark }) {
+  let st = null; // the open screen: { draft: { text, date, restored }, box, sections, n: the newest load }
+  const mac = /Mac/.test(navigator.platform);
+
+  const dirty = () => !!st && st.draft.text.trim() !== '';
+  async function load() {
+    const mine = ++st.n; st.sections.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
+    let b; try { b = await request(`/api/memory?brief=1&today=${today()}`); } catch (e) { if (st && mine === st.n) st.sections.replaceChildren(h('p', { class: 'meta' }, e.message), h('button', { class: 'btn', type: 'button', onclick: load }, 'Try again')); return; }
+    if (!st || mine !== st.n) return;
+    if (b.limits && b.limits.detail) st.box.maxLength = b.limits.detail;
+    const parts = sections(b); st.root.classList.toggle('has-due', parts.some((p) => p.classList.contains('t-due')));
+    st.sections.replaceChildren(...parts);
+    queueFit();
+  }
+  function sections(b) {
+    const now = today(), due = (b.coming || []).map((e) => dueRow(e, now)).slice(0, DUE_ROWS);
+    const block = (key, title, list) => (list.length ? h('section', { class: `t-sec t-${key}` }, h('h2', {}, title), h('ul', { class: 't-list' }, list)) : null);
+    const tick = (it) => h('li', {}, h('label', { class: 't-row t-todo' }, h('input', { type: 'checkbox', 'aria-label': `Finished: ${it.text}`, onchange: (ev) => act(async () => {
+      try { await request('/api/memory', { action: 'mark', month: it.month, sha: it.sha, id: it.id, index: it.i, done: true }); } catch (e) { ev.target.checked = false; throw e; }
+      await load();
+    }) }), h('span', { class: 't-name' }, it.text)));
+    return [
+      block('due', 'Due soon', due.map((r) => h('li', {}, h('button', { type: 'button', class: 't-row t-go', onclick: () => openPipeline(r.view) },
+        h('span', { class: 't-main' }, h('span', { class: 't-name' }, r.name), h('span', { class: 't-sub' }, r.what)), h('span', { class: `t-when${r.overdue ? ' overdue' : ''}` }, r.when))))),
+      block('open', 'Still open', (b.open || []).map(tick)),
+      block('blocked', 'Blocked on', (b.blocked || []).map((x) => h('li', {}, h('p', { class: 't-row t-text' }, x.text)))),
+      block('left', 'Where you left off', (b.left || []).map((x) => h('li', {}, h('p', { class: 't-row t-text' }, h('strong', {}, x.repo), ` ${x.title}`)))),
+    ].filter(Boolean);
+  }
+
+  const save = () => act(async () => {
+    clearNotices();
+    const { text } = st.draft, date = st.draft.restored ? st.draft.date : today(); // a text brought back from before keeps its own day
+    await request('/api/memory', { action: 'add', entry: { type: 'daily', date, detail: text } });
+    st.draft.text = ''; st.draft.restored = false; st.box.value = ''; rescue.clear(); notice('ok', `Saved to your log for ${prettyDate(date)}.`);
+    refresh(); await load();
+  });
+  let refresh = () => {};
+
+  async function show() {
+    mark('today');
+    let draft = st ? st.draft : null;
+    if (!draft) { // fresh visit: pick up text that was kept when the app was closed or hidden
+      draft = { text: '', date: today(), restored: false };
+      const r = rescue.read(); if (r) { draft = { text: r.text, date: r.date, restored: true }; rescue.clear(); notice('warn', 'Your unsaved daily log from before was restored. Save it to keep it.'); }
+    }
+    const box = h('textarea', { id: 'log-text', rows: 1, maxlength: 4000, spellcheck: 'true', placeholder: 'What did you do today?', oninput: () => { draft.text = box.value; refresh(); } });
+    box.value = draft.text;
+    const saveBtn = h('button', { class: 'btn primary', type: 'button', id: 'log-save', onclick: save }, 'Save');
+    const mic = speech ? h('button', { class: 'btn', type: 'button', id: 'log-mic', 'aria-pressed': 'false', onclick: () => toggleMic(mic, box, draft, refresh, speech) }, 'Speak') : null;
+    const wrap = h('section', { class: 'today-log' }, h('label', { for: 'log-text', class: 'log-label' }, 'Today’s log'), box,
+      h('div', { class: 'log-tools' }, mic, h('span', { class: 'meta log-hint' }, mac ? '⌘S to save' : 'Ctrl+S to save'), saveBtn));
+    refresh = () => { saveBtn.disabled = !draft.text.trim(); wrap.classList.toggle('has-text', !!draft.text.trim()); };
+    box.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (!saveBtn.disabled) save(); } });
+    // on a phone the box starts as one line and opens up (with its buttons) when tapped
+    box.addEventListener('focus', () => wrap.classList.add('open'));
+    box.addEventListener('blur', () => setTimeout(() => { if (!draft.text.trim() && !wrap.contains(document.activeElement)) wrap.classList.remove('open'); }, 300));
+    const sections = h('div', { class: 't-sections' });
+    const long = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }), short = new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    main.replaceChildren(h('div', { class: 'today' },
+      h('div', { class: 'screen-head' }, h('div', {}, h('h1', {}, 'Today'), h('p', { class: 'meta screen-date' }, h('span', { class: 'd-short' }, short), h('span', { class: 'd-long' }, long))),
+        h('div', { class: 'screen-tools' }, h('button', { type: 'button', class: 'linklike refresh-small', onclick: () => { clearNotices(); load(); } }, 'Refresh'), h('button', { type: 'button', class: 'menu-btn', id: 'menu-open', 'aria-label': 'Menu', onclick: openMenu }, h('span', { 'aria-hidden': 'true' }, '•••')))),
+      wrap, sections));
+    st = { draft, box, sections, root: main.firstChild, n: st ? st.n : 0 };
+    refresh(); queueFit();
+    load(); // the sections fill in when the brief arrives; the box is usable at once
+  }
+  return {
+    show, dirty, load: () => (st ? load() : show()),
+    isOpen: () => !!st,
+    draft: () => (st ? { text: st.draft.text, date: st.draft.restored ? st.draft.date : today() } : null),
+    close() { st = null; }, // leaving the screen (the unsaved text, if any, was kept or thrown away by the caller)
+    // the capture link: the cursor in the box, with shared text added after what is there
+    focus(shared) {
+      if (!st) return;
+      if (shared) { st.draft.text = st.draft.text ? `${st.draft.text}\n\n${shared}` : shared; st.box.value = st.draft.text; st.box.dispatchEvent(new Event('input')); }
+      st.box.focus(); st.box.setSelectionRange(st.box.value.length, st.box.value.length);
+    },
+  };
+}
