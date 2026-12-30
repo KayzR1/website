@@ -103,6 +103,7 @@ test('ticking a to-do on Today finishes it in the marks file and removes the row
   await page.getByLabel('Finished: Send Dana the simulator link').check();
   await page.waitForFunction(() => !document.querySelector('.t-open'));
   assert.equal(mk.parseFile(mock.files.drafts.get(`memory/marks/${month}.json`)).get('dd1').marks.todos[0].done, true);
+  await page.waitForSelector('.t-blocked', { timeout: 5000 }); // the screen redraws after the tick, so the other sections come back a moment later
   assert.equal(await page.locator('.t-blocked').count(), 1);
   await ctx.close();
 });
@@ -166,7 +167,7 @@ test('Search is its own screen: one box with a Filter control, All log entries a
 test('Mac: a sidebar with a search box, Today, Pipeline, Log, the Website group, Notifications and Sign out; no bottom bar, no refresh buttons', { skip }, async () => {
   seed(); const { page, ctx } = await open(MAC);
   assert.equal(await page.locator('#tabbar').isVisible(), false);
-  assert.deepEqual(await page.locator('#side .side-item').allInnerTexts(), ['Today', 'Pipeline', 'Search', 'Log', 'Notes', 'Projects', 'Posts', 'Home page text', 'Notifications', 'Sign out']);
+  assert.deepEqual(await page.locator('#side .side-item').allInnerTexts(), ['Today', 'Pipeline', 'Ask and map', 'Log', 'Notes', 'Projects', 'Posts', 'Home page text', 'Notifications', 'Sign out']);
   assert.equal(await page.locator('#side .side-title').innerText(), 'Website');
   assert.equal(await page.locator('.refresh-small, #menu-open').first().isVisible(), false);
   assert.match(await page.locator('#side-search').innerText(), /Search or ask\s*(⌘K|Ctrl K)/);

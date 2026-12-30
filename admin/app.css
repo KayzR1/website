@@ -459,3 +459,7 @@ dialog.palette[open] { display:flex; flex-direction:column; }
 .palette .sr-results { overflow-y:auto; min-height:0; padding:0 12px; margin:0 -12px; }
 .palette .sr-ask { border-bottom:0; border-top:1px solid var(--line); }
 /* end step 3: search */
+
+/* focus rings in the shell: thin and dark like the rest of Cortex, not the blue accent */
+.side-item:focus-visible, .side-name:focus-visible, .side-search-btn:focus-visible, .tab:focus-visible, .m-row:focus-visible { outline:2px solid var(--ink); outline-offset:-3px; }
+.side-item[aria-current=page]:focus-visible, .tab[aria-current=page]:focus-visible { outline-color:var(--bg); outline-offset:-5px; }
