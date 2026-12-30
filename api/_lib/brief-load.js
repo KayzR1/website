@@ -6,6 +6,7 @@ const gh = require('./github');
 const sheet = require('./pipeline-sheet');
 const pipeline = require('./pipeline-format');
 const opps = require('./opps-store');
+const followups = require('./followups');
 
 // The start-of-day brief (served by api/memory.js as GET ?brief=1; read only, owner only): built from the newest two months of the log.
 // (It is not its own function because the Hobby plan allows at most 12 on Vercel.)
@@ -15,9 +16,9 @@ function dayOf(today) {
   return typeof today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(today) && Math.abs(Date.parse(today) - Date.parse(utc)) <= 86400000 ? today : utc;
 }
 // Follow-ups and deadlines from your pipeline sheet. The sheet being unset or unreachable only leaves this block out.
-async function soon(c, day) {
+async function soon(c, day, token) {
   if (sheet.setup(c).length) return [];
-  try { return pipeline.coming((await sheet.read(c)).items, day); } catch { return []; }
+  try { const r = await followups.overlaid(c, token, await sheet.read(c), pipeline.CLOSED); return pipeline.coming(r.items, day, r.lists); } catch { return []; }
 }
 // What the finder found that is still new: how many, and the first. The file missing, damaged or unreachable only leaves this block out.
 async function fresh(c, token) {
@@ -28,7 +29,7 @@ async function fresh(c, token) {
   } catch { return null; }
 }
 async function load(c, token, today) {
-  const day = dayOf(today), coming = soon(c, day), found = fresh(c, token);
+  const day = dayOf(today), coming = soon(c, day, token), found = fresh(c, token);
   const names = (await gh.listDir(c, token, c.drafts, 'memory', true)).map((f) => f.name.match(/^(\d{4}-\d{2})\.json$/)?.[1]).filter(Boolean).sort().reverse().slice(0, 2);
   const [files, mfiles] = await Promise.all([Promise.all(names.map((m) => gh.getFile(c, token, c.drafts, mf.fileOf(m)))), Promise.all(names.map((m) => gh.getFile(c, token, c.drafts, marks.fileOf(m))))]);
   const entries = [];

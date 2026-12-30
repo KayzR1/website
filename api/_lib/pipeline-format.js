@@ -113,11 +113,19 @@ function piece(i) {
     i.starts && `runs ${i.starts} to ${i.ends}`, i.due && `${i.group === 'hackathons' ? 'apply by' : 'follow up by'} ${i.due}`, i.contact && `contact ${i.contact}`, i.next && `next step: ${i.next}`, i.notes, i.travel && `travel: ${i.travel}`, i.team && `team: ${i.team}`, i.check && `to check: ${i.check}`];
   return { kind: 'pipeline', id: i.id, title: i.name, text: bits.filter(Boolean).join('. '), date: i.sent || i.starts || null, type: i.group, repo: null };
 }
+// What a Today row may do in one tap, and what to put back if you undo it: a hackathon's apply-by can be marked applied (the status and today's date,
+// the same two cells as the Pipeline tab's button); a follow-up is marked followed up (kept outside the sheet, see followups.js).
+function doneBy(item, e, lists) {
+  if (!item) return {};
+  if (e.kind === 'deadline') { const to = lists && ['Applied', 'Sent'].find((w) => lists.status.includes(w)); return to && APPLYING.includes(item.status) ? { act: 'applied', to, was: item.name, prev: { status: item.status, sent: item.sent || '' } } : {}; }
+  if (e.kind === 'followup') return { act: 'followup', was: item.name };
+  return {};
+}
 // For the start-of-day brief: what is overdue (up to two weeks back) or due in the next week, and hackathons starting then.
-function coming(items, today) {
+function coming(items, today, lists = null) {
   const from = addDays(today, -14), to = addDays(today, 7);
-  const group = new Map(items.map((i) => [i.id, i.group])); // so a row on Today opens the right Pipeline tab
-  return events(items).filter((e) => e.date >= from && e.date <= to && (e.kind !== 'hackathon' || e.day === 1)).slice(0, 8).map((e) => ({ date: e.date, kind: e.kind, name: e.name, contact: e.contact, id: e.id, group: group.get(e.id) || null, overdue: e.date < today }));
+  const group = new Map(items.map((i) => [i.id, i.group])), byId = new Map(items.map((i) => [i.id, i])); // so a row on Today opens the right Pipeline tab
+  return events(items).filter((e) => e.date >= from && e.date <= to && (e.kind !== 'hackathon' || e.day === 1) && !(e.kind === 'followup' && e.date > today && byId.get(e.id) && byId.get(e.id).followedUp)).slice(0, 8).map((e) => ({ date: e.date, kind: e.kind, name: e.name, contact: e.contact, id: e.id, group: group.get(e.id) || null, overdue: e.date < today, ...doneBy(byId.get(e.id), e, lists) }));
 }
 
 module.exports = { GROUPS, CLOSED, APPLYING, LIMITS, FIRST_ROW, LAST_ROW, LISTS_TAB, TABS, Invalid, layoutOf, fromRows, listsFrom, writable, check, cellsFor, events, coming, piece, serialOf, isoOf, addDays };

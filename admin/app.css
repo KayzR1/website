@@ -609,3 +609,11 @@ dialog.palette[open] { display:flex; flex-direction:column; }
   .ask-split .map-details { margin:0; position:sticky; top:30px; }
   .ask-split .map-details summary { display:none; }
 }
+
+
+/* redesign: today */
+.t-due-item { display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--line); }
+.t-due-item .t-row { border-bottom:0; flex:1 1 auto; min-width:0; width:auto; }
+.t-act { flex:0 0 auto; min-height:40px; padding:0 14px; white-space:nowrap; }
+.t-done .t-plain { color:var(--muted); }
+.t-undo { margin-left:auto; min-height:44px; padding:0 4px; }

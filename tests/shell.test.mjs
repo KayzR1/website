@@ -63,7 +63,7 @@ test('Cortex opens on Today: the log box first, then Due soon with the overdue r
   assert.deepEqual(await page.locator('.t-due .t-name').allInnerTexts(), ['EpsilonHack', 'DeltaHack', 'Acme Robotics (YC S25)']); // overdue first, then by date
   assert.deepEqual(await page.locator('.t-when.overdue').allInnerTexts(), ['3 days overdue']);
   assert.equal(await page.locator('.overdue').count(), 1);
-  assert.deepEqual(await page.locator('.t-sec h2').allInnerTexts(), ['Due soon', 'Still open', 'Blocked on', 'Where you left off']);
+  assert.deepEqual(await page.locator('.t-sec h2').allInnerTexts(), ['Due soon', 'Still open', 'Where you left off']);
   assert.equal(await page.getByLabel('Finished: Send Dana the simulator link').count(), 1);
   await ctx.close();
 });
@@ -103,8 +103,8 @@ test('ticking a to-do on Today finishes it in the marks file and removes the row
   await page.getByLabel('Finished: Send Dana the simulator link').check();
   await page.waitForFunction(() => !document.querySelector('.t-open'));
   assert.equal(mk.parseFile(mock.files.drafts.get(`memory/marks/${month}.json`)).get('dd1').marks.todos[0].done, true);
-  await page.waitForSelector('.t-blocked', { timeout: 5000 }); // the screen redraws after the tick, so the other sections come back a moment later
-  assert.equal(await page.locator('.t-blocked').count(), 1);
+  await page.waitForSelector('.t-left', { timeout: 5000 }); // the screen redraws after the tick, so the other sections come back a moment later
+  assert.equal(await page.locator('.t-left').count(), 1);
   await ctx.close();
 });
 
@@ -397,10 +397,31 @@ const opp = (n, o = {}) => store.cleanItem({ id: oid(n), kind: 'internship', nam
 const seedOpps = (items, run = null) => mock.put('drafts', 'memory/opportunities.json', store.serialize({ items, record: Object.fromEntries(items.map((i) => [i.id, { s: 'seen', d: day }])), run, notify: null }));
 const four = () => [opp(1), opp(2, { kind: 'hackathon', name: 'Example Hacks', role: '', place: 'Raleigh, NC', starts: '2027-03-06', ends: '2027-03-07', posted: '', deadline: '', standing: '', reason: 'Next up on MLH, Raleigh, NC.' }), opp(3, { deadline: '', standing: '' }), opp(4)];
 
+const dueRowOf = (page, name) => page.locator('.t-due-item', { hasText: name });
+test('Due soon: "I applied" on a hackathon sets the sent status and today in the sheet; Undo puts back exactly the old status and an empty date', { skip }, async () => {
+  seed(); const g = sheets.grids.get('Hackathons'), before = JSON.stringify(g[4]); const { page, ctx } = await open(PHONE, { mobile: true });
+  await page.waitForSelector('.t-due'); assert.equal(await dueRowOf(page, 'Acme Robotics').locator('.t-act').innerText(), 'Followed up'); assert.equal(await dueRowOf(page, 'EpsilonHack').locator('.t-act').innerText(), 'I applied');
+  await dueRowOf(page, 'DeltaHack').locator('.t-act').click(); await page.waitForSelector('.t-done');
+  assert.equal(g[4][4], 'Sent'); assert.equal(g[4][5], serial(day), 'today is written as the date applied');
+  await page.locator('.t-undo').click(); await dueRowOf(page, 'DeltaHack').locator('.t-act').waitFor();
+  assert.equal(JSON.stringify(g[4]), before, 'every cell is back as it was');
+  await ctx.close();
+});
+test('Due soon: "Followed up" is kept in the drafts repo, not the sheet; the row leaves Due soon; Undo removes it again', { skip }, async () => {
+  seed(); const jobs = JSON.stringify(sheets.grids.get('Internships and jobs')); const { page, ctx } = await open(PHONE, { mobile: true });
+  await page.waitForSelector('.t-due'); await dueRowOf(page, 'Acme Robotics').locator('.t-act').click(); await page.waitForSelector('.t-done');
+  const f = JSON.parse(mock.files.drafts.get('memory/followups.json')); assert.deepEqual(f.rows['jobs:acme robotics (yc s25)'], { done: day, next: plus(7) });
+  assert.equal(JSON.stringify(sheets.grids.get('Internships and jobs')), jobs, 'the sheet was not written');
+  await page.locator('.t-done .t-undo').click(); await dueRowOf(page, 'Acme Robotics').locator('.t-act').waitFor();
+  assert.deepEqual(JSON.parse(mock.files.drafts.get('memory/followups.json')).rows, {});
+  await dueRowOf(page, 'Acme Robotics').locator('.t-act').click(); await page.waitForSelector('.t-done'); await page.reload(); await page.waitForSelector('.today');
+  assert.equal(await page.locator('.t-due-item', { hasText: 'Acme Robotics' }).count(), 0, 'after a reload it is no longer due');
+  await ctx.close();
+});
 test('Today shows New after Due soon: the first item and "See all 4"; one item has no "See all"; none draws nothing; both open the New screen', { skip }, async () => {
   seed(); seedOpps(four()); const { page, ctx } = await open(PHONE, { mobile: true });
   await page.waitForSelector('.t-new');
-  assert.deepEqual(await page.locator('.t-sec h2').allInnerTexts(), ['Due soon', 'New', 'Still open', 'Blocked on', 'Where you left off']);
+  assert.deepEqual(await page.locator('.t-sec h2').allInnerTexts(), ['Due soon', 'New', 'Still open', 'Where you left off']);
   assert.equal(await page.locator('#new-first .t-name').innerText(), 'Orbit Robotics 1'); assert.equal(await page.locator('#new-first .t-sub').innerText(), 'Simulation intern, remote in the US'); assert.equal(await page.locator('#new-all').innerText(), 'See all 4');
   await page.locator('#new-first').click(); await page.waitForSelector('.new-screen .n-item'); assert.equal(await page.locator('.n-item').count(), 4);
   assert.match(await page.locator('#tabbar .tab[aria-current=page]').innerText(), /New/, 'the New screen lights the New tab');
@@ -467,12 +488,19 @@ test('New: listings that were never ranked show newest first with Try again, whi
 test('Pipeline: something not sent yet has its next step on the row; one tap writes the status and today, Undo puts both back', { skip }, async () => {
   for (const [vp, o] of [[PHONE, { mobile: true }], [MAC, {}]]) {
     seed(); const { page, ctx } = await open(vp, { ...o, url: '/admin?go=pipeline:hackathons', ready: '.pipe' }), row = page.locator('.pipe', { hasText: 'DeltaHack' }), cells = () => sheets.grids.get('Hackathons')[4];
-    assert.equal(await row.locator('.pipe-step').innerText(), 'Applied today'); const was = [...cells()];
-    await row.locator('.pipe-step').click(); await page.waitForSelector('.notice.ok:has-text("DeltaHack: applied today.")'); assert.equal(cells()[4], 'Sent'); assert.notDeepEqual(cells(), was); assert.equal(await row.locator('.pipe-step').count(), 0);
+    assert.equal(await row.locator('.pipe-step').innerText(), 'I applied'); const was = [...cells()];
+    await row.locator('.pipe-step').click(); await page.waitForSelector('.notice.ok:has-text("DeltaHack: applied.")'); assert.equal(cells()[4], 'Sent'); assert.notDeepEqual(cells(), was); assert.equal(await row.locator('.pipe-step').count(), 0);
     await page.locator('.notice.ok').getByRole('button', { name: 'Undo' }).click(); await row.locator('.pipe-step').waitFor(); assert.equal(cells()[4], 'Not started');
     assert.deepEqual(cells().map((v) => v ?? ''), was.map((v) => v ?? ''), 'the row is exactly as it was');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); await ctx.close();
   }
+});
+
+test('Pipeline: a follow-up due within a week has Followed up on its row; it moves the date without writing the sheet, and Undo brings it back', { skip }, async () => {
+  seed(); const { page, ctx } = await open(MAC, { url: '/admin?go=pipeline:jobs', ready: '.pipe' }), row = page.locator('.pipe', { hasText: 'Acme Robotics' }), writes = sheets.writes.length, before = await row.locator('.pipe-when').innerText();
+  assert.equal(await row.locator('.pipe-step').innerText(), 'Followed up'); await row.locator('.pipe-step').click(); await page.waitForSelector('.notice.ok:has-text("followed up.")');
+  assert.equal(await row.locator('.pipe-step').count(), 0, 'not offered again until it is due'); assert.notEqual(await row.locator('.pipe-when').innerText(), before); assert.equal(sheets.writes.length, writes); assert.match(mock.files.drafts.get('memory/followups.json'), /acme robotics/);
+  await page.locator('.notice.ok').getByRole('button', { name: 'Undo' }).click(); await row.locator('.pipe-step').waitFor(); assert.equal(await row.locator('.pipe-when').innerText(), before); await ctx.close();
 });
 
 test('Log: weeks with their summary on top; Add takes a daily log for another day, or a titled entry', { skip }, async () => {

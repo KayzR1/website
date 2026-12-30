@@ -14,6 +14,7 @@ const sheet = require('./_lib/pipeline-sheet');
 const calendar = require('./_lib/calendar');
 const { lookup } = require('./_lib/lookup');
 const pipelineFmt = require('./_lib/pipeline-format');
+const followups = require('./_lib/followups');
 
 const FILE = 'projects.json';
 const SHA = /^[0-9a-f]{40}$/;
@@ -81,19 +82,25 @@ module.exports = async function handler(req, res) {
     if (req.method === 'GET' && new URL(req.url, 'http://x').searchParams.has('push')) return json(res, 200, await pushApi.read(c, s.at));
     if (req.method === 'GET' && new URL(req.url, 'http://x').searchParams.has('opps')) return json(res, 200, await oppsApi.read(c, s.at));
     if (req.method === 'GET' && new URL(req.url, 'http://x').searchParams.has('pipeline')) {
-      const need = sheet.setup(c); return json(res, 200, need.length ? { pipeline: { setup: need } } : pipelineReply(await sheet.read(c), c));
+      const need = sheet.setup(c); return json(res, 200, need.length ? { pipeline: { setup: need } } : pipelineReply(await followups.overlaid(c, s.at, await sheet.read(c), pipelineFmt.CLOSED), c));
     }
     if (req.method === 'GET') { const [{ sha, data }, ideas] = await Promise.all([load(c, s.at), loadIdeas(c, s.at)]); return json(res, 200, { ...reply(c, sha, data, await pageStatus(c, s.at)), ...ideasReply(ideas) }); }
 
     const b = await readJson(req);
     if (b.action === 'push') return json(res, 200, await pushApi.change(c, s.at, b));
     if (b.action === 'opps') return json(res, 200, await oppsApi.change(c, s.at, b)); // Add, Dismiss and Undo on the New screen
-    if (b.action === 'pipeline') { if (sheet.setup(c).length) throw new ApiError(400, 'not_set_up', 'The sheet is not connected yet.'); const r = await sheet.change(c, b); let calendarFailed = false; // the calendar follows the sheet; if it cannot, the change is still saved
+    if (b.action === 'pipeline') { if (sheet.setup(c).length) throw new ApiError(400, 'not_set_up', 'The sheet is not connected yet.'); const r = await followups.overlaid(c, s.at, await sheet.change(c, b), pipelineFmt.CLOSED); let calendarFailed = false; // the calendar follows the sheet; if it cannot, the change is still saved
       if (!calendar.setup(c).length) { try { await calendar.sync(c, r.items); } catch { calendarFailed = true; } }
       return json(res, 200, pipelineReply(r, c, calendarFailed ? { calendarFailed } : {})); }
     if (b.action === 'calendar') { // put every date in the sheet on the calendar now
       if (calendar.setup(c).length) throw new ApiError(400, 'not_set_up', 'The calendar is not connected yet.'); if (sheet.setup(c).length) throw new ApiError(400, 'not_set_up', 'The sheet is not connected yet.');
-      return json(res, 200, { calendar: await calendar.sync(c, (await sheet.read(c)).items) });
+      return json(res, 200, { calendar: await calendar.sync(c, (await followups.overlaid(c, s.at, await sheet.read(c), pipelineFmt.CLOSED)).items) });
+    }
+    if (b.action === 'followup') { // "I followed up" on Today, and its Undo: kept in the drafts repo, the sheet is not written
+      if (sheet.setup(c).length) throw new ApiError(400, 'not_set_up', 'The sheet is not connected yet.');
+      const out = await followups.change(c, s.at, b, async (id, was) => { const it = (await sheet.read(c)).items.find((i) => i.id === id); if (!it || it.name !== was || it.group === 'hackathons') throw new ApiError(409, 'conflict', 'That row changed in the sheet. Refresh and try again.'); return it; });
+      let calendarFailed = false; if (!calendar.setup(c).length) { try { await calendar.sync(c, (await followups.overlaid(c, s.at, await sheet.read(c), pipelineFmt.CLOSED)).items); } catch { calendarFailed = true; } }
+      return json(res, 200, { followup: out, ...(calendarFailed ? { calendarFailed } : {}) });
     }
     if (b.action === 'lookup') return json(res, 200, await lookup({ group: b.group, name: b.name, role: b.role }));
     if (b.action === 'ideas') { // your project ideas, saved as one file
