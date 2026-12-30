@@ -59,10 +59,11 @@ export async function run({ get = getText, fetchP = fetchPage, gemini = ask, nam
   if (!cand.length && !b.kept.length) { say(); say('Nothing left to rank.'); return { list: [] }; }
 
   const proj = projects(), want = opt.rank;
-  say(); say(`Ranking: ${cand.length + b.kept.length} listings and ${proj.length} public project descriptions go to Gemini, nothing else.`);
-  const reply = await gemini(of.rankPrompt(proj, cand, b.kept, want), rankSchema, 'ranking');
-  const { picks, drops } = of.checkPicks(reply, proj, cand, b.kept, want);
+  say(); say(`Ranking: ${cand.length} internships and ${proj.length} public project descriptions go to Gemini, nothing else. Hackathons are not ranked (MLH gives only dates and places): the soonest ${want.hackathons} are taken.`);
+  let picks = [], drops = [];
+  if (cand.length) { const reply = await gemini(of.rankPrompt(proj, cand, want), rankSchema, 'ranking'); ({ picks, drops } = of.checkPicks(reply, proj, cand, want)); }
   say(`  Gemini picked ${picks.length}${drops.length ? `; rejected ${drops.length}: ${[...new Set(drops)].join('; ')}` : ''}`);
+  picks = [...picks, ...of.soonest(b.kept, want.hackathons)];
 
   say(); say('Reading each pick\'s own page:');
   const read = [], dead = [], began = Date.now();
@@ -75,15 +76,15 @@ export async function run({ get = getText, fetchP = fetchPage, gemini = ask, nam
     read.push({ ...p, label, page, text, html: page.html, note: text.length > 200 ? '' : typeof page.status === 'number' && page.status < 300 ? ' [page has no readable text]' : ` [page ${page.status}; kept because the feed still lists it]` });
   }
   // a few requests of six pages each, with a pause between: one huge request meets a busy or rate-limited model too often, many small ones too
-  const readable = read.filter((p) => p.text.length > 200), facts = new Map(); let problem = '';
+  const readable = read.filter((p) => p.item.kind === 'internship' && p.text.length > 200), facts = new Map(); let problem = '';
   for (let from = 0; from < readable.length; from += PER_REQUEST) {
     const part = readable.slice(from, from + PER_REQUEST); if (from) await pause();
     try { const r = await gemini(of.pagesPrompt(part.map((p) => of.pageText(p.html, 3500))), pagesSchema, 'page facts'); for (const e of Array.isArray(r.pages) ? r.pages : []) if (Number.isInteger(e.n) && part[e.n - 1] && !facts.has(part[e.n - 1])) facts.set(part[e.n - 1], e); }
     catch (e) { problem = e.message || 'unknown'; }
   }
   const final = read.map((p) => {
-    const f = facts.has(p) ? of.checkPage(facts.get(p), p.text, standing) : { deadline: 'not found', standing: 'not found', detail: '' };
-    say(`  ${p.label}${p.note}`); say(`      deadline: ${f.deadline}    class year: ${f.standing}${f.detail ? ` (${f.detail})` : ''}`);
+    const hack = p.item.kind === 'hackathon', f = facts.has(p) ? of.checkPage(facts.get(p), p.text, standing) : { deadline: 'not found', standing: 'not found', detail: '' };
+    say(`  ${p.label}${p.note}`); if (!hack) say(`      deadline: ${f.deadline}    class year: ${f.standing}${f.detail ? ` (${f.detail})` : ''}`);
     return { item: p.item, project: p.project, reason: p.reason, facts: f, id: of.idOf(p.item) };
   });
   if (problem) say(`  ! Gemini could not read some pages this time (${problem}); those say "not found".`);
@@ -94,7 +95,7 @@ export async function run({ get = getText, fetchP = fetchPage, gemini = ask, nam
   say(); say(`THE LIST (${list.length}: at most ${opt.maxItems} in all and ${opt.maxPerKind} of one kind; ${final.length - list.length} more passed but did not fit):`);
   list.forEach((p, i) => { const x = p.item; say(); say(`${i + 1}. ${x.kind === 'hackathon' ? 'HACKATHON' : 'INTERNSHIP'}  ${x.name}${x.role ? `: ${x.role}` : ''}`);
     say(`   ${x.kind === 'hackathon' ? `${x.starts} to ${x.ends}, ${x.place || x.mode}` : `${x.places.join(' / ') || 'place not stated'}, posted ${new Date(x.posted * 1000).toISOString().slice(0, 10)}`}`);
-    say(`   why: ${p.reason}${p.project ? ` (${p.project})` : ''}`); say(`   deadline: ${p.facts.deadline}${x.kind === 'internship' ? `   class year: ${p.facts.standing}` : ''}`); say(`   ${x.link}`); });
+    say(`   why: ${p.reason}${p.project ? ` (${p.project})` : ''}`); if (x.kind === 'internship') say(`   deadline: ${p.facts.deadline}   class year: ${p.facts.standing}`); say(`   ${x.link}`); });
   return { list };
 }
 
