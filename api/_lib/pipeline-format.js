@@ -127,10 +127,14 @@ function coming(items, today, lists = null) {
   const from = addDays(today, -14), to = addDays(today, 7);
   const group = new Map(items.map((i) => [i.id, i.group])), byId = new Map(items.map((i) => [i.id, i])); // so a row on Today opens the right Pipeline tab
   const dated = events(items).filter((e) => e.date >= from && e.date <= to && (e.kind !== 'hackathon' || e.day === 1) && !(e.kind === 'followup' && e.date > today && byId.get(e.id) && byId.get(e.id).followedUp)).slice(0, 12).map((e) => ({ date: e.date, kind: e.kind, name: e.name, contact: e.contact, id: e.id, group: group.get(e.id) || null, overdue: e.date < today, ...doneBy(byId.get(e.id), e, lists) }));
-  // and the conversations that are going on (an interview, an offer, in talks): your move, with no date of their own
-  const have = new Set(dated.map((e) => e.id)), talks = items.filter((i) => TALKING.includes(i.status) && !have.has(i.id) && i.group !== 'hackathons').slice(0, 6)
+  return dated;
+}
+// The conversations that are going on (an interview, an offer, in talks): your move, with no date of their own. Kept apart from `coming` so a page
+// that was opened before this existed (an installed app is not reloaded by a deploy) never reads one as a dated row.
+function talking(items, coming) {
+  const have = new Set(coming.map((e) => e.id)), talks = items.filter((i) => TALKING.includes(i.status) && !have.has(i.id) && i.group !== 'hackathons').slice(0, 6)
     .map((i) => ({ date: null, kind: 'talks', name: i.name, contact: i.contact || null, id: i.id, group: i.group, status: i.status, overdue: false }));
-  return [...dated, ...talks];
+  return talks;
 }
 
-module.exports = { GROUPS, CLOSED, APPLYING, LIMITS, FIRST_ROW, LAST_ROW, LISTS_TAB, TABS, Invalid, layoutOf, fromRows, listsFrom, writable, check, cellsFor, events, coming, piece, serialOf, isoOf, addDays };
+module.exports = { GROUPS, CLOSED, APPLYING, LIMITS, FIRST_ROW, LAST_ROW, LISTS_TAB, TABS, Invalid, layoutOf, fromRows, listsFrom, writable, check, cellsFor, events, coming, talking, piece, serialOf, isoOf, addDays };

@@ -63,7 +63,7 @@ export function createToday({ mountBrain = () => {}, related = null, openHit = (
       ...(w.notes || []).map((n) => row(n, 'Unfinished note', openNotes, null))));
   }
   function sections(b) {
-    const now = today(), all = (b.coming || []).map((e) => dueRow(e, now)), due = all.slice(0, DUE_ROWS);
+    const now = today(), all = [...(b.coming || []), ...(b.talking || [])].map((e) => dueRow(e, now)), due = all.slice(0, DUE_ROWS);
     const block = (key, title, list) => (list.length ? h('section', { class: `t-sec t-${key}` }, h('h2', {}, title), h('ul', { class: 't-list' }, list)) : null);
     const tick = (it) => h('li', {}, h('label', { class: 't-row t-todo' }, h('input', { type: 'checkbox', 'aria-label': `Finished: ${it.text}`, onchange: (ev) => act(async () => {
       try { await request('/api/memory', { action: 'mark', month: it.month, sha: it.sha, id: it.id, index: it.i, done: true }); } catch (e) { ev.target.checked = false; throw e; }

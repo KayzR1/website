@@ -38,6 +38,6 @@ test('a followed-up row leaves Due soon until it is due again, and a hackathon a
 
 test('conversations going on (interview, offer, in talks) come after the dated rows, once each, never hackathons or closed ones', () => {
   const items = [{ id: 'jobs-2', group: 'jobs', name: 'Birch', status: 'In talks', due: '2027-01-01' }, { id: 'jobs-3', group: 'jobs', name: 'Cedar', status: 'Interview' }, { id: 'jobs-4', group: 'jobs', name: 'Dune', status: 'Withdrawn' }, { id: 'hackathons-5', group: 'hackathons', name: 'Hack', status: 'In talks', starts: '2027-03-01', ends: '2027-03-02' }];
-  const c = pf.coming(items, '2026-12-30', { status: ['Sent'] });
-  assert.deepEqual(c.map((x) => [x.name, x.kind]), [['Birch', 'followup'], ['Cedar', 'talks']]); assert.equal(c[1].status, 'Interview'); assert.equal(c[1].date, null);
+  const c = pf.coming(items, '2026-12-30', { status: ['Sent'] }), t = pf.talking(items, c);
+  assert.deepEqual(c.map((x) => [x.name, x.kind]), [['Birch', 'followup']], 'coming holds only dated rows'); assert.deepEqual(t.map((x) => [x.name, x.kind, x.status, x.date]), [['Cedar', 'talks', 'Interview', null]]);
 });
