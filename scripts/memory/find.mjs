@@ -26,7 +26,7 @@ const projectsOf = () => (JSON.parse(fs.readFileSync(path.join(root, 'projects.j
 async function pipelineNames() {
   if (process.env.PIPELINE_NAMES_FILE) return JSON.parse(fs.readFileSync(process.env.PIPELINE_NAMES_FILE, 'utf8'));
   const c = { sheetKey: process.env.GOOGLE_SERVICE_ACCOUNT_JSON, sheetId: process.env.PIPELINE_SHEET_ID, googleApi: 'https://sheets.googleapis.com', googleToken: 'https://oauth2.googleapis.com/token' };
-  const sheet = require('../../api/_lib/pipeline-sheet.js'); if (sheet.setup(c).length) return null;
+  const sheet = require('../../api/_lib/pipeline-sheet.js'), need = sheet.setup(c); if (need.length) throw new Error(`not set in this environment: ${need.join(', ')}`);
   const items = (await sheet.read(c)).items;
   return { jobs: items.filter((i) => i.group !== 'hackathons').map((i) => i.name), hackathons: items.filter((i) => i.group === 'hackathons').map((i) => ({ name: i.name, year: (i.starts || '').slice(0, 4) })) };
 }
