@@ -27,7 +27,7 @@ export function createShell({ h, go, signOut, openSearch }) {
   side.replaceChildren(
     h('button', { type: 'button', class: 'side-name', onclick: () => go('today') }, 'Cortex'),
     h('div', { class: 'side-search' }, q),
-    group('', item('side-item', 'today', 'Today'), item('side-item', 'pipeline', 'Pipeline'), item('side-item', 'log', 'Log')),
+    group('', item('side-item', 'today', 'Today'), item('side-item', 'pipeline', 'Pipeline'), item('side-item', 'search', 'Search'), item('side-item', 'log', 'Log')), // Search is the screen with Ask, All log entries and the Map
     group('Website', item('side-item', 'notes', 'Notes'), item('side-item', 'projects', 'Projects'), item('side-item', 'posts', 'Posts'), item('side-item', 'home', 'Home page text')),
     h('div', { class: 'side-foot' }, who, item('side-item', 'notifications', 'Notifications'), h('button', { type: 'button', class: 'side-item', id: 'signout', onclick: signOut }, 'Sign out')));
 
