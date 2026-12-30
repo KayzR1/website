@@ -61,7 +61,7 @@ export async function run({ get = getText, fetchP = fetchPage, gemini = ask, nam
   say(`Sources: SimplifyJobs ${intern.length} internships, MLH ${hacks.length} hackathons${failed.length ? `. COULD NOT READ: ${failed.join(', ')}` : ''}`);
   if (live && failed.length) return { list: [], problem: `${failed.join(' and ')} could not be read.` };
   if (failed.length === 2) throw new Error('Neither source could be read.');
-  let known = null; try { known = await names(); } catch (e) { if (live) return { list: [], problem: 'The Pipeline could not be read.' }; say(`(Could not read the Pipeline: ${e.message || 'unknown'}. Nothing was skipped for being already in it.)`); }
+  let known = null; try { known = await names(); } catch (e) { if (live) return { list: [], problem: `The Pipeline could not be read${e && e.message ? ` (${String(e.message).replace(/\s+/g, ' ').slice(0, 140)})` : ''}.` }; say(`(Could not read the Pipeline: ${e.message || 'unknown'}. Nothing was skipped for being already in it.)`); }
   if (!known) say('(The Pipeline was not read, so nothing is skipped for being already in it.)');
   const kj = known ? known.jobs : [], kh = known ? known.hackathons : [];
 

@@ -149,7 +149,7 @@ describe('the weekly run', () => {
   it('Gemini failing to rank, and the Pipeline being unreadable, also keep the old list', async () => {
     await finder.live(deps().deps); const old = file();
     let r = await finder.live(deps({ deps: { gemini: async () => { throw new Error('no answer'); } }, feed: feed(12) }).deps); assert.equal(r.result.problem, 'Gemini could not rank the listings.');
-    r = await finder.live(deps({ deps: { names: async () => { throw new Error('sheet down'); } } }).deps); assert.equal(r.result.problem, 'The Pipeline could not be read.');
+    r = await finder.live(deps({ deps: { names: async () => { throw new Error('sheet down'); } } }).deps); assert.equal(r.result.problem, 'The Pipeline could not be read (sheet down).');
     assert.deepEqual(file().items, old.items); assert.deepEqual(file().record, old.record);
   });
   it('failing to read the pages never blocks saving: the deadline and class year stay unknown and the app says "check the listing"', async () => {
