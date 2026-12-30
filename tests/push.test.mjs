@@ -89,9 +89,6 @@ describe('the push list (behind /api/projects)', () => {
     assert.equal((await fetch(`${site.url}/api/projects`, { method: 'POST', headers: { origin: site.origin, 'content-type': 'application/json', 'x-admin': '1' }, body: '{}' })).status, 401);
     assert.equal((await post({ op: 'subscribe', subscription: phone().sub }, { origin: 'https://evil.example' })).status, 403); assert.equal(mock.files.drafts.has(FILE), false);
   });
-  it('can start the test run of the hourly workflow, and only that one', async () => {
-    const r = await api(site, jar, '/api/sync', { action: 'notify' }); assert.equal(r.status, 200); assert.deepEqual(mock.dispatches, ['KayzR1/website-drafts/notify.yml']);
-  });
 });
 
 describe('the notify script', () => {
@@ -106,7 +103,8 @@ describe('the notify script', () => {
       entries: [E({ id: 'd:1', date: '2026-12-13' })], candidates: [{ id: 'cand-1', status: 'new', title: 'Skylane at 300 drones' }, { id: 'cand-2', status: 'drafted', title: 'x' }] });
     const body = (k) => m.filter((x) => x.key.startsWith(k)).map((x) => x.body);
     assert.deepEqual(body('followup'), ['Follow up with Acme (due today)']); assert.deepEqual(body('deadline'), ['AlphaHack: apply by tomorrow']); assert.deepEqual(body('hackathon'), ['AlphaHack starts tomorrow']);
-    assert.deepEqual(body('log'), ["You didn't write yesterday's log."]); assert.deepEqual(body('draft'), ['A story is waiting for your answer: Skylane at 300 drones']); assert.ok(m.every((x) => x.title === 'Cortex'));
+    assert.deepEqual([...new Set(m.map((x) => x.title))].sort(), ['Daily log', 'Deadline', 'Follow up', 'Hackathon', 'Post story'], 'the title says what kind: the phone adds "from Cortex" itself');
+    assert.deepEqual(body('log'), ["You didn't write yesterday's log."]); assert.deepEqual(body('draft'), ['Waiting for your answer: Skylane at 300 drones']);
     assert.equal((await due({ today, hour: 8, items: [], entries: [E({ date: '2026-12-13' })], candidates: [] })).filter((x) => x.key.startsWith('log')).length, 0, 'not before nine');
     assert.equal((await due({ today, hour: 10, items: [], entries: [E({ date: '2026-12-14' })], candidates: [] })).length, 0, 'yesterday is written');
     assert.equal((await due({ today, hour: 10, items: [], entries: [E({ date: '2026-11-20' })], candidates: [] })).length, 0, 'no nagging once the habit has stopped');
@@ -127,12 +125,11 @@ describe('the notify script', () => {
       const { plan, send } = await ns; env(); await plan(); const msgs = read('plan.json'); assert.deepEqual(msgs.map((m) => m.key), ['draft:cand-2026-12-10-ab12']);
       assert.deepEqual(Object.keys(read('memory/notified.json')), ['draft:cand-2026-12-10-ab12']);
       await send(); assert.equal(calls.length, 1); assert.equal(calls[0].url, p.sub.endpoint);
-      const got = JSON.parse(wp.decrypt(calls[0].o.body, { privateKey: p.privateKey, ...p.sub.keys })); assert.deepEqual(got, { title: 'Cortex', body: 'A story is waiting for your answer: Skylane at 300 drones', tag: 'draft:cand-2026-12-10-ab12' });
+      const got = JSON.parse(wp.decrypt(calls[0].o.body, { privateKey: p.privateKey, ...p.sub.keys })); assert.deepEqual(got, { title: 'Post story', body: 'Waiting for your answer: Skylane at 300 drones', tag: 'draft:cand-2026-12-10-ab12' });
       await plan(); assert.deepEqual(read('plan.json'), []); calls.length = 0; await send(); assert.equal(calls.length, 0);
     });
-    it('waits outside 8:00 to 21:00 your time, and sends one test message at any hour', async () => {
-      const { plan, send } = await ns; env({ NOW: '2026-12-15T07:00:00Z' }); await plan(); assert.deepEqual(read('plan.json'), []); assert.equal(fs.existsSync(path.join(tmp, 'memory', 'notified.json')), false);
-      env({ NOW: '2026-12-15T07:00:00Z', TEST: '1' }); await plan(); await send(); assert.equal(calls.length, 1); assert.equal(JSON.parse(wp.decrypt(calls[0].o.body, { privateKey: p.privateKey, ...p.sub.keys })).body, 'Notifications are working.');
+    it('waits while you are asleep and plans nothing', async () => {
+      const { plan } = await ns; env({ NOW: '2026-12-15T07:00:00Z' }); await plan(); assert.deepEqual(read('plan.json'), []); assert.equal(fs.existsSync(path.join(tmp, 'memory', 'notified.json')), false);
     });
     it('does nothing when no phone is on, and forgets a phone that has unsubscribed', async () => {
       const { plan, send } = await ns; fs.writeFileSync(path.join(tmp, 'memory', 'push.json'), pf.serialize([])); env(); await plan(); assert.deepEqual(read('plan.json'), []);

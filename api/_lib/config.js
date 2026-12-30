@@ -22,7 +22,6 @@ function cfg() {
       sync: { owner: 'KayzR1', repo: 'website', file: 'sync-projects.yml' },
       readme: { owner: 'KayzR1', repo: 'KayzR1', file: 'update-readme.yml' },
       memory: { owner: 'KayzR1', repo: 'website-drafts', file: 'memory-capture.yml' },
-      notify: { owner: 'KayzR1', repo: 'website-drafts', file: 'notify.yml' }, // a manual run sends a test notification
     },
     pushKey: process.env.PUSH_PUBLIC_KEY || '', // the public half of the key that signs notifications; the private half is only a secret in the drafts repo
     pushHosts: process.env.ADMIN_PUSH_HOSTS ? process.env.ADMIN_PUSH_HOSTS.split(',') : require('./push-format').DEFAULT_HOSTS,

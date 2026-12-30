@@ -3,9 +3,9 @@
 //   send  sends what the plan holds, then forgets any phone that has unsubscribed
 // What is worth one: a Pipeline follow-up due, a deadline or hackathon starting today or tomorrow, a daily log you did not write, a post story
 // waiting for your answer. Each goes the first time it is true (within minutes), never at a fixed time of day; only the hours you are awake
-// (scripts/config.json, notify.awakeFrom and awakeUntil) are skipped. A manual run (a test) sends one test message at any hour.
+// (scripts/config.json, notify.awakeFrom and awakeUntil) are skipped.
 // Env: MEMORY_DIR, CODE (this repo's scripts), PUSH_PUBLIC_KEY + PUSH_PRIVATE_KEY, GOOGLE_SERVICE_ACCOUNT_JSON + PIPELINE_SHEET_ID (optional),
-//      TEST=1, NOW=ISO (tests), PLAN_FILE (where plan leaves the messages)
+//      NOW=ISO (tests), PLAN_FILE (where plan leaves the messages)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,22 +29,21 @@ const when = (date, today) => (date === today ? 'today' : date === shift(today, 
 export async function due({ today, hour, items, entries, candidates }) {
   const out = [];
   for (const e of pf.events(items || [])) {
-    if (e.kind === 'followup' && e.date <= today && e.date >= shift(today, -7)) out.push({ key: `followup:${e.id}:${e.date}`, body: `Follow up with ${e.name} (${e.date === today ? 'due today' : `was due ${when(e.date, today)}`})` });
-    else if (e.kind === 'deadline' && (e.date === today || e.date === shift(today, 1))) out.push({ key: `deadline:${e.id}:${e.date}`, body: `${e.name}: apply by ${when(e.date, today)}` });
-    else if (e.kind === 'hackathon' && e.day === 1 && (e.date === today || e.date === shift(today, 1))) out.push({ key: `hackathon:${e.id}:${e.date}`, body: `${e.name} starts ${when(e.date, today)}` });
+    if (e.kind === 'followup' && e.date <= today && e.date >= shift(today, -7)) out.push({ key: `followup:${e.id}:${e.date}`, title: 'Follow up', body: `Follow up with ${e.name} (${e.date === today ? 'due today' : `was due ${when(e.date, today)}`})` });
+    else if (e.kind === 'deadline' && (e.date === today || e.date === shift(today, 1))) out.push({ key: `deadline:${e.id}:${e.date}`, title: 'Deadline', body: `${e.name}: apply by ${when(e.date, today)}` });
+    else if (e.kind === 'hackathon' && e.day === 1 && (e.date === today || e.date === shift(today, 1))) out.push({ key: `hackathon:${e.id}:${e.date}`, title: 'Hackathon', body: `${e.name} starts ${when(e.date, today)}` });
   }
   const yesterday = shift(today, -1), logged = (d) => entries.some((e) => !e.deleted && e.type === 'daily' && e.date === d);
-  if (hour >= 9 && !logged(yesterday) && [2, 3, 4, 5, 6, 7].some((n) => logged(shift(today, -n)))) out.push({ key: `log:${yesterday}`, body: "You didn't write yesterday's log." }); // only while you are in the habit
-  for (const c of candidates.filter((x) => x.status === 'new')) out.push({ key: `draft:${c.id}`, body: `A story is waiting for your answer: ${c.title}` });
-  return out.map((m) => ({ ...m, title: 'Cortex' }));
+  if (hour >= 9 && !logged(yesterday) && [2, 3, 4, 5, 6, 7].some((n) => logged(shift(today, -n)))) out.push({ key: `log:${yesterday}`, title: 'Daily log', body: "You didn't write yesterday's log." }); // only while you are in the habit
+  for (const c of candidates.filter((x) => x.status === 'new')) out.push({ key: `draft:${c.id}`, title: 'Post story', body: `Waiting for your answer: ${c.title}` });
+  return out; // the title is the kind of thing, because the phone already adds "from Cortex"
 }
 
 export async function plan() {
-  const now = process.env.NOW ? new Date(process.env.NOW) : new Date(), TEST = !!process.env.TEST;
+  const now = process.env.NOW ? new Date(process.env.NOW) : new Date();
   const devices = pushf.parse(read('push.json')), planFile = process.env.PLAN_FILE; if (!planFile) throw new Error('PLAN_FILE is not set.');
   const finish = (msgs) => fs.writeFileSync(planFile, JSON.stringify(msgs));
   if (!devices.length) { console.log('No phone has turned notifications on.'); return finish([]); }
-  if (TEST) { console.log('Test: one message to every phone.'); return finish([{ key: `test:${now.toISOString()}`, title: 'Cortex', body: 'Notifications are working.' }]); }
   const today = localday.dayIn(cfg.timezone, now), hour = hourIn(cfg.timezone, now);
   const { awakeFrom, awakeUntil } = cfg.notify; // the only clock in here: nothing is sent while you are likely asleep. Everything else goes the moment it is true.
   if (hour < awakeFrom || hour >= awakeUntil) { console.log(`It is ${hour}:00 for you; messages wait until ${awakeFrom}:00.`); return finish([]); }
