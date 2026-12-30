@@ -87,4 +87,10 @@ async function change(c, b) {
   return read(c);
 }
 
-module.exports = { setup, read, change };
+// The rows as pieces of memory for Search, Ask and the map. Never an error: with no sheet, or no answer from Google, there are none.
+async function pieces(c) {
+  if (setup(c).length) return [];
+  try { return (await read(c)).items.map(pf.piece); } catch { return []; }
+}
+
+module.exports = { setup, read, change, pieces };

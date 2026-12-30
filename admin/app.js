@@ -679,7 +679,7 @@ function searchBox() {
     const mine = ++n; out.replaceChildren(h('p', { class: 'meta' }, 'Searching…'));
     let d; try { d = await request(`/api/search?q=${encodeURIComponent(q)}`); } catch (e) { if (mine === n) out.replaceChildren(h('p', { class: 'meta' }, e.message)); return; }
     if (mine !== n) return;
-    const KIND = { entry: 'Log', note: 'Note', project: 'Project' };
+    const KIND = { entry: 'Log', note: 'Note', project: 'Project', pipeline: 'Pipeline' };
     out.replaceChildren(d.results.length ? h('ul', { class: 'hits' }, d.results.map((r) => h('li', { class: 'hit' },
       h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, r.kind === 'entry' ? TYPE_LABEL[r.type] : KIND[r.kind]), r.date ? h('span', { class: 'meta' }, r.date.length === 10 ? prettyDate(r.date) : r.date) : null, r.repo ? h('span', { class: 'meta' }, r.repo.split('/')[1]) : null),
       r.kind === 'entry' ? h('button', { class: 'linklike', type: 'button', onclick: async () => { if (await leaveDraft()) showLog(r.date.slice(0, 7)); } }, r.title) : h('p', { class: 'entry-title' }, r.title),
@@ -694,7 +694,7 @@ function searchBox() {
     askBtn.disabled = true; askBtn.textContent = 'Thinking…'; aout.replaceChildren();
     try {
       const d = await request('/api/ask', { question });
-      aout.replaceChildren(h('p', { class: 'ask-text' }, d.answer), d.sources.length ? h('ul', { class: 'ask-sources' }, d.sources.map((x) => h('li', { class: 'meta' }, `[${x.n}] ${{ entry: 'Log', note: 'Note', project: 'Project' }[x.kind]}${x.date ? ` · ${x.date.length === 10 ? prettyDate(x.date) : x.date}` : ''} · ${x.title} `, h('button', { class: 'linklike', type: 'button', onclick: () => showOnMap(x.kind, x.id) }, 'On the map')))) : null);
+      aout.replaceChildren(h('p', { class: 'ask-text' }, d.answer), d.sources.length ? h('ul', { class: 'ask-sources' }, d.sources.map((x) => h('li', { class: 'meta' }, `[${x.n}] ${{ entry: 'Log', note: 'Note', project: 'Project', pipeline: 'Pipeline' }[x.kind]}${x.date ? ` · ${x.date.length === 10 ? prettyDate(x.date) : x.date}` : ''} · ${x.title} `, h('button', { class: 'linklike', type: 'button', onclick: () => showOnMap(x.kind, x.id) }, 'On the map')))) : null);
     } catch (e) { aout.replaceChildren(h('p', { class: 'meta' }, e.message)); } finally { if (askBtn.isConnected) { askBtn.disabled = false; askBtn.textContent = 'Ask'; } }
   } }, 'Ask');
   aq.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); askBtn.click(); } });
@@ -717,7 +717,7 @@ const REGIONS = {
   cerebellum: { name: 'Cerebellum', does: 'practice and refining', cx: 362, cy: 276, rx: 58, ry: 28 },
 };
 const TYPE_REGION = { started: 'frontal', shipped: 'frontal', released: 'frontal', fixed: 'cerebellum', learned: 'temporal', note: 'temporal', competition: 'occipital', hackathon: 'occipital', event: 'occipital', win: 'occipital', daily: 'hippocampus', week: 'parietal' };
-const regionOf = (n) => (n.kind === 'project' ? 'frontal' : n.kind === 'note' ? 'temporal' : TYPE_REGION[n.type] || 'temporal');
+const regionOf = (n) => (n.kind === 'project' ? 'frontal' : n.kind === 'note' ? 'temporal' : n.kind === 'pipeline' ? 'parietal' : TYPE_REGION[n.type] || 'temporal');
 function layout(nodes, edges) { // a small force simulation, run once: every dot stays inside its region; connected dots pull together
   const reg = nodes.map(regionOf), n = nodes.length;
   const p = nodes.map((_, i) => { const R = REGIONS[reg[i]], a = i * 2.399; return { x: R.cx + Math.cos(a) * R.rx * 0.5, y: R.cy + Math.sin(a) * R.ry * 0.5, vx: 0, vy: 0 }; });
@@ -789,9 +789,9 @@ function mapSection() {
       pickNothing(); const n = g.nodes[i]; const near = g.edges.filter((e) => e.a === i || e.b === i).map((e) => ({ j: e.a === i ? e.b : e.a, kind: e.kind }));
       view.node(i, new Set([i, ...near.map((x) => x.j)]));
       info.replaceChildren(
-        h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, n.kind === 'entry' ? TYPE_LABEL[n.type] : n.kind === 'note' ? 'Note' : 'Project'), h('span', { class: 'meta' }, REGIONS[reg[i]].name), n.date ? h('span', { class: 'meta' }, n.date.length === 10 ? prettyDate(n.date) : n.date) : null),
+        h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, n.kind === 'entry' ? TYPE_LABEL[n.type] : n.kind === 'note' ? 'Note' : n.kind === 'pipeline' ? 'Pipeline' : 'Project'), h('span', { class: 'meta' }, REGIONS[reg[i]].name), n.date ? h('span', { class: 'meta' }, n.date.length === 10 ? prettyDate(n.date) : n.date) : null),
         h('p', { class: 'entry-title' }, n.label), n.snippet ? h('p', { class: 'meta' }, n.snippet) : null,
-        h('button', { class: 'btn', type: 'button', onclick: async () => { if (n.kind === 'entry') { if (await leaveDraft()) showLog(n.date.slice(0, 7)); } else if (n.kind === 'note') { if (await leaveDraft()) openExisting('note', n.id); } else { focusProject = n.id; goSection('projects'); } } }, n.kind === 'entry' ? 'Open in the log' : n.kind === 'note' ? 'Open the note' : 'Open the project'),
+        h('button', { class: 'btn', type: 'button', onclick: async () => { if (n.kind === 'entry') { if (await leaveDraft()) showLog(n.date.slice(0, 7)); } else if (n.kind === 'note') { if (await leaveDraft()) openExisting('note', n.id); } else if (n.kind === 'pipeline') { if (await leaveDraft()) goSection('pipeline'); } else { focusProject = n.id; goSection('projects'); } } }, n.kind === 'entry' ? 'Open in the log' : n.kind === 'note' ? 'Open the note' : n.kind === 'pipeline' ? 'Open the Pipeline' : 'Open the project'),
         near.length ? h('ul', { class: 'map-near' }, near.map((x) => h('li', {}, h('button', { class: 'linklike', type: 'button', onclick: () => pickNode(x.j) }, g.nodes[x.j].label), h('span', { class: 'meta' }, ` ${WHY[x.kind]}, ${REGIONS[reg[x.j]].name.toLowerCase()}`)))) : h('p', { class: 'meta' }, 'Nothing connects to this yet.'));
     };
     const pickRegion = (key) => {
@@ -818,7 +818,7 @@ function mapSection() {
     const want = mapTarget; mapTarget = null; // sent here by an "On the map" link
     if (want && Date.now() - want.at < 15000) {
       const i = g.nodes.findIndex((n) => n.kind === want.kind && n.id === want.id);
-      if (i >= 0) { pickNode(i); el.scrollIntoView({ block: 'start' }); } else notice('warn', 'That is not on the map: it shows your 120 newest log entries, published notes and your projects.');
+      if (i >= 0) { pickNode(i); el.scrollIntoView({ block: 'start' }); } else notice('warn', 'That is not on the map: it shows your 120 newest log entries, published notes, your projects and your applications.');
     }
   };
   const load = async () => {

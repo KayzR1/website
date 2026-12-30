@@ -104,10 +104,17 @@ function events(items) {
   const order = { followup: 0, deadline: 1, hackathon: 2 };
   return out.sort((a, b) => (a.date === b.date ? order[a.kind] - order[b.kind] || (a.name < b.name ? -1 : 1) : a.date < b.date ? -1 : 1));
 }
+// A row as a piece of memory, for Search, Ask and the map (see memory-pieces.js): everything on the row, as plain sentences.
+const GROUP_NAME = { jobs: 'Application', funding: 'Funding application', hackathons: 'Hackathon' };
+function piece(i) {
+  const bits = [GROUP_NAME[i.group], i.role, i.type, i.via && `applied via ${i.via}`, `status ${i.status}`, i.sent && `${i.group === 'hackathons' ? 'applied' : 'sent'} ${i.sent}`,
+    i.starts && `runs ${i.starts} to ${i.ends}`, i.due && `${i.group === 'hackathons' ? 'apply by' : 'follow up by'} ${i.due}`, i.contact && `contact ${i.contact}`, i.next && `next step: ${i.next}`, i.notes, i.travel && `travel: ${i.travel}`, i.team && `team: ${i.team}`, i.check && `to check: ${i.check}`];
+  return { kind: 'pipeline', id: i.id, title: i.name, text: bits.filter(Boolean).join('. '), date: i.sent || i.starts || null, type: i.group, repo: null };
+}
 // For the start-of-day brief: what is overdue (up to two weeks back) or due in the next week, and hackathons starting then.
 function coming(items, today) {
   const from = addDays(today, -14), to = addDays(today, 7);
   return events(items).filter((e) => e.date >= from && e.date <= to && (e.kind !== 'hackathon' || e.day === 1)).slice(0, 8).map((e) => ({ date: e.date, kind: e.kind, name: e.name, contact: e.contact, overdue: e.date < today }));
 }
 
-module.exports = { GROUPS, CLOSED, LIMITS, FIRST_ROW, LAST_ROW, LISTS_TAB, TABS, Invalid, layoutOf, fromRows, listsFrom, writable, check, cellsFor, events, coming, serialOf, isoOf, addDays };
+module.exports = { GROUPS, CLOSED, LIMITS, FIRST_ROW, LAST_ROW, LISTS_TAB, TABS, Invalid, layoutOf, fromRows, listsFrom, writable, check, cellsFor, events, coming, piece, serialOf, isoOf, addDays };

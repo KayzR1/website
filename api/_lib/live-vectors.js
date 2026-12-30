@@ -17,7 +17,7 @@ function parseSaved(raw) {
 async function withNew(pieces, vectors) {
   if (!process.env.GEMINI_API_KEY) return vectors;
   const have = vectors && vectors.model === embeddingModel && vectors.dims === embeddingDims ? vectors.items : new Map();
-  const todo = pieces.filter((p) => p.kind === 'project' || p.type !== 'week').map(vf.describe).filter((d) => !(have.get(d.key) && have.get(d.key).h === d.h));
+  const todo = pieces.filter((p) => p.kind !== 'pipeline' && (p.kind === 'project' || p.type !== 'week')).map(vf.describe).filter((d) => !(have.get(d.key) && have.get(d.key).h === d.h));
   if (!todo.length || todo.length > MAX_LIVE) return vectors;
   try {
     const vecs = await gem.embed({ model: embeddingModel, texts: todo.map((d) => d.text), dims: embeddingDims });

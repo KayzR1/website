@@ -51,6 +51,15 @@ describe('pipeline-format', () => {
 });
 function serial0(iso) { return Math.round(Date.parse(`${iso}T00:00:00Z`) / 86400000) + 25569; }
 
+describe('pipeline rows as pieces of memory', () => {
+  const pf = require('../api/_lib/pipeline-format.js');
+  it('turns a row into plain sentences with its id, name and date', () => {
+    const p = pf.piece({ id: 'jobs-3', group: 'jobs', name: 'Birch Labs', role: 'Research', type: 'Research', via: 'Email', status: 'In talks', sent: '2026-12-18', due: '', contact: 'Prof. Lee', next: 'Wait', notes: 'Email linked Skylane', check: '' });
+    assert.equal(p.kind, 'pipeline'); assert.equal(p.id, 'jobs-3'); assert.equal(p.title, 'Birch Labs'); assert.equal(p.date, '2026-12-18');
+    assert.match(p.text, /Application\. Research\. Research\. applied via Email\. status In talks\. sent 2026-12-18\. contact Prof\. Lee\. next step: Wait\. Email linked Skylane/); assert.doesNotMatch(p.text, /undefined|null/);
+  });
+});
+
 describe('the pipeline endpoint', () => {
   let mock, site, sheets, jar;
   const get = async () => { const r = await api(site, jar, '/api/projects?pipeline=1'); return { status: r.status, body: await r.json() }; };
@@ -117,5 +126,14 @@ describe('the pipeline endpoint', () => {
     assert.equal((await fetch(`${site.url}/api/projects?pipeline=1`)).status, 401);
     assert.equal((await fetch(`${site.url}/api/projects`, { method: 'POST', headers: { origin: site.origin, 'content-type': 'application/json', 'x-admin': '1' }, body })).status, 401);
     assert.equal((await change({ op: 'delete', id: 'jobs-2', was: 'Acme Robotics (YC S25)' }, { origin: 'https://evil.example' })).status, 403); assert.equal(sheets.writes.length, 0);
+  });
+  it('puts the rows in Search, Ask and the map; without the sheet, or when Google fails, they are simply absent', async () => {
+    const find = async (q) => (await (await api(site, jar, `/api/search?q=${encodeURIComponent(q)}`)).json()).results;
+    const hit = (await find('drones')).find((r) => r.kind === 'pipeline'); assert.ok(hit, 'found by what the row says'); assert.equal(hit.id, 'jobs-3'); assert.equal(hit.title, 'Birch Labs');
+    assert.ok((await find('alphahack')).some((r) => r.kind === 'pipeline' && r.id === 'hackathons-2'), 'a hackathon row');
+    const g = await (await api(site, jar, '/api/links')).json(); const node = g.nodes.find((n) => n.kind === 'pipeline' && n.id === 'jobs-3');
+    assert.ok(node, 'a node on the map'); assert.equal(node.label, 'Birch Labs');
+    sheets.deny = true; assert.equal((await find('drones')).filter((r) => r.kind === 'pipeline').length, 0); assert.equal((await api(site, jar, '/api/links')).status, 200);
+    sheets.deny = false; delete process.env.PIPELINE_SHEET_ID; assert.equal((await find('drones')).filter((r) => r.kind === 'pipeline').length, 0);
   });
 });

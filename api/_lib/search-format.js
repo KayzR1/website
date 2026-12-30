@@ -18,7 +18,7 @@ function words(q) {
   return w;
 }
 
-// a piece of memory: { kind: 'entry'|'note'|'project', id, title, text, date?, ref } -> score, or 0 when a word is missing
+// a piece of memory: { kind: 'entry'|'note'|'project'|'pipeline', id, title, text, date?, ref } -> score, or 0 when a word is missing
 function score(piece, ws) {
   const title = piece.title.toLowerCase(), text = piece.text.toLowerCase();
   let s = 0;
@@ -54,7 +54,7 @@ function find(pieces, q) {
 // What Ask reads: all of it. Your whole memory is small, so nothing is left out for not matching a word: project descriptions and
 // notes first, then log entries newest first, each trimmed, until the budget is used. Only the oldest entries could ever be cut.
 function forAsk(pieces, { budget = 150000, text = 1500 } = {}) {
-  const rank = { project: 0, note: 1, entry: 2 };
+  const rank = { project: 0, note: 1, pipeline: 2, entry: 3 };
   const ordered = [...pieces].sort((a, b) => rank[a.kind] - rank[b.kind] || ((b.date || '') < (a.date || '') ? -1 : (b.date || '') > (a.date || '') ? 1 : 0));
   const out = []; let used = 0;
   for (const p of ordered) {
