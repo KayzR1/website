@@ -146,9 +146,22 @@ describe('the weekly run', () => {
     assert.equal(result.problem, 'MLH could not be read.'); const now = file(); assert.deepEqual(now.items, old.items); assert.deepEqual(now.record, old.record); assert.equal(now.run.problem, 'MLH could not be read.'); assert.equal(now.run.added, 0);
     assert.notEqual(fs.readFileSync(path.join(mem, 'opportunities.json'), 'utf8'), before, 'only the last-run line changed'); assert.deepEqual(now.notify, old.notify);
   });
+  it('Gemini failing to rank still gives a list, picked by the words in the interests line and said to be so', async () => {
+    env({ FINDER_INTERESTS: 'Simulation and software.' });
+    const r = await finder.live(deps({ deps: { gemini: async () => { throw new Error('no answer'); } }, feed: feed(12) }).deps);
+    assert.equal(r.result.problem, ''); const its = file().items.filter((i) => i.kind === 'internship'); assert.ok(its.length > 0 && its.length <= 6);
+    assert.ok(its.every((i) => /Picked by keywords/.test(i.reason) && /simulation/.test(i.reason)));
+  });
+  it('the keyword picker: topics from the interests line score role over category; nothing matching gives nothing; capped at the wanted number', () => {
+    const of = require('../api/_lib/opps-format.js'), mk = (role, category, posted = 1) => ({ name: 'Co', role, category, posted, places: [] });
+    const list = [mk('Marketing Intern', 'Other'), mk('Drone Flight Software Intern', 'Software'), mk('Machine Learning Intern', 'AI/ML/Data'), mk('Sales Intern', 'Other')];
+    const r = of.fallbackPicks(list, { internships: 2 }, 'Software, machine learning, simulation, drones.');
+    assert.equal(r.length, 2); assert.ok(r.every((x) => x.item.role !== 'Marketing Intern' && x.item.role !== 'Sales Intern')); assert.ok(r.every((x) => x.reason.length <= 140 && x.project === ''));
+    assert.deepEqual(of.fallbackPicks([mk('Marketing Intern', 'Other')], { internships: 3 }, 'drones'), []);
+  });
   it('Gemini failing to rank, and the Pipeline being unreadable, also keep the old list', async () => {
     await finder.live(deps().deps); const old = file();
-    let r = await finder.live(deps({ deps: { gemini: async () => { throw new Error('no answer'); } }, feed: feed(12) }).deps); assert.equal(r.result.problem, 'Gemini could not rank the listings.');
+    let r;
     r = await finder.live(deps({ deps: { names: async () => { throw new Error('sheet down'); } } }).deps); assert.equal(r.result.problem, 'The Pipeline could not be read (sheet down).');
     assert.deepEqual(file().items, old.items); assert.deepEqual(file().record, old.record);
   });

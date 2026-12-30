@@ -77,9 +77,9 @@ export async function run({ get = getText, fetchP = fetchPage, gemini = ask, nam
   let picks = [], drops = [];
   if (cand.length) {
     try { const reply = await gemini(of.rankPrompt(proj, cand, want, line), rankSchema, 'ranking'); ({ picks, drops } = of.checkPicks(reply, proj, cand, want, line)); }
-    catch (e) { if (!live) throw e; say(`  ! ${e.message || 'unknown'}`); return { list: [], problem: 'Gemini could not rank the listings.' }; }
+    catch (e) { if (!live) throw e; say(`  ! ${e.message || 'unknown'}`); picks = of.fallbackPicks(cand, want, line); drops = []; say(`  Gemini could not rank, so ${picks.length} were picked by the words in your interests line instead.`); if (!picks.length && !b.kept.length) return { list: [], problem: 'Gemini could not rank the listings.' }; }
   }
-  say(`  Gemini picked ${picks.length}${drops.length ? `; rejected ${drops.length}: ${[...new Set(drops)].join('; ')}` : ''}`);
+  if (picks.length && !picks.some((p) => p.reason.includes("Picked by keywords"))) say(`  Gemini picked ${picks.length}${drops.length ? `; rejected ${drops.length}: ${[...new Set(drops)].join('; ')}` : ''}`);
   picks = [...picks, ...of.soonest(b.kept, want.hackathons)];
 
   say(); say('Reading each pick\'s own page:');

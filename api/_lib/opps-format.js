@@ -110,6 +110,27 @@ function checkPicks(reply, projects, internships, want, interests = '') {
   return { picks: out, drops };
 }
 
+// ---- the fallback when no model can rank: score each listing by words from the interests line (and common names for the same things).
+// Plain and a little blunt, but the list still updates. A topic scores once per listing; a hit in the role counts double a hit in the category.
+const TOPICS = [
+  ['machine learning', /\b(machine learning|ml|ai|artificial intelligence|deep learning|computer vision|neural|nlp|llm|data science)\b/i],
+  ['simulation', /\b(simulation|simulations|simulator|modeling|modelling|digital twin)\b/i],
+  ['drones', /\b(drone|drones|uas|uav|unmanned|aerial|aerospace|autonomous|autonomy|robotics?|flight)\b/i],
+  ['software', /\b(software|developer|engineer(ing)?|backend|frontend|full[- ]?stack|systems|embedded|firmware)\b/i],
+];
+function fallbackPicks(internships, want, interests = '') {
+  const line = interestsOf(interests).toLowerCase(), words = (line.match(/[a-z][a-z+#-]{2,}/g) || []).filter((w) => !['and','the','anything','technical','techy','tech','any','for','with','that'].includes(w));
+  const wanted = TOPICS.filter(([name, re]) => !line || re.test(line) || line.includes(name)), extra = words.filter((w) => !wanted.some(([, re]) => re.test(w)));
+  const scored = internships.map((item) => {
+    const role = `${item.role}`, cat = `${item.category}`, hits = [];
+    let score = 0;
+    for (const [name, re] of wanted) { const inRole = re.test(role), inCat = re.test(cat); if (inRole || inCat) { score += inRole ? 2 : 1; hits.push(name); } }
+    for (const w of extra) if (role.toLowerCase().includes(w)) { score += 2; hits.push(w); }
+    return { item, score, hits };
+  }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || b.item.posted - a.item.posted);
+  return scored.slice(0, want.internships).map(({ item, hits }) => ({ item, project: '', reason: plain(`${item.role}: matches your interest in ${hits.slice(0, 2).join(' and ')}. Picked by keywords, not ranked by Gemini.`, 140) }));
+}
+
 // ---- reading a listing's own page. Gemini quotes what it relies on, and a quote only counts if it is really on the page.
 const squash = (s) => String(s).toLowerCase().replace(/\s+/g, ' ').trim();
 const quoteOk = (page, quote) => { const q = squash(plain(quote, 400)); return q.length >= 8 && squash(page).includes(q); };
@@ -149,4 +170,4 @@ function checkPage(reply, text, { gradYear, seasonYear, extra = [] }) {
 const soonest = (hackathons, n) => [...hackathons].sort((a, b) => (a.starts < b.starts ? -1 : a.starts > b.starts ? 1 : a.name < b.name ? -1 : 1)).slice(0, n).map((item) => ({ item, project: '', reason: `Next up on MLH, ${item.place || item.mode}.` }));
 const idOf = (x) => `opp-${crypto.createHash('sha1').update(`${x.kind}:${x.kind === 'hackathon' ? hackKey(x.name, x.starts) : `${nameKey(x.name)}:${nameKey(x.role)}`}`).digest('hex').slice(0, 8)}`;
 
-module.exports = { plain, realDate, interestsOf, nameKey, hackKey, cleanLink, fromSimplify, fromMlh, shownDays, placeOk, narrowInternships, narrowHackathons, rankPrompt, checkPicks, soonest, STANDINGS, quoteOk, CLOSED, pageText, pagesPrompt, checkPage, idOf };
+module.exports = { plain, realDate, interestsOf, nameKey, hackKey, cleanLink, fromSimplify, fromMlh, shownDays, placeOk, narrowInternships, narrowHackathons, rankPrompt, checkPicks, fallbackPicks, soonest, STANDINGS, quoteOk, CLOSED, pageText, pagesPrompt, checkPage, idOf };
