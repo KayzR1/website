@@ -13,7 +13,7 @@ export function dueRow(e, now) {
   return { name: e.name, what, when: word, overdue: n < 0, view: VIEW[e.group] || (e.kind === 'followup' ? 'jobs' : 'hackathons'), id: e.id, act: e.act || null, to: e.to || null, was: e.was || e.name, prev: e.prev || null };
 }
 
-export function createToday({ mountBrain = () => {}, h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, rescue, openPipeline, openMenu, openNew, openPosts = () => {}, openNotes = () => {}, queueFit, mark }) {
+export function createToday({ mountBrain = () => {}, related = null, openHit = () => {}, h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, rescue, openPipeline, openMenu, openNew, openPosts = () => {}, openNotes = () => {}, queueFit, mark }) {
   let st = null; // the open screen: { draft: { text, date, restored }, box, sections, n: the newest load }
   const mac = /Mac/.test(navigator.platform);
 
@@ -88,8 +88,16 @@ export function createToday({ mountBrain = () => {}, h, main, request, act, noti
     const added = await request('/api/memory', { action: 'add', entry: { type: 'daily', date, detail: text } });
     st.draft.text = ''; st.draft.restored = false; st.box.value = ''; rescue.clear(); notice('ok', `Saved to your log for ${prettyDate(date)}.`);
     window.dispatchEvent(new CustomEvent('cortex:saved', { detail: { id: added && added.entry ? added.entry.id : null, date } })); // the brain shows a pulse
+    if (added && added.entry) showRelated(added.entry.id);
     refresh(); await load();
   });
+  // What was just saved and something older, when they clearly belong together (api/_lib/related.js); otherwise, or if it cannot be read, nothing shows
+  async function showRelated(id) {
+    const s = st; if (!s || !related) return; const mine = s.savedId = id; s.related.replaceChildren();
+    let list; try { list = (await related(id)).related || []; } catch { return; }
+    if (st !== s || s.savedId !== mine || !list.length) return;
+    s.related.replaceChildren(h('ul', { class: 'ask-sources' }, list.map((r) => h('li', {}, h('button', { class: 'ask-src', type: 'button', onclick: () => openHit(r) }, h('span', { class: 'sr-text' }, h('span', { class: 'ask-t' }, r.title), h('span', { class: 'sr-sub' }, [r.why, r.date && (r.date.length === 10 ? prettyDate(r.date) : r.date)].filter(Boolean).join(' · ')))))))); queueFit();
+  }
   let refresh = () => {};
 
   // Ask: the question goes to Cortex's memory (the same /api/ask as the Ask screen) and the answer shows under the box with its numbered sources. The box is
@@ -130,9 +138,10 @@ export function createToday({ mountBrain = () => {}, h, main, request, act, noti
     const saveBtn = h('button', { class: 'btn primary', type: 'button', id: 'log-save', onclick: save }, 'Save to log');
     const askBtn = h('button', { class: 'btn', type: 'button', id: 'log-ask', onclick: () => ask() }, 'Ask');
     const answer = h('div', { class: 'today-answer', id: 'today-answer', 'aria-live': 'polite' });
+    const rel = h('div', { class: 'today-related', id: 'today-related', 'aria-live': 'polite' });
     const mic = speech ? h('button', { class: 'btn', type: 'button', id: 'log-mic', 'aria-pressed': 'false', onclick: () => toggleMic(mic, box, draft, refresh, speech) }, 'Speak') : null;
     const wrap = h('section', { class: 'today-log' }, h('label', { for: 'log-text', class: 'log-label' }, 'Today’s log'), box,
-      h('div', { class: 'log-tools' }, mic, askBtn, saveBtn), answer);
+      h('div', { class: 'log-tools' }, mic, askBtn, saveBtn), answer, rel);
     refresh = () => { saveBtn.disabled = askBtn.disabled = !draft.text.trim(); wrap.classList.toggle('has-text', !!draft.text.trim()); };
     box.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (!saveBtn.disabled) save(); } });
     // on a phone the box starts as one line and opens up (with its buttons) when tapped
@@ -145,7 +154,7 @@ export function createToday({ mountBrain = () => {}, h, main, request, act, noti
         h('div', { class: 'screen-tools' }, h('button', { type: 'button', class: 'linklike refresh-small', onclick: () => { clearNotices(); load(); } }, 'Refresh'), h('button', { type: 'button', class: 'menu-btn', id: 'menu-open', 'aria-label': 'Menu', onclick: openMenu }, h('span', { 'aria-hidden': 'true' }, '•••')))),
       wrap, sections, h('div', { class: 't-brain' })));
     mountBrain(main.querySelector('.t-brain')); // the brain beside the lists on a Mac (admin/today-brain.mjs)
-    st = { draft, box, sections, answer, askBtn, turns: [], wide: matchMedia('(min-width: 1200px)').matches, root: main.firstChild, n: st ? st.n : 0 };
+    st = { draft, box, sections, answer, related: rel, askBtn, turns: [], wide: matchMedia('(min-width: 1200px)').matches, root: main.firstChild, n: st ? st.n : 0 };
     refresh(); queueFit();
     load(); // the sections fill in when the brief arrives; the box is usable at once
   }
