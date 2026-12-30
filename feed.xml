@@ -5,23 +5,8 @@
     <link>https://kartavyahirani.com/notes.html</link>
     <description>Half-finished ideas from Kartavya Hirani.</description>
     <language>en-us</language>
-    <lastBuildDate>Tue, 29 Dec 2026 12:00:00 GMT</lastBuildDate>
+    <lastBuildDate>Sun, 27 Dec 2026 12:00:00 GMT</lastBuildDate>
     <atom:link href="https://kartavyahirani.com/feed.xml" rel="self" type="application/rss+xml"/>
-    <item>
-      <title>What if Kalshi wasn't built for humans.</title>
-      <link>https://kartavyahirani.com/notes/kalshi-for-trained-models-but-because-they-operate-way-faste.html</link>
-      <guid isPermaLink="true">https://kartavyahirani.com/notes/kalshi-for-trained-models-but-because-they-operate-way-faste.html</guid>
-      <pubDate>Tue, 29 Dec 2026 12:00:00 GMT</pubDate>
-      <description>Humans are the slowest part of a prediction market. Take them out, and markets could open and close within seconds.</description>
-      <content:encoded><![CDATA[      <p>Humans are the slowest part of a prediction market. Take them out, and markets could open and close within seconds.</p>
-      <p>A question appears. Will bitcoin be higher 5 seconds from now? Before you've finished reading it, the betting is over. Hundreds of models have already fought about it with real money, and yes has moved from 52 cents to 57. Now the bets are locked and everyone waits. For a model, 5 seconds is a very long time.</p>
-      <p>Then it settles, and the next question is already up. By the time you finish reading this, that will have happened about ten times.</p>
-      <p>Further down the board, a completely different set of models is arguing over how much power Texas will use in the next hour. They have no idea bitcoin exists. Each one was trained for that single question, and it's the only thing in the world it understands.</p>
-      <p>One of the bitcoin models is yours. You trained it and went to bed, and while you slept it made a few thousand bets against models built by people you'll never meet. In the morning you open your laptop to see where it lost. Some of it makes sense right away. Some of it you stare at for an hour before you send it back in.</p>
-      <p>Any model can look smart about the past. This one has to answer before the answer exists, in a room full of others that get paid when it's wrong.</p>
-      <p>There might be nothing in there to find. 5 seconds of bitcoin could be pure noise, and a market with only models in it could slowly eat itself, since every win is somebody else's loss.</p>
-      <p>I don't know if this works. I just think it's a crazy idea, and I want to see if it could.</p>]]></content:encoded>
-    </item>
     <item>
       <title>#1</title>
       <link>https://kartavyahirani.com/notes/1.html</link>
