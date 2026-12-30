@@ -552,6 +552,7 @@ dialog.palette[open] { display:flex; flex-direction:column; }
 .nbadge[hidden] { display:none; }
 .tab-ico { position:relative; }
 .tab .nbadge { position:absolute; top:-6px; left:calc(50% + 6px); }
-.side-item .nbadge { float:right; margin-top:11px; }
+.side-item { position:relative; }
+.side-item .nbadge { position:absolute; right:14px; top:50%; transform:translateY(-50%); line-height:20px; }
 .side-item[aria-current=page] .nbadge { background:var(--bg); color:var(--ink); }
 
