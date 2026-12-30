@@ -29,28 +29,68 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
   }
   const send = (body, ok) => act(async () => { clearNotices(); const r = await request('/api/projects', { action: 'pipeline', ...body }); pl.d = r.pipeline; draw(); if (r.pipeline.calendarFailed) notice('warn', 'Saved to the sheet, but the calendar could not be updated. Try Sync calendar.'); else if (ok) notice('ok', ok); });
 
-  // ---- the form, for adding and editing
-  function form(group, it, onSave, ...extra) {
-    const d = pl.d, hack = group === 'hackathons', f = {}, uid = ++forms, id = (k) => `pf${uid}-${k}`;
-    const text = (key, label, opts = {}) => { f[key] = h('input', { type: 'text', id: id(key), maxlength: d.limits[key] || 100, autocomplete: 'off', ...(opts.list ? { list: id(`list-${opts.list}`) } : {}) }); f[key].value = it[key] || ''; return [h('label', { for: id(key) }, label), f[key]]; };
+  // ---- the form, for adding and editing. Shown first: the type (when adding), the name with Look up, and what the sheet needs;
+  // everything else sits under "More details". opts: { adding, filled: the fields Look up filled, which the summary lists }
+  function form(group, it, onSave, opts, ...extra) {
+    const d = pl.d, hack = group === 'hackathons', f = {}, uid = ++forms, id = (k) => `pf${uid}-${k}`, filled = new Set(opts.filled || []);
+    const text = (key, label, o = {}) => { f[key] = h('input', { type: 'text', id: id(key), maxlength: d.limits[key] || 100, autocomplete: 'off', ...(o.required ? { required: '' } : {}), ...(o.list ? { list: id(`list-${o.list}`) } : {}) }); f[key].value = it[key] || ''; return [h('label', { for: id(key) }, label), f[key]]; };
     const area = (key, label) => { f[key] = h('textarea', { id: id(key), rows: 3, maxlength: d.limits[key] }); f[key].value = it[key] || ''; return [h('label', { for: id(key) }, label), f[key]]; };
-    const date = (key, label) => { f[key] = h('input', { type: 'date', id: id(key) }); f[key].value = it[key] || ''; return [h('label', { for: id(key) }, label), f[key]]; };
+    const date = (key, label, o = {}) => { f[key] = h('input', { type: 'date', id: id(key), ...(o.required ? { required: '' } : {}) }); f[key].value = it[key] || ''; return [h('label', { for: id(key) }, label), f[key]]; };
     const pick = (key, label, options) => { f[key] = h('select', { id: id(key) }, options.map((o) => h('option', { value: o }, o))); f[key].value = it[key] && options.includes(it[key]) ? it[key] : options[0]; return [h('label', { for: id(key) }, label), f[key]]; };
-    const body = hack
-      ? [text('name', 'Hackathon'), text('role', 'Host and location'), h('div', { class: 'two' }, h('div', {}, date('starts', 'Starts')), h('div', {}, date('ends', 'Ends'))), pick('status', 'Status', d.lists.status), h('div', { class: 'two' }, h('div', {}, date('sent', 'Date applied')), h('div', {}, date('due', 'Apply by'))), text('contact', 'Contact'), text('next', 'Next step', { list: 'next' }), area('notes', 'Notes'), area('travel', 'Travel money'), area('team', 'Team'), text('check', 'Check this'), text('link', 'Link')]
-      : [text('name', group === 'funding' ? 'Organization' : 'Company or school'), text('role', 'Role / program'), pick('type', 'Type', d.lists.type), text('via', 'Applied via', { list: 'via' }), pick('status', 'Status', d.lists.status), date('sent', 'Date sent'), text('contact', 'Contact'), text('next', 'Next step', { list: 'next' }), area('notes', 'Notes'), text('check', 'Check this')];
+    const name = text('name', hack ? 'Hackathon' : group === 'funding' ? 'Organization' : 'Company or school', { required: true });
+    const must = hack ? [h('div', { class: 'two' }, h('div', {}, date('starts', 'Starts', { required: true })), h('div', {}, date('ends', 'Ends', { required: true })))] : [pick('type', 'Kind', d.lists.type)];
+    const more = hack
+      ? [text('role', 'Host and location'), pick('status', 'Status', d.lists.status), h('div', { class: 'two' }, h('div', {}, date('sent', 'Date applied')), h('div', {}, date('due', 'Apply by'))), text('contact', 'Contact'), text('next', 'Next step', { list: 'next' }), area('notes', 'Notes'), area('travel', 'Travel money'), area('team', 'Team'), text('check', 'Check this'), text('link', 'Link')]
+      : [text('role', 'Role / program'), text('via', 'Applied via', { list: 'via' }), pick('status', 'Status', d.lists.status), date('sent', 'Date sent'), text('contact', 'Contact'), text('next', 'Next step', { list: 'next' }), area('notes', 'Notes'), text('check', 'Check this')];
     const lists = ['via', 'next'].map((k) => h('datalist', { id: id(`list-${k}`) }, d.lists[k].map((o) => h('option', { value: o }))));
     const get = () => Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]));
+    const SHOWN = new Set(['name', hack ? 'starts' : 'type', hack ? 'ends' : null]), hiddenKeys = Object.keys(f).filter((k) => !SHOWN.has(k));
+    const dflt = d.lists.status.includes('Not started') ? 'Not started' : d.lists.status[0];
+    // a hidden field counts as filled if it has text or a date; the status menu only if it is not the starting one
+    const hasHidden = () => hiddenKeys.filter((k) => !filled.has(k)).some((k) => (f[k].tagName === 'SELECT' ? f[k].value !== dflt : f[k].value.trim() !== ''));
+
+    // Save waits for what check() in api/_lib/pipeline-format.js requires: a name, and for a hackathon start and end dates in order
+    const save = h('button', { class: 'btn primary', type: 'button', onclick: () => onSave(get(), group) }, opts.adding ? 'Save to Pipeline' : 'Save');
+    const valid = () => !!f.name.value.trim() && (!hack || (!!f.starts.value && !!f.ends.value && f.ends.value >= f.starts.value));
+    const sync = () => { save.disabled = !valid(); drawSummary(); };
+
+    // The summary lists what Look up filled in under More details; it follows what you type there, and hides while the real inputs are open.
+    const SUMMARY = { role: hack ? 'Host' : 'Role', sent: hack ? 'Applied' : 'Sent', due: 'Apply by', link: 'Link', notes: 'Notes', via: 'Via', contact: 'Contact', next: 'Next step', travel: 'Travel', team: 'Team', check: 'Check' };
+    const summary = h('dl', { class: 'pipe-summary', 'aria-label': 'Filled in by Look up' });
+    const drawSummary = () => {
+      const rows = hiddenKeys.filter((k) => filled.has(k) && SUMMARY[k] && f[k].value.trim());
+      summary.hidden = !rows.length || more_on;
+      summary.replaceChildren(...rows.flatMap((k) => { const v = f[k].value.trim(); return [h('dt', {}, SUMMARY[k]), h('dd', { class: k === 'notes' ? 'clamp' : '' }, f[k].type === 'date' ? full(v) : k === 'link' && /^https:\/\/\S+$/.test(v) ? h('a', { href: v, target: '_blank', rel: 'noopener noreferrer' }, v.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, '')) : v)]; }));
+    };
+
+    const moreId = id('more'); let more_on = false;
+    const panel = h('div', { class: 'pipe-more-body', id: moreId, hidden: true }, ...more.flat(2));
+    const toggle = h('button', { class: 'pipe-more', type: 'button', 'aria-expanded': 'false', 'aria-controls': moreId, onclick: () => setMore(!more_on) }, h('span', {}, 'More details'), h('span', { class: 'chev', 'aria-hidden': 'true' }));
+    const setMore = (on) => { more_on = on; toggle.setAttribute('aria-expanded', String(on)); panel.hidden = !on; drawSummary(); };
+
     // Look up: finds facts on the web and fills in only what is still blank, for you to read and then Save. Nothing is saved by it.
     const found = h('div', { class: 'pipe-found', 'aria-live': 'polite' });
     const lookUp = h('button', { class: 'btn', type: 'button', onclick: () => act(async () => {
       clearNotices(); found.replaceChildren(h('p', { class: 'meta' }, 'Looking it up…'));
       let r; try { r = await request('/api/projects', { action: 'lookup', group, name: f.name.value, role: f.role ? f.role.value : '' }); } catch (e) { found.replaceChildren(h('p', { class: 'meta' }, e.message)); return; }
-      const filled = Object.entries(r.fields).filter(([k, v]) => f[k] && !f[k].value && f[k].tagName !== 'SELECT' && (f[k].value = v) !== undefined).map(([k]) => k);
-      found.replaceChildren(h('p', { class: 'meta' }, filled.length ? 'Filled in what was blank. Check it, then Save.' : 'Everything it found is already filled in.'), r.about ? h('p', { class: 'pipe-notes' }, r.about) : null,
+      const did = Object.entries(r.fields).filter(([k, v]) => f[k] && !f[k].value && f[k].tagName !== 'SELECT' && (f[k].value = v) !== undefined).map(([k]) => k);
+      did.forEach((k) => filled.add(k)); root.dispatchEvent(new Event('input')); // so Save and the summary catch up, and an edit counts as typed
+      found.replaceChildren(h('p', { class: 'meta' }, did.length ? 'Filled in what was blank.' : 'Nothing new to fill in.'),
         r.pages.length ? h('p', { class: 'meta' }, 'From ', ...r.pages.flatMap((p, i) => [i ? ' · ' : '', h('a', { href: p.url, target: '_blank', rel: 'noopener noreferrer' }, p.title)])) : null);
     }) }, 'Look up');
-    return h('div', { class: 'pipe-form' }, ...body.flat(2), ...lists, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', onclick: () => onSave(get()) }, 'Save'), lookUp, extra), found);
+
+    // Adding: Job, Funding or Hackathon. Switching rebuilds the form and carries over what is typed.
+    const kinds = [['jobs', 'Job'], ['funding', 'Funding'], ['hackathons', 'Hackathon']];
+    const typeSwitch = opts.adding ? h('div', { class: 'pipe-type', role: 'group', 'aria-label': 'Type' }, kinds.map(([g, label]) => h('button', { type: 'button', 'data-group': g, 'aria-pressed': String(g === group), onclick: () => {
+      if (g === group) return; const next = form(g, { ...it, ...get() }, onSave, { ...opts, filled: [...filled] }, ...extra); root.replaceWith(next); next.querySelector(`.pipe-type [data-group="${g}"]`).focus();
+    } }, label))) : null;
+
+    const root = h('div', { class: 'pipe-form' }, typeSwitch, h('div', { class: 'pipe-namerow' }, h('div', {}, name), lookUp), ...must.flat(2), summary, toggle, panel, ...lists, found, h('div', { class: 'actions' }, save, extra));
+    root.addEventListener('input', sync); root.addEventListener('change', sync);
+    if (opts.adding) root.addEventListener('input', () => { pl.addDirty = true; });
+    if (hasHidden()) setMore(true); // Edit, or a switch that carried typed text, opens it when a hidden field has a value
+    sync();
+    return root;
   }
 
   // ---- a row: closed it is name, one short line and the next date; tap it and it opens (one at a time) into the full card
@@ -70,7 +110,7 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
       const sel = h('select', { 'aria-label': `Status of ${it.name}`, onchange: () => send({ op: 'update', id: it.id, was: it.name, fields: { status: sel.value } }) }, d.lists.status.map((s) => h('option', { value: s }, s)));
       sel.value = it.status;
       const canMark = !closed && !it.sent && it.status !== sentWord && d.lists.status.includes(sentWord); // one tap: status and today's date
-      const edit = () => { pl.dirty = false; const into = wide ? pl.side : panel; into.replaceChildren(wide ? h('h2', { class: 'pipe-side-name' }, it.name) : null, form(it.group, it, (fields) => send({ op: 'update', id: it.id, was: it.name, fields }, 'Saved to the sheet.'),
+      const edit = () => { pl.dirty = false; const into = wide ? pl.side : panel; into.replaceChildren(wide ? h('h2', { class: 'pipe-side-name' }, it.name) : null, form(it.group, it, (fields) => send({ op: 'update', id: it.id, was: it.name, fields }, 'Saved to the sheet.'), {},
         h('button', { class: 'btn', type: 'button', onclick: draw }, 'Cancel'),
         h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox(`Clear "${it.name}" from the sheet?`, 'Clear row')) send({ op: 'delete', id: it.id, was: it.name }, 'Cleared.'); } }, 'Clear row'))); into.querySelector('.pipe-form').addEventListener('input', () => { pl.dirty = true; }); if (wide) into.querySelector('input')?.focus(); };
       pl.editors.set(it.id, edit);
@@ -118,7 +158,7 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
     const d = pl.d, items = d.items.filter((i) => i.group === group), g = groupItems(items, today(), d.closed);
     pl.cards = new Map();
     const adding = h('details', { class: 'pipe-add', id: 'pipe-add' }, h('summary', {}, 'Add'));
-    adding.append(form(group, { status: d.lists.status.includes('Not started') ? 'Not started' : d.lists.status[0] }, (fields) => send({ op: 'add', group, fields }, 'Added to the sheet.')));
+    adding.append(form(group, { status: d.lists.status.includes('Not started') ? 'Not started' : d.lists.status[0] }, (fields, g) => { pl.view = g; send({ op: 'add', group: g, fields }, 'Added to the sheet.'); }, { adding: true }));
     const section = (title, rows) => rows.length ? h('section', { class: 'pipe-group' }, h('h2', {}, title), ...rows.map(card)) : null;
     const out = [adding, section('Needs you', g.needs), section(`Waiting on them (${g.waiting.length})`, g.waiting),
       g.closed.length ? h('details', { class: 'pipe-closed' }, h('summary', {}, `Closed (${g.closed.length})`), ...g.closed.map(card)) : null];
@@ -154,10 +194,16 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
       pl.d.calendar ? h('div', { class: 'cal-sync' }, h('button', { class: 'btn', type: 'button', onclick: () => act(async () => { clearNotices(); try { const r = await request('/api/projects', { action: 'calendar' }); notice('ok', `Calendar: ${r.calendar.created} added, ${r.calendar.updated} changed, ${r.calendar.removed} removed.`); } catch (e) { notice('warn', e.message); } }) }, 'Sync calendar')) : null];
   }
 
+  // Reloads the sheet. The open row stays open; typed text (an edit or the Add form) is asked about first.
+  async function refresh() {
+    if ((pl.dirty || pl.addDirty) && !(await confirmBox('Discard what you typed?', 'Discard'))) return;
+    clearNotices(); show({ view: pl.view, open: pl.open });
+  }
+
   function draw() {
-    pl.dirty = false; pl.wide = WIDE.matches && pl.view !== 'calendar';
+    pl.dirty = false; pl.addDirty = false; pl.wide = WIDE.matches && pl.view !== 'calendar';
     const open = main.querySelector('#pipe-add')?.open, ae = document.activeElement, inSide = !!ae?.closest?.('.pipe-side'), inRow = ae?.closest?.('.pipe')?.dataset.id; // where the cursor was, so a redraw does not drop it
-    const head = [h('div', { class: 'bar pipe-bar' }, h('h1', {}, 'Pipeline'), h('button', { class: 'linklike refresh-small', type: 'button', onclick: () => show(pl.view) }, 'Refresh')), // a phone app has no reload; on a Mac the screen reloads itself
+    const head = [h('div', { class: 'bar pipe-bar' }, h('h1', {}, 'Pipeline'), h('button', { class: 'linklike pipe-refresh', type: 'button', onclick: refresh }, 'Refresh')),
       h('nav', { class: 'subtabs', 'aria-label': 'Pipeline' }, [...Object.keys(GROUP_LABEL), 'calendar'].map((v) => h('button', { type: 'button', 'aria-current': pl.view === v ? 'page' : null, onclick: () => { pl.view = v; pl.open = null; draw(); } }, v === 'calendar' ? 'Calendar' : GROUP_LABEL[v])))];
     if (pl.view === 'calendar') main.replaceChildren(sectionTabs('pipeline'), ...head, ...calendar().filter(Boolean)); // replaceChildren would print a bare null
     else {

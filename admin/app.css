@@ -254,9 +254,9 @@ body.kb .stage { padding-bottom:24px; }
 .screen-date { font-size:1rem; margin:4px 0 0; }
 .screen-date .d-long { display:none; }
 .screen-tools { display:flex; align-items:center; gap:2px; }
-.refresh-small { font-size:.85rem; color:var(--muted); font-weight:500; padding:0 10px; text-decoration:none; }
+.refresh-small, .pipe-refresh { font-size:.85rem; color:var(--muted); font-weight:500; padding:0 10px; text-decoration:none; }
 .menu-btn { min-width:44px; min-height:44px; background:none; border:0; font-size:1.1rem; letter-spacing:2px; color:var(--ink); }
-.bar .refresh-small { align-self:center; }
+.bar .refresh-small, .bar .pipe-refresh { align-self:center; }
 
 /* the bottom bar (below 900px) and the sidebar (900px and up) */
 .side, .tabbar { display:none; }
@@ -485,3 +485,32 @@ dialog.palette[open] { display:flex; flex-direction:column; }
   .pipe-closed { margin-top:1.2em; }
 }
 /* end step 4: details panel */
+
+/* step 5: add form */
+.pipe-bar .pipe-refresh { min-height:44px; text-decoration:underline; text-underline-offset:3px; }
+.pipe-form button:focus-visible, .pipe-refresh:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+.pipe-form input:focus-visible, .pipe-form textarea:focus-visible, .pipe-form select:focus-visible { outline:2px solid var(--ink); outline-offset:1px; border-color:var(--ink); }
+.pipe-type { display:grid; grid-template-columns:repeat(3, 1fr); margin:4px 0 6px; border:1.5px solid var(--ink); }
+.pipe-type button { min-height:44px; background:none; border:0; border-left:1.5px solid var(--ink); font-weight:500; }
+.pipe-type button:first-child { border-left:0; }
+.pipe-type button[aria-pressed=true] { background:var(--ink); color:var(--bg); }
+.pipe-type button:focus-visible { outline-offset:-5px; }
+.pipe-type button[aria-pressed=true]:focus-visible { outline-color:var(--bg); }
+.pipe-namerow { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:10px; align-items:end; }
+.pipe-namerow .btn { min-width:44px; }
+.pipe-form select { width:100%; min-height:44px; font:inherit; color:var(--ink); background:#fbf9f4; border:1.5px solid var(--line); border-radius:0; padding:.5em .6em; }
+.pipe-summary { margin:16px 0 0; padding:2px 14px; background:var(--surface, #fbf9f4); border:1px solid var(--line); display:grid; grid-template-columns:auto minmax(0, 1fr); }
+.pipe-summary[hidden] { display:none; }
+.pipe-summary dt, .pipe-summary dd { margin:0; padding:11px 0; border-top:1px solid var(--line); }
+.pipe-summary dt { color:var(--muted); padding-right:16px; }
+.pipe-summary dd { text-align:right; font-weight:500; overflow-wrap:anywhere; }
+.pipe-summary dt:first-of-type, .pipe-summary dt:first-of-type + dd { border-top:0; }
+.pipe-summary dd.clamp { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.pipe-more { display:flex; align-items:center; justify-content:space-between; width:100%; min-height:48px; margin:14px 0 0; padding:0; background:none; border:0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); font-weight:600; text-align:left; }
+.pipe-more .chev { width:9px; height:9px; margin-right:6px; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(45deg) translateY(-2px); }
+.pipe-more[aria-expanded=true] .chev { transform:rotate(-135deg); }
+.pipe-more-body[hidden] { display:none; }
+.pipe-form .pipe-found { margin-top:10px; }
+.pipe-form .actions { margin-top:20px; }
+@media (min-width:600px) { .pipe-type { max-width:26rem; } .pipe-namerow { max-width:34rem; } }
+/* end step 5: add form */

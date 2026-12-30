@@ -148,7 +148,7 @@ test('Full log keeps Capture now, Extras, the daily box, the month picker and th
   await ctx.close();
 });
 
-test('Search is its own screen: one box with a Filter control, All log entries and Map; Pipeline keeps Refresh on a phone only and Sync calendar under the calendar', { skip }, async () => {
+test('Search is its own screen: one box with a Filter control, All log entries and Map; Pipeline keeps Refresh and Sync calendar under the calendar', { skip }, async () => {
   seed(); const { page, ctx } = await open(PHONE, { mobile: true });
   await page.locator('#tabbar .tab', { hasText: 'Search' }).click(); await page.waitForSelector('#search-q');
   for (const sel of ['#all-log', '#map-open', '.sr-filter summary']) assert.equal(await page.locator(sel).count(), 1, sel);
@@ -156,7 +156,7 @@ test('Search is its own screen: one box with a Filter control, All log entries a
   await page.locator('#all-log').click(); await page.waitForSelector('#log-month');
   await page.locator('#backbar button').click(); await page.getByRole('button', { name: 'Done' }).click();
   await page.locator('#tabbar .tab', { hasText: 'Pipeline' }).click(); await page.waitForSelector('.pipe');
-  assert.equal(await page.locator('.bar .refresh-small').isVisible(), true);
+  assert.equal(await page.locator('.bar .pipe-refresh').isVisible(), true);
   assert.equal(await page.getByRole('button', { name: 'Sync calendar' }).count(), 0);
   await page.locator('.subtabs').getByRole('button', { name: 'Calendar' }).click(); await page.waitForSelector('.cal-grid');
   assert.equal(await page.getByRole('button', { name: 'Sync calendar' }).count(), 1);
@@ -164,7 +164,7 @@ test('Search is its own screen: one box with a Filter control, All log entries a
   await ctx.close();
 });
 
-test('Mac: a sidebar with a search box, Today, Pipeline, Log, the Website group, Notifications and Sign out; no bottom bar, no refresh buttons', { skip }, async () => {
+test('Mac: a sidebar with a search box, Today, Pipeline, Log, the Website group, Notifications and Sign out; no bottom bar, no refresh button except the one on Pipeline', { skip }, async () => {
   seed(); const { page, ctx } = await open(MAC);
   assert.equal(await page.locator('#tabbar').isVisible(), false);
   assert.deepEqual(await page.locator('#side .side-item').allInnerTexts(), ['Today', 'Pipeline', 'Ask and map', 'Log', 'Notes', 'Projects', 'Posts', 'Home page text', 'Notifications', 'Sign out']);
@@ -174,7 +174,7 @@ test('Mac: a sidebar with a search box, Today, Pipeline, Log, the Website group,
   await page.locator('#side-search').click(); await page.waitForSelector('dialog.palette[open] #palette-q');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'palette-q'); await page.keyboard.press('Escape');
   await page.locator('#side .side-item', { hasText: 'Pipeline' }).click(); await page.waitForSelector('.pipe');
-  assert.equal(await page.locator('.refresh-small').first().isVisible(), false);
+  assert.equal(await page.locator('.refresh-small').count(), 0); assert.equal(await page.locator('.pipe-refresh').isVisible(), true, 'Pipeline keeps a Refresh link on a Mac');
   assert.equal(await page.locator('#side .side-item[aria-current=page]').innerText(), 'Pipeline');
   await ctx.close();
 });
