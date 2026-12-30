@@ -54,16 +54,16 @@ const dailyOf = () => [...mock.files.drafts].filter(([p]) => /^memory\/\d{4}-\d{
 const hidden = async (page) => { await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); }); };
 const visible = async (page) => { await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); }); };
 
-test('Cortex opens on Today: the log box first, then Due soon with the overdue row in red and nothing else red', { skip }, async () => {
+test('Cortex opens on Today: the log box first, then Needs you with the overdue row in red and nothing else red', { skip }, async () => {
   seed(); const { page, ctx } = await open(PHONE, { mobile: true });
   await page.waitForSelector('.t-due');
   assert.equal(await page.locator('h1').innerText(), 'Today');
   const order = await page.locator('.today > *, .today .t-sec').evaluateAll((els) => els.map((e) => e.className.split(' ')[0]));
   assert.deepEqual(order.filter((c) => ['today-log', 't-sec'].includes(c)).slice(0, 2), ['today-log', 't-sec']);
-  assert.deepEqual(await page.locator('.t-due .t-name').allInnerTexts(), ['EpsilonHack', 'DeltaHack', 'Acme Robotics (YC S25)']); // overdue first, then by date
+  assert.deepEqual(await page.locator('.t-due .t-name').allInnerTexts(), ['EpsilonHack', 'DeltaHack', 'Acme Robotics (YC S25)', 'Birch Labs']); // overdue first, then by date, then conversations going on (no date)
   assert.deepEqual(await page.locator('.t-when.overdue').allInnerTexts(), ['3 days overdue']);
   assert.equal(await page.locator('.overdue').count(), 1);
-  assert.deepEqual(await page.locator('.t-sec h2').allInnerTexts(), ['Due soon', 'Still open', 'Where you left off']);
+  assert.deepEqual(await page.locator('.t-sec h2').allInnerTexts(), ['Needs you', 'Still open', 'Where you left off']);
   assert.equal(await page.getByLabel('Finished: Send Dana the simulator link').count(), 1);
   await ctx.close();
 });
@@ -77,11 +77,11 @@ test('empty sections are not drawn: nothing due and nothing logged leaves only t
   await ctx.close();
 });
 
-test('Due soon shows at most five rows, and tapping one opens that Pipeline tab', { skip }, async () => {
+test('Needs you shows at most five rows then See all N, and tapping a row opens that Pipeline tab', { skip }, async () => {
   seed(); const g = sheets.grids.get('Hackathons'); for (let i = 0; i < 6; i++) g[6 + i] = hack(`ExtraHack ${i}`, plus(90 + i), 'Not started', plus(1 + (i % 3)));
   const { page, ctx } = await open(MAC);
   await page.waitForSelector('.t-due');
-  assert.equal(await page.locator('.t-due .t-row').count(), 5);
+  assert.equal(await page.locator('.t-due-item .t-row').count(), 5); assert.match(await page.locator('#needs-all').innerText(), /See all \d+/);
   await page.locator('.t-due .t-row').first().click(); await page.waitForSelector('.subtabs');
   assert.equal(await page.locator('.subtabs [aria-current=page]').innerText(), 'Hackathons');
   await ctx.close();
@@ -464,7 +464,7 @@ test('Mac Today events: a project in Where you left off lights its history; Save
 test('Today shows New after Due soon: the first item and "See all 4"; one item has no "See all"; none draws nothing; both open the New screen', { skip }, async () => {
   seed(); seedOpps(four()); const { page, ctx } = await open(PHONE, { mobile: true });
   await page.waitForSelector('.t-new');
-  assert.deepEqual(await page.locator('.t-sec h2').allInnerTexts(), ['Due soon', 'New', 'Still open', 'Where you left off']);
+  assert.deepEqual(await page.locator('.t-sec h2').allInnerTexts(), ['Needs you', 'New', 'Still open', 'Where you left off']);
   assert.equal(await page.locator('#new-first .t-name').innerText(), 'Orbit Robotics 1'); assert.equal(await page.locator('#new-first .t-sub').innerText(), 'Simulation intern, remote in the US'); assert.equal(await page.locator('#new-all').innerText(), 'See all 4');
   await page.locator('#new-first').click(); await page.waitForSelector('.new-screen .n-item'); assert.equal(await page.locator('.n-item').count(), 4);
   assert.match(await page.locator('#tabbar .tab[aria-current=page]').innerText(), /New/, 'the New screen lights the New tab');

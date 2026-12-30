@@ -6,8 +6,9 @@ const at = (s) => new Date(`${s}T12:00:00`);
 const gap = (a, b) => Math.round((at(a) - at(b)) / DAY);
 const DUE_ROWS = 5, VIEW = { jobs: 'jobs', funding: 'funding', hackathons: 'hackathons' };
 
-// One Due soon row, from an item of the brief's `coming` list: its name, a line saying what it is, and when.
+// One Needs you row, from an item of the brief's `coming` list: its name, a line saying what it is, and when.
 export function dueRow(e, now) {
+  if (e.kind === 'talks') return { name: e.name, what: e.status, when: '', overdue: false, view: VIEW[e.group] || 'jobs', id: e.id, act: null, to: null, was: e.name, prev: null }; // a conversation going on: no date
   const n = gap(e.date, now), word = n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? '1 day overdue' : n < 0 ? `${-n} days overdue` : at(e.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const what = e.kind === 'followup' ? `Follow up${e.contact ? ` with ${e.contact}` : ''}` : e.kind === 'deadline' ? 'Apply by' : 'Hackathon starts';
   return { name: e.name, what, when: word, overdue: n < 0, view: VIEW[e.group] || (e.kind === 'followup' ? 'jobs' : 'hackathons'), id: e.id, act: e.act || null, to: e.to || null, was: e.was || e.name, prev: e.prev || null };
@@ -28,7 +29,7 @@ export function createToday({ mountBrain = () => {}, h, main, request, act, noti
     st.sections.replaceChildren(...parts);
     queueFit();
   }
-  // One Due soon row: opens the Pipeline, with one button to mark it done. Done turns the row into a line with Undo that puts back exactly what was there.
+  // One Needs you row: opens the Pipeline, with one button to mark it done. Done turns the row into a line with Undo that puts back exactly what was there.
   const DONE = { applied: ['I applied', 'Marked as applied.'], followup: ['Followed up', 'Marked as followed up.'] };
   function dueItem(r) {
     const li = h('li', { class: 't-due-item' });
@@ -62,14 +63,14 @@ export function createToday({ mountBrain = () => {}, h, main, request, act, noti
       ...(w.notes || []).map((n) => row(n, 'Unfinished note', openNotes, null))));
   }
   function sections(b) {
-    const now = today(), due = (b.coming || []).map((e) => dueRow(e, now)).slice(0, DUE_ROWS);
+    const now = today(), all = (b.coming || []).map((e) => dueRow(e, now)), due = all.slice(0, DUE_ROWS);
     const block = (key, title, list) => (list.length ? h('section', { class: `t-sec t-${key}` }, h('h2', {}, title), h('ul', { class: 't-list' }, list)) : null);
     const tick = (it) => h('li', {}, h('label', { class: 't-row t-todo' }, h('input', { type: 'checkbox', 'aria-label': `Finished: ${it.text}`, onchange: (ev) => act(async () => {
       try { await request('/api/memory', { action: 'mark', month: it.month, sha: it.sha, id: it.id, index: it.i, done: true }); } catch (e) { ev.target.checked = false; throw e; }
       await load();
     }) }), h('span', { class: 't-name' }, it.text)));
     return [
-      block('due', 'Due soon', due.map(dueItem)),
+      block('due', 'Needs you', [...due.map(dueItem), all.length > due.length ? h('li', {}, h('button', { type: 'button', class: 't-row t-go', id: 'needs-all', onclick: () => openPipeline() }, h('span', { class: 't-name t-plain' }, `See all ${all.length}`), h('span', { class: 't-chev', 'aria-hidden': 'true' }))) : null].filter(Boolean)),
       b.fresh ? h('section', { class: 't-sec t-new' }, h('h2', {}, 'New'), h('ul', { class: 't-list' },
         h('li', {}, h('button', { type: 'button', class: 't-row t-go', id: 'new-first', onclick: openNew }, h('span', { class: 't-main' }, h('span', { class: 't-name' }, b.fresh.first.name), h('span', { class: 't-sub' }, subOf(b.fresh.first))), h('span', { class: 't-chev', 'aria-hidden': 'true' }))),
         b.fresh.count > 1 ? h('li', {}, h('button', { type: 'button', class: 't-row t-go', id: 'new-all', onclick: openNew }, h('span', { class: 't-name t-plain' }, `See all ${b.fresh.count}`), h('span', { class: 't-chev', 'aria-hidden': 'true' }))) : null)) : null,

@@ -4,6 +4,7 @@
 const GROUPS = ['jobs', 'funding', 'hackathons'];
 const CLOSED = ['Rejected', 'Withdrawn'];
 // A hackathon's apply-by date only matters until you have applied: after that it is no deadline, so no alert, no calendar entry, no red text.
+const TALKING = ['Interview', 'Offer', 'In talks']; // same as ACTIVE in admin/pipeline-groups.mjs
 const APPLYING = ['Not started', 'Not confirmed'];
 const LIMITS = { name: 100, role: 140, via: 60, contact: 100, next: 80, notes: 600, check: 200, travel: 300, team: 300, link: 300 };
 const FIRST_ROW = 2, LAST_ROW = 200; // the rows the workbook is set up for
@@ -125,7 +126,11 @@ function doneBy(item, e, lists) {
 function coming(items, today, lists = null) {
   const from = addDays(today, -14), to = addDays(today, 7);
   const group = new Map(items.map((i) => [i.id, i.group])), byId = new Map(items.map((i) => [i.id, i])); // so a row on Today opens the right Pipeline tab
-  return events(items).filter((e) => e.date >= from && e.date <= to && (e.kind !== 'hackathon' || e.day === 1) && !(e.kind === 'followup' && e.date > today && byId.get(e.id) && byId.get(e.id).followedUp)).slice(0, 8).map((e) => ({ date: e.date, kind: e.kind, name: e.name, contact: e.contact, id: e.id, group: group.get(e.id) || null, overdue: e.date < today, ...doneBy(byId.get(e.id), e, lists) }));
+  const dated = events(items).filter((e) => e.date >= from && e.date <= to && (e.kind !== 'hackathon' || e.day === 1) && !(e.kind === 'followup' && e.date > today && byId.get(e.id) && byId.get(e.id).followedUp)).slice(0, 12).map((e) => ({ date: e.date, kind: e.kind, name: e.name, contact: e.contact, id: e.id, group: group.get(e.id) || null, overdue: e.date < today, ...doneBy(byId.get(e.id), e, lists) }));
+  // and the conversations that are going on (an interview, an offer, in talks): your move, with no date of their own
+  const have = new Set(dated.map((e) => e.id)), talks = items.filter((i) => TALKING.includes(i.status) && !have.has(i.id) && i.group !== 'hackathons').slice(0, 6)
+    .map((i) => ({ date: null, kind: 'talks', name: i.name, contact: i.contact || null, id: i.id, group: i.group, status: i.status, overdue: false }));
+  return [...dated, ...talks];
 }
 
 module.exports = { GROUPS, CLOSED, APPLYING, LIMITS, FIRST_ROW, LAST_ROW, LISTS_TAB, TABS, Invalid, layoutOf, fromRows, listsFrom, writable, check, cellsFor, events, coming, piece, serialOf, isoOf, addDays };
