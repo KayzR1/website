@@ -419,6 +419,35 @@ test('Due soon: "Followed up" is kept in the drafts repo, not the sheet; the row
   assert.equal(await page.locator('.t-due-item', { hasText: 'Acme Robotics' }).count(), 0, 'after a reload it is no longer due');
   await ctx.close();
 });
+test('Today box: Ask shows the answer and its sources under the box and empties it; a busy Gemini leaves the words in the box with one short line; Save to log still saves', { skip }, async () => {
+  seed(); const { page, ctx } = await open(PHONE, { mobile: true }); let mode = 'ok'; const bodies = [];
+  await page.route('**/api/ask', (r) => { bodies.push(JSON.parse(r.request().postData())); return mode === 'ok' ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ answer: 'You replaced the collision check with a grid [1].', sources: [{ n: 1, kind: 'entry', id: 'x', date: day, title: 'Grid collision check in Skylane' }] }) }) : r.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'busy', message: 'Cortex could not answer right now. Try again in a minute.' }) }); });
+  await page.waitForSelector('#log-text'); assert.equal(await page.locator('#log-text').getAttribute('placeholder'), null, 'no hint in the box');
+  assert.equal(await page.locator('#log-ask').isDisabled(), true); assert.equal(await page.locator('#log-save').isDisabled(), true);
+  assert.equal(await page.locator('#log-save').innerText(), 'Save to log'); assert.equal(await page.locator('#log-ask').innerText(), 'Ask');
+  await page.locator('#log-text').fill('What did I change in Skylane?'); await page.locator('#log-ask').click(); await page.waitForSelector('#today-answer .ask-text');
+  assert.match(await page.locator('#today-answer .ask-text').innerText(), /grid \[1\]/); assert.match(await page.locator('#today-answer .ask-sources').innerText(), /\[1\] Log · .* · Grid collision check in Skylane/);
+  assert.equal(await page.locator('#log-text').inputValue(), '', 'an answered question empties the box'); assert.deepEqual(bodies[0], { question: 'What did I change in Skylane?', history: [] });
+  mode = 'busy'; await page.locator('#log-text').fill('And last week?'); await page.locator('#log-ask').click(); await page.waitForFunction(() => /could not answer/.test(document.querySelector('#today-answer')?.textContent || ''));
+  assert.equal(await page.locator('#log-text').inputValue(), 'And last week?', 'the words stay when no answer came'); assert.equal(mock.writes().length, 0, 'asking never writes to the log');
+  await page.locator('#log-save').click(); await page.waitForFunction(() => document.querySelector('#log-text').value === '');
+  assert.ok(mock.writes().some((w) => /memory\/\d{4}-\d{2}\.json$/.test(w.path || w.url || '')), 'Save to log writes the entry');
+  await page.locator('#today-answer-clear').click(); assert.equal(await page.locator('#today-answer').innerText(), '');
+  await ctx.close();
+});
+test('Today shows a Writing section: post drafts ready, stories waiting, unfinished notes (no more than three); each opens Posts or Notes; none draws nothing', { skip }, async () => {
+  seed(); const ent = { id: 'pr:KayzR1/skylane#7', date: '2026-12-08', type: 'shipped', repo: 'KayzR1/skylane', title: 'Replaced the collision check with a grid', facts: ['300 drones'], links: [] };
+  const D = { text: 'First line.\n\nSecond paragraph.', comment: 'Code: https://github.com/KayzR1/skylane', format: 'project', created: '2026-12-11T12:00:00Z' };
+  const C = (id, status) => cf.cleanCandidate({ id, status, created: '2026-12-10T12:00:00Z', updated: '2026-12-10T12:00:00Z', title: `Story ${id}`, why: ['A number'], question: 'What surprised you?', answer: status === 'new' ? '' : 'The grid', score: 9, entries: [ent], ...(status === 'drafted' ? { draft: D } : {}) });
+  mock.put('drafts', 'memory/candidates.json', cf.serializeCandidates([C('cand-2026-12-10-aa11', 'new'), C('cand-2026-12-10-bb22', 'drafted'), C('cand-2026-12-10-cc33', 'drafted')]));
+  for (const n of ['idea-one', 'idea-two', 'idea-three', 'idea-four']) mock.put('drafts', `drafts/${n}.md`, '---\ntitle: x\n---\nBody');
+  const { page, ctx } = await open(PHONE, { mobile: true });
+  await page.waitForSelector('.t-writing');
+  assert.equal(await page.locator('#w-ready .t-name').innerText(), '2 post drafts'); assert.equal(await page.locator('#w-waiting .t-name').innerText(), '1 post story');
+  assert.equal(await page.locator('.t-writing .t-row').count(), 5, 'two post rows and three notes at most');
+  await page.locator('#w-ready').click(); await page.waitForSelector('h1:has-text("Posts")'); await ctx.close();
+  seed(); const o = await open(PHONE, { mobile: true }); await o.page.waitForSelector('.t-due'); assert.equal(await o.page.locator('.t-writing').count(), 0); await o.ctx.close();
+});
 test('Today shows New after Due soon: the first item and "See all 4"; one item has no "See all"; none draws nothing; both open the New screen', { skip }, async () => {
   seed(); seedOpps(four()); const { page, ctx } = await open(PHONE, { mobile: true });
   await page.waitForSelector('.t-new');

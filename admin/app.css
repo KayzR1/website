@@ -563,3 +563,7 @@ dialog.palette[open] { display:flex; flex-direction:column; }
 .t-act { flex:0 0 auto; min-height:40px; padding:0 14px; white-space:nowrap; }
 .t-done .t-plain { color:var(--muted); }
 .t-undo { margin-left:auto; min-height:44px; padding:0 4px; }
+.today-log .log-tools { flex-wrap:wrap; }
+.today-answer { margin-top:6px; }
+.today-answer:empty { display:none; }
+.today-answer .ask-text { font-size:1.05rem; }
