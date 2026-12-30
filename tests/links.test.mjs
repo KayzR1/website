@@ -59,6 +59,13 @@ describe('the rules', () => {
     const many = Array.from({ length: 200 }, (_, i) => P('entry', `x${i}`, `Entry ${i} ${'long '.repeat(40)}`, `text ${'y '.repeat(500)}`, { date: `2026-${String(1 + (i % 12)).padStart(2, '0')}-10`, type: 'note' }));
     const big = lf.build(many, null); assert.equal(big.nodes.length, lf.LIMITS.entries); assert.ok(big.nodes.every((n) => n.label.length <= lf.LIMITS.label && n.snippet.length <= lf.LIMITS.snippet));
   });
+  it('marks the main connections (project, mention, the closest few by meaning) and leaves week links and the rest as minor', () => {
+    const pcs = [{ kind: 'project', id: 'sky', title: 'Skylane', text: 'x', repo: 'a/sky' }, { kind: 'entry', id: 'e1', title: 'Grid', text: 'x', date: '2026-12-10', type: 'shipped', repo: 'a/sky' },
+      { kind: 'entry', id: 'e2', title: 'Note', text: 'x', date: '2026-12-11', type: 'learned' }, { kind: 'entry', id: 'w1', title: 'Week', text: 'x', date: '2026-12-13', type: 'week' }, { kind: 'entry', id: 'e3', title: 'Skylane again', text: 'about Skylane', date: '2026-12-12', type: 'event' }];
+    pcs[3].id = 'week:2026-12-07'; const g = lf.build(pcs, null);
+    const kinds = (m) => g.edges.filter((e) => e.main === m).map((e) => e.kind).sort();
+    assert.deepEqual(kinds(true), ['mention', 'project']); assert.ok(kinds(false).length >= 1); assert.ok(kinds(false).every((k) => k === 'week'));
+  });
   it('works with nothing at all', () => { assert.deepEqual(lf.build([], null), { nodes: [], edges: [], meaning: false }); });
 });
 

@@ -81,7 +81,7 @@ void main(){
   vec3 col = vKind > 0.5 ? ${ACCENT} : ${INK}; float a = vKind > 0.5 ? 0.75 : 0.38;
   float pulse = smoothstep(0.86, 1.0, fract(vT - uTime * 0.35 + vModel.x * 0.7)); col = mix(col, ${ACCENT}, pulse); a += pulse * 0.5;
   if (vKind > 0.5) { float dash = step(fract(vT * 7.0 - uTime * 1.6), 0.6); a *= 0.45 + 0.55 * dash; }
-  if (vState > 1.5) a *= 0.10; if (vState > 0.5 && vState < 1.5) a = min(1.0, a * 1.6 + 0.3);
+  if (vState > 2.5) discard; if (vState > 1.5) a *= 0.10; if (vState > 0.5 && vState < 1.5) a = min(1.0, a * 1.6 + 0.3);
   gl_FragColor = vec4(col, min(a, 1.0)); }`;
 const PT_VS = `attribute vec3 aPos; attribute vec3 aCol; attribute float aSize; attribute float aState;
 uniform mat4 uMVP; uniform float uDpr; uniform float uK; uniform float uTime; uniform float uDist; varying vec3 vCol; varying float vState; varying vec3 vModel; varying float vFar;
@@ -144,7 +144,9 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
   function setStates() {
     for (let i = 0; i < nodes.length; i++) state[i] = selNode < 0 ? (focus < 0 || REG_ID[nodes[i].region] === focus ? 0 : 2) : (i === selNode ? 1 : near.has(i) ? 0 : 2);
     gl.bindBuffer(gl.ARRAY_BUFFER, ptState); gl.bufferSubData(gl.ARRAY_BUFFER, 0, state);
-    edges.forEach((e, k) => { const s = selNode >= 0 ? (e.a === selNode || e.b === selNode ? 1 : 2) : focus >= 0 ? (REG_ID[nodes[e.a].region] === focus || REG_ID[nodes[e.b].region] === focus ? 1 : 2) : 0; for (let v = eRange[k][0]; v < eRange[k][1]; v++) eData[v * 10 + 9] = s; });
+    // only the main connections show until a dot or a region is picked; then everything touching it appears, and the main ones fade behind
+    edges.forEach((e, k) => { const lit = selNode >= 0 ? e.a === selNode || e.b === selNode : focus >= 0 ? REG_ID[nodes[e.a].region] === focus || REG_ID[nodes[e.b].region] === focus : false;
+      const s = lit ? 1 : e.main ? (selNode >= 0 || focus >= 0 ? 2 : 0) : 3; for (let v = eRange[k][0]; v < eRange[k][1]; v++) eData[v * 10 + 9] = s; });
     gl.bindBuffer(gl.ARRAY_BUFFER, eBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, eData);
   }
   const api = {

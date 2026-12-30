@@ -7,7 +7,7 @@ const vf = require('./vectors-format');
 //     week      a weekly summary is tied to the entries of its week
 //   meaning (a trained embedding model, see scripts/memory/embed.mjs):
 //     similar   two pieces whose meaning is close, whatever words they use, each piece keeping its best matches
-const LIMITS = { entries: 120, pipeline: 80, label: 70, snippet: 220, similar: 2, minSimilarity: 0.12 };
+const LIMITS = { entries: 120, pipeline: 80, mainSimilar: 25, label: 70, snippet: 220, similar: 2, minSimilarity: 0.12 };
 const clip = (t, n) => { const x = t.replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x; };
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -53,6 +53,10 @@ function build(pieces, vectors) {
     best.forEach((list, a) => list.sort((x, y) => y[0] - x[0]).slice(0, LIMITS.similar).forEach(([sc, b]) => link(a, b, 'similar', Math.round(sc * 100) / 100)));
   }
 
+  // The main connections are the ones that say most: a log entry in its project, something that names a project or an application, and the
+  // closest few in meaning. The rest (every entry in a week, the other near neighbours) show when you go into a region or pick a dot.
+  const top = new Set(edges.filter((e) => e.kind === 'similar').sort((x, y) => y.w - x.w).slice(0, LIMITS.mainSimilar));
+  for (const e of edges) e.main = e.kind === 'project' || e.kind === 'mention' || top.has(e);
   const degree = nodes.map(() => 0); for (const e of edges) { degree[e.a]++; degree[e.b]++; }
   return {
     nodes: nodes.map((n, i) => ({ i, kind: n.kind, id: n.id, label: clip(n.title, LIMITS.label), date: n.date, type: n.type, repo: n.repo, snippet: clip(n.text || '', LIMITS.snippet), degree: degree[i] })),

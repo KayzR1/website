@@ -741,7 +741,7 @@ function flatBrain(g, pos, reg, pickNode, pickRegion, pickNothing) { // the same
   });
   const names = Object.entries(REGIONS).map(([, R]) => svg('text', { class: 'rname', x: R.cx, y: R.cy - R.ry + 13, 'text-anchor': 'middle' }, R.name.replace(' lobe', '')));
   const curve = (a, b) => { const mx = (pos[a].x + pos[b].x) / 2, my = (pos[a].y + pos[b].y) / 2, dx = pos[b].x - pos[a].x, dy = pos[b].y - pos[a].y; return `M ${pos[a].x.toFixed(1)} ${pos[a].y.toFixed(1)} Q ${(mx - dy * 0.18).toFixed(1)} ${(my + dx * 0.18).toFixed(1)} ${pos[b].x.toFixed(1)} ${pos[b].y.toFixed(1)}`; };
-  const lines = g.edges.map((e) => svg('path', { class: `edge ${e.kind}`, d: curve(e.a, e.b), fill: 'none' }));
+  const lines = g.edges.map((e) => svg('path', { class: `edge ${e.kind}${e.main ? '' : ' minor'}`, d: curve(e.a, e.b), fill: 'none' }));
   const dots = g.nodes.map((n, i) => {
     const r = n.kind === 'project' ? 8 : n.kind === 'note' || n.type === 'week' ? 6 : 4 + Math.min(n.degree, 4) * 0.45;
     const el = svg('circle', { class: `node ${n.kind}${n.type === 'week' ? ' week' : ''}`, cx: pos[i].x.toFixed(1), cy: pos[i].y.toFixed(1), r, tabindex: 0, role: 'button', 'aria-label': `${n.kind === 'entry' ? TYPE_LABEL[n.type] : n.kind}: ${n.label}` });
@@ -814,7 +814,7 @@ function mapSection() {
         h('button', { class: 'btn', type: 'button', onclick: () => { cut = false; api.cut(false); tools.firstChild.textContent = 'Cut open'; api.reset(); pickNothing(); } }, 'Reset view'));
     } catch { board = null; }
     if (!board) { const flat = flatBrain(g, pos, reg, pickNode, pickRegion, () => { if (view) pickNothing(); }); view = flat; box.replaceChildren(flat.el); }
-    box.append(...[tools, chips, info, h('p', { class: 'meta map-key' }, `${g.nodes.length} things, ${g.edges.length} connections. ${tools ? 'Drag to turn it, pinch to zoom, tap a dot.' : 'Tap a region or a dot.'}`)].filter(Boolean));
+    box.append(...[tools, chips, info, h('p', { class: 'meta map-key' }, `${g.nodes.length} things, ${g.edges.filter((e) => e.main).length} main connections of ${g.edges.length}. ${tools ? 'Drag to turn it, pinch to zoom, tap a dot.' : 'Tap a region or a dot.'}`)].filter(Boolean));
     const want = mapTarget; mapTarget = null; // sent here by an "On the map" link
     if (want && Date.now() - want.at < 15000) {
       const i = g.nodes.findIndex((n) => n.kind === want.kind && n.id === want.id);

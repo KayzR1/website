@@ -234,6 +234,8 @@ select { font:inherit; font-size:1rem; color:var(--ink); background:#fbf9f4; bor
 .brain .edge.similar { stroke:var(--accent); stroke-dasharray:3 3; opacity:.85; }
 .brain .edge.hot { stroke:var(--ink); stroke-width:1.5; opacity:1; }
 .brain .edge.similar.hot { stroke:var(--accent); stroke-width:1.8; animation:signal 1.2s linear infinite; }
+.map .edge.minor, .brain .edge.minor { display:none; }
+.map .edge.minor.hot, .brain .edge.minor.hot { display:inline; }
 @keyframes signal { to { stroke-dashoffset:-12; } }
 @media (prefers-reduced-motion:reduce) { .brain .edge.similar.hot { animation:none; } .brain .region { transition:none; } }
 .brain .tag { font-size:11px; font-weight:600; fill:var(--ink); paint-order:stroke; stroke:#fbf9f4; stroke-width:3px; pointer-events:none; }
