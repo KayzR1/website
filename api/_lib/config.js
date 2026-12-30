@@ -5,6 +5,10 @@ function cfg() {
     origin: process.env.ADMIN_SITE_ORIGIN || 'https://kartavyahirani.com',
     ghApi: process.env.ADMIN_GITHUB_API || 'https://api.github.com',
     ghWeb: process.env.ADMIN_GITHUB_WEB || 'https://github.com',
+    googleApi: process.env.ADMIN_GOOGLE_API || 'https://sheets.googleapis.com',
+    googleToken: process.env.ADMIN_GOOGLE_TOKEN || 'https://oauth2.googleapis.com/token',
+    sheetKey: process.env.GOOGLE_SERVICE_ACCOUNT_JSON || '', // the pipeline sheet's robot login (a service account key); optional
+    sheetId: process.env.PIPELINE_SHEET_ID || '',
     clientId: process.env.GITHUB_APP_CLIENT_ID || '',
     clientSecret: process.env.GITHUB_APP_CLIENT_SECRET || '',
     sessionSecret: process.env.SESSION_SECRET || '',

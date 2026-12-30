@@ -211,3 +211,82 @@ export async function signIn(site, mock, jar = new Jar()) {
 export const api = (site, jar, p, body, extra = {}) => fetch(`${site.url}${p}`, body === undefined
   ? { headers: { cookie: jar.header(), ...extra } }
   : { method: 'POST', headers: { cookie: jar.header(), origin: site.origin, 'content-type': 'application/json', 'x-admin': '1', ...extra }, body: JSON.stringify(body) });
+
+// A pretend Google: the token endpoint (it checks the signed login with the matching public key) and the Sheets values API, over
+// grids you can edit. Cells hold values; `formulas` holds the text of a formula cell (the grid holds its result). Like the real
+// sheet, "Follow up by" on the jobs and funding tabs is worked out from Status and Date sent whenever something is written.
+export const SHEET_ID = 'sheet-test-1';
+export const serial = (iso) => Math.round(Date.parse(`${iso}T00:00:00Z`) / 86400000) + 25569;
+export async function startSheets() {
+  const pair = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const key = JSON.stringify({ type: 'service_account', client_email: 'robot@test-project.iam.gserviceaccount.com', private_key: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }) });
+  const grids = new Map(), formulas = new Map();
+  const m = { key, grids, formulas, tokens: 0, reads: 0, writes: [], deny: false, rawOnly: true };
+  const colOf = (s) => s.charCodeAt(0) - 65;
+  const parse = (r) => { const w = /^'(.+)'$/.exec(r); if (w) return { tab: w[1], c1: 0, r1: 1, c2: 25, r2: 100000 }; const x = /^'(.+)'!([A-Z])(\d+)(?::([A-Z])(\d+))?$/.exec(r); if (!x) return null; return { tab: x[1], c1: colOf(x[2]), r1: Number(x[3]), c2: x[4] ? colOf(x[4]) : colOf(x[2]), r2: x[5] ? Number(x[5]) : Number(x[3]) }; };
+  const recalc = (tab) => {
+    const g = grids.get(tab), head = g[0] || []; const low = head.map((v) => String(v).toLowerCase());
+    const s = low.indexOf('date sent'), d = low.indexOf('follow up by'), st = low.indexOf('status'); if (s < 0 || d < 0 || tab === 'Hackathons') return;
+    for (let r = 1; r < g.length; r++) { const row = g[r]; if (!row) continue; row[d] = typeof row[s] === 'number' && row[st] === 'Sent' ? row[s] + 14 : ''; }
+  };
+  const srv = http.createServer(async (req, res) => {
+    const u = new URL(req.url, 'http://x'); let body = ''; for await (const ch of req) body += ch;
+    const send = (code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+    if (u.pathname === '/token') {
+      const jwt = new URLSearchParams(body).get('assertion') || ''; const [h, p, sig] = jwt.split('.');
+      const ok = sig && crypto.createVerify('RSA-SHA256').update(`${h}.${p}`).verify(pair.publicKey, sig, 'base64url');
+      const claims = ok ? JSON.parse(Buffer.from(p, 'base64url').toString()) : {};
+      if (!ok || claims.iss !== 'robot@test-project.iam.gserviceaccount.com' || claims.scope !== 'https://www.googleapis.com/auth/spreadsheets' || claims.aud !== `${m.url}/token`) return send(400, { error: 'invalid_grant' });
+      m.tokens++; return send(200, { access_token: 'tok-1', expires_in: 3600 });
+    }
+    if (req.headers.authorization !== 'Bearer tok-1' || m.deny) return send(403, { error: { status: 'PERMISSION_DENIED' } });
+    const mm = /^\/v4\/spreadsheets\/([^/]+)\/values:(batchGet|batchUpdate)$/.exec(u.pathname);
+    if (!mm) return send(404, {}); if (mm[1] !== SHEET_ID) return send(404, { error: { status: 'NOT_FOUND' } });
+    if (mm[2] === 'batchGet') {
+      m.reads++; const formulaMode = u.searchParams.get('valueRenderOption') === 'FORMULA'; const out = [];
+      for (const r of u.searchParams.getAll('ranges')) {
+        const p = parse(r); if (!p || !grids.has(p.tab)) return send(400, { error: { status: 'INVALID_ARGUMENT' } });
+        const g = grids.get(p.tab); const rows = [];
+        for (let i = p.r1; i <= p.r2 && i <= g.length; i++) { const row = []; for (let c = p.c1; c <= p.c2; c++) { const f = formulaMode && formulas.get(`${p.tab}!${c},${i}`); row.push(f || ((g[i - 1] || [])[c] ?? '')); } while (row.length && row[row.length - 1] === '') row.pop(); rows.push(row); }
+        while (rows.length && !rows[rows.length - 1].length) rows.pop();
+        out.push({ range: r, majorDimension: 'ROWS', values: rows });
+      }
+      return send(200, { spreadsheetId: SHEET_ID, valueRanges: out });
+    }
+    const b = JSON.parse(body); if (m.rawOnly && b.valueInputOption !== 'RAW') return send(400, { error: { status: 'INVALID_ARGUMENT' } });
+    const tabs = new Set();
+    for (const d of b.data) { const p = parse(d.range); if (!p || !grids.has(p.tab)) return send(400, {}); const g = grids.get(p.tab); while (g.length < p.r1) g.push([]); g[p.r1 - 1][p.c1] = d.values[0][0]; formulas.delete(`${p.tab}!${p.c1},${p.r1}`); tabs.add(p.tab); m.writes.push({ range: d.range, value: d.values[0][0] }); }
+    for (const t of tabs) recalc(t);
+    return send(200, { totalUpdatedCells: b.data.length });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r)); m.url = `http://127.0.0.1:${srv.address().port}`;
+  m.close = () => new Promise((r) => { srv.closeAllConnections?.(); srv.close(r); });
+  m.env = () => Object.assign(process.env, { ADMIN_GOOGLE_API: m.url, ADMIN_GOOGLE_TOKEN: `${m.url}/token`, GOOGLE_SERVICE_ACCOUNT_JSON: key, PIPELINE_SHEET_ID: SHEET_ID });
+  m.reset = () => { m.tokens = 0; m.reads = 0; m.writes = []; m.deny = false; seed(m); };
+  seed(m);
+  return m;
+}
+// Made-up rows in the layout of the real workbook (the first cell of the jobs tab holds a stray number, like the real one).
+function seed(m) {
+  const jobsHead = [3, 'Role / program', 'Type', 'Applied via', 'Status', 'Date sent', 'Days since sent', 'Follow up by', 'Contact', 'Next step', 'Notes', 'Check this'];
+  const mk = (head, rows, total = 200) => [head, ...rows, ...Array.from({ length: total - 1 - rows.length }, () => [])];
+  const job = (name, role, type, via, status, sent, contact, next, notes, check) => [name, role, type, via, status, sent ? serial(sent) : '', '', status === 'Sent' && sent ? serial(sent) + 14 : '', contact, next, notes, check];
+  m.grids.set('Internships and jobs', mk(jobsHead, [
+    job('Acme Robotics (YC S25)', 'Summer 2027 internship', 'Internship', 'YC Work at a Startup', 'Sent', '2026-12-22', 'Dana', 'Follow up if no reply', 'No reply yet', 'Any reply?'),
+    job('Birch Labs', 'Undergrad research, drones (unpaid)', 'Research', 'Email', 'In talks', '2026-12-18', 'Prof. Lee', 'Wait for a new call time', 'Email linked Skylane', ''),
+    job('Cedar AI (YC W24)', 'Growth intern', 'Internship', 'YC Work at a Startup', 'Withdrawn', '2026-12-11', '', 'Nothing, closed', 'Window ended', 'Approximate date'),
+  ]));
+  m.grids.set('Frank and funding', mk(jobsHead.map((v, i) => (i === 0 ? 'Organization' : v)), [
+    job('Fund One', 'Founder grant', 'Funding', '', 'Sent', '', '', 'Wait for a reply', 'For Frank, now on hold', 'Did you submit it? Add the date'),
+  ]));
+  const hh = ['Hackathon', 'Host and location', 'Starts', 'Ends', 'Status', 'Date applied', 'Days to event', 'Apply by', 'Contact', 'Next step', 'Notes', 'Travel money', 'Team', 'Check this', 'Link'];
+  const hack = (name, host, s, e, status, applied, by, contact, next, notes, travel, team, check, link) => [name, host, serial(s), serial(e), status, applied ? serial(applied) : '', '', by ? serial(by) : '', contact, next, notes, travel, team, check, 'Portal'];
+  m.grids.set('Hackathons', mk(hh, [
+    hack('AlphaHack', 'Alpha University, Alphaville, NC', '2027-01-22', '2027-01-24', 'Sent', '2026-12-23', '2027-01-03', 'team@alpha.example', 'Wait for a reply', 'Applied with a.b@example.edu', 'None', 'Up to 4', 'Applying with anyone?'),
+    hack('BetaHack', 'Beta Institute, Betaburg, GA', '2027-01-22', '2027-01-23', 'Sent', '2026-12-29', '', '', 'Wait for a reply', '', '', '', 'Same weekend as AlphaHack'),
+    hack('GammaHack', 'Gamma College, CA', '2027-02-12', '2027-02-14', 'Rejected', '2026-11-01', '2026-11-01', '', 'Nothing, closed', '', '', '', ''),
+  ]));
+  m.formulas.clear();
+  m.formulas.set('Hackathons!14,2', '=HYPERLINK("https://apply.alpha.example","Portal")'); m.formulas.set('Hackathons!14,3', '=HYPERLINK("https://beta.example/","Site")');
+  m.grids.set('Lists', [['Status', 'Type', 'Applied via', 'Next step'], ['Not started', 'Internship', 'YC Work at a Startup', 'Follow up if no reply'], ['Not confirmed', 'Job', 'Email', 'Wait for a reply'], ['Sent', 'Research', 'LinkedIn', 'Nothing, closed'], ['In talks', 'Fellowship', '', 'Wait for a new call time'], ['Interview', 'Funding', '', ''], ['Offer', 'Other', '', ''], ['Rejected'], ['Withdrawn']]);
+}

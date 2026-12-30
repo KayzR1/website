@@ -3,6 +3,8 @@ const mf = require('./memory-format');
 const bf = require('./brief-format');
 const marks = require('./marks-format');
 const gh = require('./github');
+const sheet = require('./pipeline-sheet');
+const pipeline = require('./pipeline-format');
 
 // The start-of-day brief (served by api/memory.js as GET ?brief=1; read only, owner only): built from the newest two months of the log.
 // (It is not its own function because the Hobby plan allows at most 12 on Vercel.)
@@ -11,7 +13,13 @@ function dayOf(today) {
   const utc = require('./localday').dayIn(require('../../scripts/config.json').timezone); // used when the page sends no date
   return typeof today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(today) && Math.abs(Date.parse(today) - Date.parse(utc)) <= 86400000 ? today : utc;
 }
+// Follow-ups and deadlines from your pipeline sheet. The sheet being unset or unreachable only leaves this block out.
+async function soon(c, day) {
+  if (sheet.setup(c).length) return [];
+  try { return pipeline.coming((await sheet.read(c)).items, day); } catch { return []; }
+}
 async function load(c, token, today) {
+  const day = dayOf(today), coming = soon(c, day);
   const names = (await gh.listDir(c, token, c.drafts, 'memory', true)).map((f) => f.name.match(/^(\d{4}-\d{2})\.json$/)?.[1]).filter(Boolean).sort().reverse().slice(0, 2);
   const [files, mfiles] = await Promise.all([Promise.all(names.map((m) => gh.getFile(c, token, c.drafts, mf.fileOf(m)))), Promise.all(names.map((m) => gh.getFile(c, token, c.drafts, marks.fileOf(m))))]);
   const entries = [];
@@ -19,6 +27,6 @@ async function load(c, token, today) {
     if (!f) return; let items = null; try { if (mfiles[i]) items = marks.parseFile(mfiles[i].text); } catch (e) { if (!(e instanceof marks.MarksError)) throw e; /* a damaged marks file: the brief just has no to-dos for that month */ }
     try { entries.push(...marks.attach(mf.parseMonth(f.text), items).map((e) => ({ ...e, month: names[i], sha: mfiles[i] ? mfiles[i].sha : null }))); } catch (e) { if (!(e instanceof mf.MemoryError)) throw e; /* a broken month is skipped; the Log tab says which */ }
   });
-  return bf.build(entries, dayOf(today));
+  return { ...bf.build(entries, day), coming: await coming };
 }
 module.exports = { load, dayOf };

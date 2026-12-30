@@ -56,6 +56,16 @@ Under Ask, **Map of connections** draws your memory as a 3D hologram brain made 
 
 ### Ask my memory
 
+**Pipeline.** Your applications, funding and hackathons live in a Google Sheet; the Pipeline tab is a front end for it. The sheet is the only copy: opening the tab reads it fresh, and every edit in Cortex is written straight into its cells (and what you change in the sheet shows on the next Refresh). The Calendar sub-tab draws every day of the hackathons you are not out of, apply-by dates and follow-up dates, marks days with two hackathons, and lists what is coming up in the next 30 days. The start-of-day brief on the Log tab shows follow-ups and deadlines due in the next week and anything overdue. Cortex never writes the sheet's own formula columns (Days since sent, Follow up by, Days to event), only ever writes plain values, and checks that a row is still the one you were looking at before it changes it. The code is in `api/_lib/pipeline-format.js` (the layout, checks and calendar) and `api/_lib/pipeline-sheet.js` (Google), served through `api/projects.js`.
+
+To connect it (once):
+1. In Google Drive open the tracker and choose File, Save as Google Sheets. Copy the new sheet's ID: the long text in its address between `/d/` and `/edit`.
+2. In Google Cloud (console.cloud.google.com) make a project, turn on the Google Sheets API, then under IAM & Admin, Service Accounts, create a service account and add a JSON key to it.
+3. Share the sheet with the service account's email (it is `client_email` in the key file) as an Editor.
+4. In Vercel, Production only, add `GOOGLE_SERVICE_ACCOUNT_JSON` (the whole key file) and `PIPELINE_SHEET_ID`, then redeploy.
+
+The tabs must keep the names Internships and jobs, Frank and funding, Hackathons and Lists, and the first row of each keeps its headers (columns can move). Status and Type come from the Lists tab.
+
 **On the map.** Everything links to the map of connections. Log entries, search results, Ask sources, notes (in the editor) and projects each have an "On the map" link that opens the map with that one thing picked and its connections listed. From the map, "Open in the log", "Open the note" or "Open the project" goes back to the thing itself.
 
 **Project ideas.** At the bottom of the Projects tab, "Ideas" keeps the projects you want to build: a title, an optional note, and a status (Idea, Building, Parked, Done), newest first. Each change saves at once to `memory/ideas.json` in the private drafts repo (`action: "ideas"` in `api/projects.js`, validated in `api/_lib/ideas-format.js`), so they never appear on the public site.

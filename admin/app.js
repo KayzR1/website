@@ -3,6 +3,7 @@
 import { render, renderBody, inline, IMAGE_SRC } from '/scripts/markdown.mjs';
 import { scrub } from '/scripts/image-scrub.mjs';
 import { createAutosaver } from '/admin/autosave.mjs';
+import { createPipeline } from '/admin/pipeline.mjs';
 import { slugify, ideaDraft } from '/admin/idea.mjs';
 import { projectItem } from '/scripts/projects-html.mjs';
 import { homeCopy } from '/scripts/home-html.mjs';
@@ -164,7 +165,7 @@ async function showList() {
     ...section('Published', d.notes, 'note'), ...section('Drafts', d.drafts, 'draft'));
 }
 const sectionTabs = (active) => h('nav', { class: 'sections', 'aria-label': 'Sections' },
-  ['Notes', 'Projects', 'Home', 'Log', 'Posts'].map((name) => h('button', { type: 'button', 'aria-current': active === name.toLowerCase() ? 'page' : null, onclick: () => goSection(name.toLowerCase()) }, name)));
+  ['Notes', 'Projects', 'Home', 'Log', 'Posts', 'Pipeline'].map((name) => h('button', { type: 'button', 'aria-current': active === name.toLowerCase() ? 'page' : null, onclick: () => goSection(name.toLowerCase()) }, name)));
 async function goSection(name) {
   if (ed && !(await leaveEditor())) return;
   if (pjDirty() && !(await confirmBox('You have unsaved project changes. Leave and lose them?', 'Discard changes'))) return;
@@ -172,7 +173,7 @@ async function goSection(name) {
   if (logDirty() && !(await confirmBox('You have an unsaved daily log. Leave and lose it?', 'Discard it'))) return;
   if (postsDirty() && !(await confirmBox('You have unsaved answers on Posts. Leave and lose them?', 'Discard them'))) return;
   pj = null; home = null; log = null; posts = null; refreshButtons = () => {}; clearRescuePj(); clearRescueHome(); clearRescueLog(); clearRescuePosts();
-  return name === 'notes' ? showList() : name === 'projects' ? showProjects() : name === 'home' ? showHome() : name === 'log' ? showLog() : showPosts();
+  return name === 'notes' ? showList() : name === 'projects' ? showProjects() : name === 'home' ? showHome() : name === 'log' ? showLog() : name === 'pipeline' ? pipeline.show() : showPosts();
 }
 function ideaBox(taken) {
   const input = h('input', { type: 'text', id: 'idea', maxlength: 120, autocomplete: 'off', enterkeyhint: 'done', placeholder: 'A line to remember' });
@@ -773,6 +774,7 @@ function flatBrain(g, pos, reg, pickNode, pickRegion, pickNothing) { // the same
 // "On the map" links from anywhere: the Log tab opens with the map open and that one thing picked.
 let mapTarget = null, focusProject = null;
 async function showOnMap(kind, id) { mapTarget = { kind, id, at: Date.now() }; mapWasOpen = true; await goSection('log'); }
+const pipeline = createPipeline({ h, main, request, act, notice, clearNotices, confirmBox, sectionTabs, today, queueFit });
 let mapWasOpen = false; // saving rebuilds the Log tab; the map stays open and loads the new data
 function mapSection() {
   const box = h('div', { class: 'map-box' });
@@ -867,7 +869,7 @@ function markLines(m) { // what was pulled out of a daily recap: decisions, bloc
 }
 // the start-of-day brief: the last day you logged, what is still open (tick to finish), what blocked you, where you left off
 function briefCard(b) {
-  if (!b || !(b.yesterday.length || b.open.length || b.blocked.length || b.left.length)) return null;
+  if (!b || !(b.yesterday.length || b.open.length || b.blocked.length || b.left.length || b.coming.length)) return null;
   const when = b.day === ((t) => { t.setDate(t.getDate() - 1); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; })(new Date()) ? 'Yesterday' : b.day ? prettyDate(b.day) : '';
   const block = (title, list) => (list.length ? h('div', { class: 'brief-block' }, h('h3', {}, title), h('ul', {}, list)) : null);
   const tick = (it) => h('li', {}, h('label', { class: 'brief-todo' }, h('input', { type: 'checkbox', 'aria-label': `Finished: ${it.text}`, onchange: (ev) => act(async () => {
@@ -878,6 +880,7 @@ function briefCard(b) {
     block(when, b.yesterday.map((e) => h('li', {}, e.title, e.repo ? h('span', { class: 'meta' }, ` · ${e.repo}`) : null))),
     block('Still open', b.open.map(tick)),
     block('Blocked on', b.blocked.map((x) => h('li', {}, x.text))),
+    block('Coming up', b.coming.map(pipeline.comingLine)),
     block('Where you left off', b.left.map((x) => h('li', {}, h('strong', {}, x.repo), ` ${x.title}`))));
 }
 function entryCard(e) {

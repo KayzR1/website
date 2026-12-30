@@ -8,16 +8,22 @@ const wfs = require('./_lib/workflows');
 const core = require('./_lib/notes-core');
 const { forSpace } = require('./_lib/spaces');
 const ideasFmt = require('./_lib/ideas-format');
+const sheet = require('./_lib/pipeline-sheet');
 const pipelineFmt = require('./_lib/pipeline-format');
-const { privateDoc } = require('./_lib/private-doc');
 
 const FILE = 'projects.json';
 const SHA = /^[0-9a-f]{40}$/;
+const IDEAS = 'memory/ideas.json'; // in the private drafts repo
 
-const ideasDoc = privateDoc({ file: 'memory/ideas.json', fmt: ideasFmt, field: 'ideas', what: 'ideas', message: 'Update project ideas' });
-const pipelineDoc = privateDoc({ file: 'memory/pipeline.json', fmt: pipelineFmt, field: 'items', what: 'applications', message: 'Update pipeline' });
+// Project ideas. A damaged file is reported, never a reason for the Projects tab not to open.
+async function loadIdeas(c, token) {
+  const f = await gh.getFile(c, token, c.drafts, IDEAS);
+  if (!f) return { sha: null, items: [] };
+  try { return { sha: f.sha, items: ideasFmt.parse(f.text) }; } catch (e) { if (e instanceof ideasFmt.IdeaError) return { sha: f.sha, items: [], problem: `${e.message} Fix ${IDEAS} on GitHub.` }; throw e; }
+}
+// The pipeline is read from your Google Sheet, never stored here. Its own tab asks for it with ?pipeline=1.
+const pipelineReply = (r) => ({ pipeline: { items: r.items, lists: r.lists, events: pipelineFmt.events(r.items), closed: pipelineFmt.CLOSED, limits: pipelineFmt.LIMITS, groups: pipelineFmt.GROUPS } });
 const ideasReply = (i) => ({ ideas: { ...i, statuses: ideasFmt.STATUSES, limits: ideasFmt.LIMITS } });
-const pipelineReply = (p) => ({ pipeline: { ...p, events: pipelineFmt.events(p.items), groups: pipelineFmt.GROUPS, statuses: pipelineFmt.STATUSES, closed: pipelineFmt.CLOSED, types: pipelineFmt.TYPES, limits: pipelineFmt.LIMITS, followUpDays: pipelineFmt.FOLLOW_UP_DAYS } });
 
 async function load(c, token) {
   const file = await gh.getFile(c, token, c.site, FILE);
@@ -68,12 +74,21 @@ module.exports = async function handler(req, res) {
     else if (req.method === 'POST') checkWrite(req);
     else throw new ApiError(405, 'method', 'Method not allowed.');
     const s = await requireSession(req, res, c);
-    if (req.method === 'GET' && new URL(req.url, 'http://x').searchParams.has('pipeline')) return json(res, 200, pipelineReply(await pipelineDoc.load(c, s.at))); // its own tab, so the Projects tab does not load it
-    if (req.method === 'GET') { const [{ sha, data }, ideas] = await Promise.all([load(c, s.at), ideasDoc.load(c, s.at)]); return json(res, 200, { ...reply(c, sha, data, await pageStatus(c, s.at)), ...ideasReply(ideas) }); }
+    if (req.method === 'GET' && new URL(req.url, 'http://x').searchParams.has('pipeline')) {
+      const need = sheet.setup(c); return json(res, 200, need.length ? { pipeline: { setup: need } } : pipelineReply(await sheet.read(c)));
+    }
+    if (req.method === 'GET') { const [{ sha, data }, ideas] = await Promise.all([load(c, s.at), loadIdeas(c, s.at)]); return json(res, 200, { ...reply(c, sha, data, await pageStatus(c, s.at)), ...ideasReply(ideas) }); }
 
     const b = await readJson(req);
-    if (b.action === 'ideas') return json(res, 200, ideasReply(await ideasDoc.save(c, s.at, b))); // your project ideas, saved as one file
-    if (b.action === 'pipeline') return json(res, 200, pipelineReply(await pipelineDoc.save(c, s.at, b))); // applications, funding and hackathons
+    if (b.action === 'pipeline') { if (sheet.setup(c).length) throw new ApiError(400, 'not_set_up', 'The sheet is not connected yet.'); return json(res, 200, pipelineReply(await sheet.change(c, b))); }
+    if (b.action === 'ideas') { // your project ideas, saved as one file
+      const now = await loadIdeas(c, s.at); if (now.problem) throw new ApiError(422, 'unreadable', now.problem);
+      if (b.sha !== null && (typeof b.sha !== 'string' || !SHA.test(b.sha))) throw new ApiError(400, 'bad_request', 'Missing file version.');
+      if (now.sha !== b.sha) throw new ApiError(409, 'conflict', 'Your ideas changed on GitHub since you opened them. Nothing was overwritten.');
+      let items; try { items = ideasFmt.clean(b.ideas); } catch (e) { if (e instanceof ideasFmt.IdeaError) throw new ApiError(400, 'invalid', e.message); throw e; }
+      const newSha = await gh.putFile(c, s.at, c.drafts, IDEAS, ideasFmt.serialize(items), 'Update project ideas', now.sha);
+      return json(res, 200, ideasReply({ sha: newSha, items }));
+    }
     if (b.action !== 'save') throw new ApiError(400, 'bad_request', 'Unknown action.');
     if (typeof b.sha !== 'string' || !SHA.test(b.sha)) throw new ApiError(400, 'bad_request', 'Missing file version.');
     const { sha, data } = await load(c, s.at);
