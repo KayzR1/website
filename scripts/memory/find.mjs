@@ -2,7 +2,7 @@
 // survivors by number, reads each pick's own page, and PRINTS the list with how many each filter removed and why. It writes nothing: not the Pipeline
 // sheet, not the drafts repo, no notification, no file. It reads the Pipeline only to skip what is already in it.
 // Run: node scripts/memory/find.mjs        Env: GEMINI_API_KEY; optional PIPELINE_NAMES_FILE (json) or GOOGLE_SERVICE_ACCOUNT_JSON + PIPELINE_SHEET_ID;
-//      FINDER_GRAD_YEAR (required: your graduation year); SIMPLIFY_URL, MLH_URL (tests); NOW=ISO (tests)
+//      FINDER_GRAD_YEAR (required: your graduation year), FINDER_STANDING (optional: extra standings that count as yours, e.g. first-year,rising sophomore); SIMPLIFY_URL, MLH_URL (tests); NOW=ISO (tests)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +15,9 @@ const of = require('../../api/_lib/opps-format.js');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8')), opt = cfg.opportunities;
 // the graduation year is a setting of yours, kept out of this public repository: FINDER_GRAD_YEAR in the private workflow
-const standingOf = () => { const gradYear = Number(process.env.FINDER_GRAD_YEAR); if (!Number.isInteger(gradYear)) throw new Error('Set FINDER_GRAD_YEAR (your graduation year) in the environment.'); return { gradYear, seasonYear: Number(/\d{4}/.exec(opt.season)[0]) }; };
+const standingOf = () => { const gradYear = Number(process.env.FINDER_GRAD_YEAR); if (!Number.isInteger(gradYear)) throw new Error('Set FINDER_GRAD_YEAR (your graduation year) in the environment.'); // FINDER_STANDING (optional, private like the graduation year): extra standings that count as yours, e.g. "first-year,rising sophomore"
+  const extra = (process.env.FINDER_STANDING || '').split(',').map((x) => x.trim().toLowerCase()).filter((x) => of.STANDINGS.includes(x));
+  return { gradYear, seasonYear: Number(/\d{4}/.exec(opt.season)[0]), extra }; };
 const SIMPLIFY = 'https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/dev/.github/scripts/listings.json', MLH = 'https://www.mlh.com/seasons/2027/events';
 
 const getText = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(90000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); };

@@ -112,12 +112,16 @@ describe('reading a listing\'s own page', () => {
     assert.equal(of.checkPage({ deadline: { value: 'rolling', quote: 'reviewed on a rolling basis' } }, page, STAND).deadline, 'rolling');
     assert.equal(of.checkPage({ deadline: { value: '2027-02-30', quote: 'Apply by 2027-02-15' } }, page, STAND).deadline, 'not found', 'an impossible date');
   });
-  it('labels the class year: open to 2031 grads, juniors only, or not stated', () => {
+  it('FINDER_STANDING adds standings that count as yours, and an unknown word is ignored', () => {
+    const r = (extra) => of.checkPage({ standing: { list: ['first-year'], gradYears: [], quote: 'First-years welcome' } }, 'First-years welcome', { ...STAND, extra }).standing;
+    assert.equal(r([]), 'other class years'); assert.equal(r(['first-year']), 'open to 2031 grads');
+  });
+  it('labels the class year: open to 2031 grads, other class years, or not stated', () => {
     const t = 'Rising juniors and seniors only. Also for sophomores. Class of 2029 or 2030.';
     const by = (list, gradYears, quote) => of.checkPage({ standing: { list, gradYears, quote } }, t, STAND).standing;
     assert.equal(by(['rising junior'], [], 'Rising juniors and seniors only'), 'open to 2031 grads', 'two years left after the season: a rising junior');
-    assert.equal(by(['sophomore'], [], 'Also for sophomores'), 'open to 2031 grads'); assert.equal(by([], [2029, 2030], 'Class of 2029 or 2030'), 'juniors only');
-    assert.equal(by(['senior', 'graduate'], [], 'Rising juniors and seniors only'), 'juniors only'); assert.equal(by([], [], ''), 'not stated'); assert.equal(by(['made-up'], ['x'], ''), 'not stated');
+    assert.equal(by(['sophomore'], [], 'Also for sophomores'), 'open to 2031 grads'); assert.equal(by([], [2029, 2030], 'Class of 2029 or 2030'), 'other class years');
+    assert.equal(by(['senior', 'graduate'], [], 'Rising juniors and seniors only'), 'other class years'); assert.equal(by([], [], ''), 'not stated'); assert.equal(by(['made-up'], ['x'], ''), 'not stated');
   });
   it('page text drops scripts and tags, and a long page keeps the sentences about deadlines and eligibility', () => {
     assert.equal(of.pageText('<style>a{}</style><script>evil()</script><p>Hello <b>there</b></p>'), 'Hello there');

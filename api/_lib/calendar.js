@@ -19,7 +19,7 @@ function desired(items, today) {
   for (const i of items.filter((x) => !pf.CLOSED.includes(x.status))) {
     if (i.group === 'hackathons') {
       if (i.starts && i.ends && i.ends >= from) out.push({ key: `${i.id}:event`, summary: `Hackathon: ${i.name}`, start: i.starts, end: pf.addDays(i.ends, 1), description: note(i, [i.role, i.link].filter(Boolean).join('\n')) });
-      if (i.due && i.due >= from) out.push({ key: `${i.id}:apply`, summary: `Apply by: ${i.name}`, start: i.due, end: pf.addDays(i.due, 1), description: note(i, i.link) });
+      if (i.due && i.due >= from && pf.APPLYING.includes(i.status)) out.push({ key: `${i.id}:apply`, summary: `Apply by: ${i.name}`, start: i.due, end: pf.addDays(i.due, 1), description: note(i, i.link) });
     } else if (i.due && i.due >= from) out.push({ key: `${i.id}:follow`, summary: `Follow up: ${i.name}`, start: i.due, end: pf.addDays(i.due, 1), description: note(i) });
   }
   return out;

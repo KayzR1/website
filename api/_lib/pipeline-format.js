@@ -3,6 +3,8 @@
 // items back into cells, checks what you type, and works out the calendar. No network here.
 const GROUPS = ['jobs', 'funding', 'hackathons'];
 const CLOSED = ['Rejected', 'Withdrawn'];
+// A hackathon's apply-by date only matters until you have applied: after that it is no deadline, so no alert, no calendar entry, no red text.
+const APPLYING = ['Not started', 'Not confirmed'];
 const LIMITS = { name: 100, role: 140, via: 60, contact: 100, next: 80, notes: 600, check: 200, travel: 300, team: 300, link: 300 };
 const FIRST_ROW = 2, LAST_ROW = 200; // the rows the workbook is set up for
 const LISTS_TAB = 'Lists';
@@ -98,7 +100,7 @@ function events(items) {
     const base = { id: i.id, name: i.name, contact: i.contact || null };
     if (i.group === 'hackathons') {
       if (i.starts && i.ends) { const n = Math.round((Date.parse(i.ends) - Date.parse(i.starts)) / 86400000) + 1; for (let k = 0; k < n && k < 14; k++) out.push({ ...base, date: addDays(i.starts, k), kind: 'hackathon', day: k + 1, of: n }); }
-      if (i.due) out.push({ ...base, date: i.due, kind: 'deadline' });
+      if (i.due && APPLYING.includes(i.status)) out.push({ ...base, date: i.due, kind: 'deadline' });
     } else if (i.due) out.push({ ...base, date: i.due, kind: 'followup' });
   }
   const order = { followup: 0, deadline: 1, hackathon: 2 };
@@ -117,4 +119,4 @@ function coming(items, today) {
   return events(items).filter((e) => e.date >= from && e.date <= to && (e.kind !== 'hackathon' || e.day === 1)).slice(0, 8).map((e) => ({ date: e.date, kind: e.kind, name: e.name, contact: e.contact, overdue: e.date < today }));
 }
 
-module.exports = { GROUPS, CLOSED, LIMITS, FIRST_ROW, LAST_ROW, LISTS_TAB, TABS, Invalid, layoutOf, fromRows, listsFrom, writable, check, cellsFor, events, coming, piece, serialOf, isoOf, addDays };
+module.exports = { GROUPS, CLOSED, APPLYING, LIMITS, FIRST_ROW, LAST_ROW, LISTS_TAB, TABS, Invalid, layoutOf, fromRows, listsFrom, writable, check, cellsFor, events, coming, piece, serialOf, isoOf, addDays };

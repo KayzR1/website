@@ -99,7 +99,8 @@ describe('the notify script', () => {
   it('picks follow-ups, deadlines and starts that are due, a missed log in a logging streak, and a story waiting for an answer', async () => {
     const { due } = await ns; const today = '2026-12-15';
     const m = await due({ today, hour: 10, items: [item(), item({ id: 'jobs-3', name: 'Old', due: '2026-12-01' }), item({ id: 'jobs-4', name: 'Later', due: '2026-12-20' }), item({ id: 'jobs-5', name: 'Shut', status: 'Rejected', due: '2026-12-15' }),
-      { id: 'hackathons-2', group: 'hackathons', name: 'AlphaHack', status: 'Sent', starts: '2026-12-16', ends: '2026-12-17', due: '2026-12-16', sent: '2026-12-01' }],
+      { id: 'hackathons-2', group: 'hackathons', name: 'AlphaHack', status: 'Not started', starts: '2026-12-16', ends: '2026-12-17', due: '2026-12-16' },
+      { id: 'hackathons-3', group: 'hackathons', name: 'AppliedHack', status: 'Sent', starts: '2027-02-01', ends: '2027-02-01', due: '2026-12-16', sent: '2026-12-01' }], // applied already: no apply-by alert
       entries: [E({ id: 'd:1', date: '2026-12-13' })], candidates: [{ id: 'cand-1', status: 'new', title: 'Skylane at 300 drones' }, { id: 'cand-2', status: 'drafted', title: 'x' }] });
     const body = (k) => m.filter((x) => x.key.startsWith(k)).map((x) => x.body);
     assert.deepEqual(body('followup'), ['Follow up with Acme (due today)']); assert.deepEqual(body('deadline'), ['AlphaHack: apply by tomorrow']); assert.deepEqual(body('hackathon'), ['AlphaHack starts tomorrow']);

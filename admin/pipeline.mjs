@@ -7,6 +7,7 @@ const shift = (s, n) => iso(new Date(at(s).getTime() + n * DAY));
 const gap = (a, b) => Math.round((at(a) - at(b)) / DAY);
 const short = (s) => at(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const full = (s) => at(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+const APPLYING = ['Not started', 'Not confirmed']; // a hackathon's apply-by date is only a deadline until you have applied (same rule as api/_lib/pipeline-format.js)
 const KIND = { followup: 'Follow up', deadline: 'Deadline', hackathon: 'Hackathon' };
 
 export function createPipeline({ h, main, request, act, notice, clearNotices, confirmBox, sectionTabs, today, queueFit }) {
@@ -62,7 +63,7 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
     const lines = hack ? [
       it.role ? line('', it.role) : null,
       line('', `${short(it.starts)}${it.ends !== it.starts ? `–${short(it.ends)}` : ''}, ${at(it.starts).getFullYear()}`, ` · ${when(it.starts)}`),
-      it.sent || it.due ? line(it.due && gap(it.due, today()) < 0 && !closed ? 'overdue' : '', [it.sent && `Applied ${short(it.sent)}`, it.due && `Apply by ${short(it.due)}`].filter(Boolean).join(' · ')) : null,
+      it.sent || it.due ? line(it.due && gap(it.due, today()) < 0 && APPLYING.includes(it.status) ? 'overdue' : '', [it.sent && `Applied ${short(it.sent)}`, it.due && `Apply by ${short(it.due)}`].filter(Boolean).join(' · ')) : null,
     ] : [
       it.role ? line('', it.role) : null,
       line('', [it.type, it.via].filter(Boolean).join(' · ')),

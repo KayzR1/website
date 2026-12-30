@@ -38,12 +38,13 @@ describe('pipeline-format', () => {
   });
   it('lists every day of a hackathon you are not out of, apply-by dates and open follow-ups; closed ones are left out', () => {
     const items = [
-      { id: 'h1', group: 'hackathons', name: 'A', status: 'Sent', starts: '2027-01-22', ends: '2027-01-24', due: '2027-01-03', contact: '' },
+      { id: 'h1', group: 'hackathons', name: 'A', status: 'Not started', starts: '2027-01-22', ends: '2027-01-24', due: '2027-01-03', contact: '' },
       { id: 'h2', group: 'hackathons', name: 'B', status: 'Sent', starts: '2027-01-22', ends: '2027-01-23', due: '', contact: '' },
+      { id: 'h4', group: 'hackathons', name: 'Applied', status: 'Sent', starts: '2027-03-01', ends: '2027-03-01', due: '2027-01-03', contact: '' }, // already applied: the apply-by date is no deadline any more
       { id: 'h3', group: 'hackathons', name: 'C', status: 'Rejected', starts: '2027-01-22', ends: '2027-01-22', due: '', contact: '' },
       { id: 'j1', group: 'jobs', name: 'D', status: 'Sent', due: '2027-01-06', contact: 'Dana' }, { id: 'j2', group: 'jobs', name: 'E', status: 'Withdrawn', due: '2027-01-06', contact: '' }, { id: 'j3', group: 'jobs', name: 'F', status: 'Sent', due: '', contact: '' },
     ];
-    const ev = pf.events(items); assert.deepEqual(ev.map((e) => `${e.date} ${e.kind} ${e.name}`), ['2027-01-03 deadline A', '2027-01-06 followup D', '2027-01-22 hackathon A', '2027-01-22 hackathon B', '2027-01-23 hackathon A', '2027-01-23 hackathon B', '2027-01-24 hackathon A']);
+    const ev = pf.events(items); assert.deepEqual(ev.map((e) => `${e.date} ${e.kind} ${e.name}`), ['2027-01-03 deadline A', '2027-01-06 followup D', '2027-01-22 hackathon A', '2027-01-22 hackathon B', '2027-01-23 hackathon A', '2027-01-23 hackathon B', '2027-01-24 hackathon A', '2027-03-01 hackathon Applied']);
     assert.equal(ev[2].day, 1); assert.equal(ev[2].of, 3);
     assert.deepEqual(pf.coming(items, '2027-01-02').map((e) => `${e.kind} ${e.name}`), ['deadline A', 'followup D']);
     assert.deepEqual(pf.coming(items, '2027-01-20').map((e) => `${e.date} ${e.name}${e.overdue ? ' overdue' : ''}`), ['2027-01-06 D overdue', '2027-01-22 A', '2027-01-22 B']);
@@ -80,7 +81,7 @@ describe('the pipeline endpoint', () => {
     const acme = p.items[0]; assert.equal(acme.id, 'jobs-2'); assert.equal(acme.status, 'Sent'); assert.equal(acme.sent, '2026-12-22'); assert.equal(acme.due, '2027-01-05'); assert.equal(acme.contact, 'Dana');
     const a = p.items.find((i) => i.name === 'AlphaHack'); assert.equal(a.link, 'https://apply.alpha.example'); assert.equal(a.starts, '2027-01-22'); assert.equal(a.due, '2027-01-03'); assert.equal(p.items.find((i) => i.name === 'BetaHack').link, 'https://beta.example/'); assert.equal(p.items.find((i) => i.name === 'GammaHack').link, '');
     assert.deepEqual(p.lists.status.slice(0, 3), ['Not started', 'Not confirmed', 'Sent']); assert.ok(p.lists.via.includes('Email')); assert.ok(p.lists.type.includes('Research'));
-    assert.deepEqual(p.events.filter((e) => e.date <= '2027-01-05').map((e) => `${e.date} ${e.kind} ${e.name}`), ['2027-01-03 deadline AlphaHack', '2027-01-05 followup Acme Robotics (YC S25)']);
+    assert.deepEqual(p.events.filter((e) => e.date <= '2027-01-05').map((e) => `${e.date} ${e.kind} ${e.name}`), ['2027-01-05 followup Acme Robotics (YC S25)']);
     assert.equal(p.events.filter((e) => e.date === '2027-01-22' && e.kind === 'hackathon').length, 2, 'two hackathons on one day');
     assert.ok(!p.events.some((e) => e.name === 'GammaHack' || e.name === 'Cedar AI (YC W24)'), 'rejected and withdrawn are left out');
     await get(); assert.ok(sheets.tokens <= 1, 'one login, reused'); assert.ok(!JSON.stringify(g.body).includes('PRIVATE KEY'));

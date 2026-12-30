@@ -16,12 +16,14 @@ describe('what goes on the calendar', () => {
     const d = cal.desired([
       item({ id: 'jobs-2', due: '2027-01-05', contact: 'Dana', next: 'Ping her' }),
       item({ id: 'jobs-3', name: 'Old', due: '2026-11-01' }), item({ id: 'jobs-4', name: 'Gone', status: 'Rejected', due: '2027-01-06' }),
-      item({ id: 'hackathons-2', group: 'hackathons', name: 'AlphaHack', role: 'Alpha U, NC', starts: '2027-01-22', ends: '2027-01-24', due: '2027-01-03', link: 'https://a.example' }),
+      item({ id: 'hackathons-2', group: 'hackathons', name: 'AlphaHack', status: 'Not started', role: 'Alpha U, NC', starts: '2027-01-22', ends: '2027-01-24', due: '2027-01-03', link: 'https://a.example' }),
+      item({ id: 'hackathons-3', group: 'hackathons', name: 'Applied', status: 'Sent', starts: '2027-03-01', ends: '2027-03-01', due: '2027-01-03' }), // applied already: no apply-by entry
     ], today);
     assert.deepEqual(d.map((x) => [x.key, x.summary, x.start, x.end]), [
       ['jobs-2:follow', 'Follow up: Acme', '2027-01-05', '2027-01-06'],
       ['hackathons-2:event', 'Hackathon: AlphaHack', '2027-01-22', '2027-01-25'], // Google's end date is the day after the last day
-      ['hackathons-2:apply', 'Apply by: AlphaHack', '2027-01-03', '2027-01-04']]);
+      ['hackathons-2:apply', 'Apply by: AlphaHack', '2027-01-03', '2027-01-04'],
+      ['hackathons-3:event', 'Hackathon: Applied', '2027-03-01', '2027-03-02']]); // the event still counts after applying; its apply-by date does not
     assert.match(d[0].description, /Contact: Dana\nNext: Ping her/); assert.match(d[1].description, /Alpha U, NC\nhttps:\/\/a\.example/);
   });
 });
