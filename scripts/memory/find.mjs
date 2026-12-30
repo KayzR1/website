@@ -33,7 +33,9 @@ async function pipelineNames() {
 
 const rankSchema = { type: 'OBJECT', properties: { picks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, project: { type: 'STRING' }, reason: { type: 'STRING' } }, required: ['n', 'project', 'reason'] } } }, required: ['picks'] };
 const q = { type: 'OBJECT', properties: { value: { type: 'STRING' }, quote: { type: 'STRING' } } };
-const pageSchema = { type: 'OBJECT', properties: { deadline: q, standing: { type: 'OBJECT', properties: { list: { type: 'ARRAY', items: { type: 'STRING' } }, gradYears: { type: 'ARRAY', items: { type: 'INTEGER' } }, quote: { type: 'STRING' } } } } };
+const one = { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, deadline: q, standing: { type: 'OBJECT', properties: { list: { type: 'ARRAY', items: { type: 'STRING' } }, gradYears: { type: 'ARRAY', items: { type: 'INTEGER' } }, quote: { type: 'STRING' } } } }, required: ['n'] };
+const pagesSchema = { type: 'OBJECT', properties: { pages: { type: 'ARRAY', items: one } }, required: ['pages'] };
+const BUDGET_MS = 8 * 60 * 1000; // pages are read for at most this long in all
 const ask = async (prompt, schema, what) => (await generateJson({ models: cfg.geminiModels, prompt, schema, what, parse: (j) => replyJson(j) })).value;
 
 // -> the printed report as lines (and the final list), never any write
@@ -62,18 +64,27 @@ export async function run({ get = getText, fetchP = fetchPage, gemini = ask, nam
   say(`  Gemini picked ${picks.length}${drops.length ? `; rejected ${drops.length}: ${[...new Set(drops)].join('; ')}` : ''}`);
 
   say(); say('Reading each pick\'s own page:');
-  const final = [], dead = [];
+  const read = [], dead = [], began = Date.now();
   for (const p of picks) {
-    const x = p.item, page = await fetchP(x.link), text = page.html ? of.pageText(page.html) : '';
-    const label = `${x.kind === 'hackathon' ? 'Hackathon' : 'Internship'}: ${x.name}${x.role ? ` - ${x.role}` : ''}`;
+    const x = p.item, label = `${x.kind === 'hackathon' ? 'Hackathon' : 'Internship'}: ${x.name}${x.role ? ` - ${x.role}` : ''}`;
+    if (Date.now() - began > BUDGET_MS) { read.push({ ...p, label, page: { status: 'skipped' }, text: '', note: ' [not read: out of time]' }); continue; }
+    const page = await fetchP(x.link), text = page.html ? of.pageText(page.html) : '';
     if (page.status === 404 || page.status === 410) { dead.push(`${label} (link dead, HTTP ${page.status})`); continue; }
     if (text && of.CLOSED.test(text)) { dead.push(`${label} (the page says it is closed)`); continue; }
-    let facts = { deadline: 'not found', standing: 'not found', detail: '' };
-    if (text.length > 200) { try { facts = of.checkPage(await gemini(of.pagePrompt(text), pageSchema, 'page facts'), text, standing); } catch (e) { say(`  ! ${label}: could not read facts (${e.message})`); } }
-    const note = text.length > 200 ? '' : typeof page.status === 'number' && page.status < 300 ? ' [page has no readable text]' : ` [page ${page.status}; kept because the feed still lists it]`;
-    say(`  ${label}${note}`); say(`      deadline: ${facts.deadline}    class year: ${facts.standing}${facts.detail ? ` (${facts.detail})` : ''}`);
-    final.push({ ...p, facts, id: of.idOf(x) });
+    read.push({ ...p, label, page, text, html: page.html, note: text.length > 200 ? '' : typeof page.status === 'number' && page.status < 300 ? ' [page has no readable text]' : ` [page ${page.status}; kept because the feed still lists it]` });
   }
+  // one request for every readable page
+  const readable = read.filter((p) => p.text.length > 200); let facts = new Map(), problem = '';
+  if (readable.length) {
+    try { const r = await gemini(of.pagesPrompt(readable.map((p) => of.pageText(p.html, 3500))), pagesSchema, 'page facts'); for (const e of Array.isArray(r.pages) ? r.pages : []) if (Number.isInteger(e.n) && readable[e.n - 1] && !facts.has(e.n)) facts.set(e.n, e); }
+    catch (e) { problem = e.message || 'unknown'; }
+  }
+  const final = read.map((p) => {
+    const at = readable.indexOf(p) + 1, f = at && facts.has(at) ? of.checkPage(facts.get(at), p.text, standing) : { deadline: 'not found', standing: 'not found', detail: '' };
+    say(`  ${p.label}${p.note}`); say(`      deadline: ${f.deadline}    class year: ${f.standing}${f.detail ? ` (${f.detail})` : ''}`);
+    return { item: p.item, project: p.project, reason: p.reason, facts: f, id: of.idOf(p.item) };
+  });
+  if (problem) say(`  ! Gemini could not read the pages this time (${problem}), so every deadline and class year above says "not found".`);
   if (dead.length) { say(); say('Dropped after reading the page:'); for (const d of dead) say(`  - ${d}`); }
 
   const count = { internship: 0, hackathon: 0 }, list = [];

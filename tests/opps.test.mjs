@@ -150,7 +150,7 @@ describe('the dry run', () => {
       get: async (u) => (/mlh|MLH/.test(u) ? fs.readFileSync(new URL('./fixtures/mlh-sample.html', import.meta.url), 'utf8') : JSON.stringify(feed)),
       fetchP: async (u) => (/gone/.test(u) ? { status: 404, html: '' } : /beta/.test(u) ? page('Applications are closed for this role.') : /acme/.test(u) ? page('Apply by 2027-02-15 at the latest. Open to all students.') : { status: 403, html: '' }),
       gemini: async (prompt, schema, what) => { prompts.push(prompt); if (what === 'ranking') { calls.rank++; return { picks: [{ n: 1, project: 'Skylane', reason: 'Drones, like your 300 drone simulator.' }, { n: 2, project: '', reason: 'ML work.' }, { n: 3, project: '', reason: 'x' }, { n: 5, project: '', reason: 'A hackathon build.' }, { n: 77, project: '', reason: 'bad' }] }; }
-        calls.page++; return { deadline: { value: '2027-02-15', quote: 'Apply by 2027-02-15 at the latest' }, standing: { list: ['any'], gradYears: [], quote: 'Open to all students' } }; },
+        calls.page++; return { pages: [{ n: 1, deadline: { value: '2027-02-15', quote: 'Apply by 2027-02-15 at the latest' }, standing: { list: ['any'], gradYears: [], quote: 'Open to all students' } }, { n: 2, deadline: { value: '2027-03-01', quote: 'Not on this page' } }] }; },
       ...over } };
   };
   it('prints each filter\'s count and the final list, drops dead and closed pages, and shows "not found" where there is no quote', async () => {
@@ -158,12 +158,16 @@ describe('the dry run', () => {
     assert.match(text, /DRY RUN: nothing is written, saved or sent/); assert.match(text, /Internships: 4 in the feed/); assert.match(text, /1  company already in your Pipeline/); assert.match(text, /rejected 1: a number that is not in the list/);
     assert.match(text, /Gone Inc .*\(link dead, HTTP 404\)/s); assert.match(text, /Beta Labs .*\(the page says it is closed\)/s);
     assert.deepEqual(r.list.map((p) => p.item.name), ['Acme Robotics', 'Online Sample Hack'], 'a blocked page (403) keeps a listing the feed still shows');
-    assert.match(text, /deadline: 2027-02-15 {3}class year: open to 2031 grads/); assert.match(text, /\[page 403; kept because the feed still lists it\]/); assert.equal(calls.rank, 1);
+    assert.match(text, /deadline: 2027-02-15 {3}class year: open to 2031 grads/); assert.match(text, /\[page 403; kept because the feed still lists it\]/); assert.equal(calls.rank, 1); assert.equal(calls.page, 1, 'one request for all the pages');
   });
   it('sends Gemini only listings, public project text and page text; the list is capped at 8 in all and 4 of a kind', async () => {
     const { prompts, deps: d } = deps(); await run(d); assert.ok(prompts.every((p) => !/kartu|gmail|contact|PIPELINE|follow up/i.test(p)));
     const many = Array.from({ length: 9 }, (_, i) => sim({ company_name: `Co ${i}`, url: `https://jobs.co${i}.example/x` })); const r = await run(deps({ get: async (u) => (/mlh|MLH/.test(u) ? '' : JSON.stringify(many)), fetchP: async () => page('Fine.'), gemini: async (p, s, what) => (what === 'ranking' ? { picks: many.map((_, i) => ({ n: i + 1, project: '', reason: 'ok' })) } : {}) }).deps);
     assert.equal(r.list.length, 4, 'at most 4 internships, because the ranking asks for 12 and the cap is 4 of one kind');
+  });
+  it('if Gemini cannot read the pages, every fact says "not found" and says why, and the list still prints', async () => {
+    const { lines, deps: d } = deps({ gemini: async (p, s, what) => { if (what === 'ranking') return { picks: [{ n: 1, project: '', reason: 'ok' }] }; throw new Error('Gemini gave no page facts'); } });
+    const r = await run(d); assert.equal(r.list.length, 1); assert.match(lines.join('\n'), /Gemini could not read the pages this time .*"not found"/); assert.equal(r.list[0].facts.deadline, 'not found');
   });
   it('one source down does not stop the other; both down is an error; a Gemini failure is an error, not a made-up list', async () => {
     const { lines, deps: d } = deps({ get: async (u) => { if (/mlh|MLH/.test(u)) throw new Error('down'); return JSON.stringify(feed); } }); await run(d); assert.match(lines.join('\n'), /COULD NOT READ: MLH/);
