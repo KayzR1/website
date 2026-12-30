@@ -17,9 +17,9 @@ describe('ideas-format', () => {
   });
   it('refuses anything odd: no title, long text, markup, unknown status, bad id or date, duplicates, too many, bad JSON', () => {
     const ok = { title: 'x', note: '', status: 'idea' };
-    for (const bad of [{ ...ok, title: ' ' }, { ...ok, title: 'x'.repeat(ideas.LIMITS.title + 1) }, { ...ok, note: 'x'.repeat(ideas.LIMITS.note + 1) }, { ...ok, title: '<b>x</b>' }, { ...ok, status: 'maybe' }, { ...ok, id: 'idea-zz' }, { ...ok, id: 'idea-aaaaaaaa', added: 'yesterday' }, { ...ok, note: 5 }, null]) assert.throws(() => ideas.clean([bad]), ideas.IdeaError);
-    assert.throws(() => ideas.clean([{ ...ok, id: 'idea-aaaaaaaa' }, { ...ok, id: 'idea-aaaaaaaa' }]), ideas.IdeaError);
-    assert.throws(() => ideas.clean(Array.from({ length: ideas.LIMITS.items + 1 }, () => ok)), ideas.IdeaError); assert.throws(() => ideas.clean('no'), ideas.IdeaError); assert.throws(() => ideas.parse('{nope'), ideas.IdeaError);
+    for (const bad of [{ ...ok, title: ' ' }, { ...ok, title: 'x'.repeat(ideas.LIMITS.title + 1) }, { ...ok, note: 'x'.repeat(ideas.LIMITS.note + 1) }, { ...ok, title: '<b>x</b>' }, { ...ok, status: 'maybe' }, { ...ok, id: 'idea-zz' }, { ...ok, id: 'idea-aaaaaaaa', added: 'yesterday' }, { ...ok, note: 5 }, null]) assert.throws(() => ideas.clean([bad]), ideas.Invalid);
+    assert.throws(() => ideas.clean([{ ...ok, id: 'idea-aaaaaaaa' }, { ...ok, id: 'idea-aaaaaaaa' }]), ideas.Invalid);
+    assert.throws(() => ideas.clean(Array.from({ length: ideas.LIMITS.items + 1 }, () => ok)), ideas.Invalid); assert.throws(() => ideas.clean('no'), ideas.Invalid); assert.throws(() => ideas.parse('{nope'), ideas.Invalid);
   });
 });
 

@@ -8,8 +8,8 @@ const STATUSES = ['idea', 'building', 'parked', 'done'];
 const LIMITS = { items: 200, title: 100, note: 1000 };
 const ID = /^idea-[0-9a-f]{8}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-class IdeaError extends Error {}
-const bad = (m) => { throw new IdeaError(m); };
+class Invalid extends Error {}
+const bad = (m) => { throw new Invalid(m); };
 const text = (v, max, label, empty) => {
   if (typeof v !== 'string') bad(`${label} must be text.`);
   const t = v.normalize('NFC').replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -36,4 +36,4 @@ function clean(list) {
 function parse(raw) { let d; try { d = JSON.parse(raw); } catch { bad('ideas.json is not valid JSON.'); } if (!d || typeof d !== 'object') bad('ideas.json has no ideas list.'); return clean(d.ideas); }
 const serialize = (items) => `${JSON.stringify({ ideas: clean(items) }, null, 2)}\n`;
 
-module.exports = { STATUSES, LIMITS, IdeaError, clean, parse, serialize };
+module.exports = { STATUSES, LIMITS, Invalid, clean, parse, serialize };
