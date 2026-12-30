@@ -58,6 +58,17 @@ describe('better than exact words', () => {
   });
 });
 
+describe('narrowing', () => {
+  it('searches only one kind of thing, or only what is dated within the period', async () => {
+    const day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+    seedMonth('2026-12', [E({ title: 'Skylane grid today', date: day(2) }), E({ title: 'Skylane grid long ago', date: day(200) })]);
+    const get = async (q) => (await api(site, jar, `/api/search?q=${q}`)).json();
+    assert.deepEqual((await get('skylane&kind=entry')).results.map((x) => x.kind), ['entry', 'entry']); assert.ok((await get('skylane&kind=project')).results.every((x) => x.kind === 'project') && (await get('skylane&kind=project')).results.length);
+    assert.deepEqual((await get('skylane&days=30&kind=entry')).results.map((x) => x.title), ['Skylane grid today']); assert.deepEqual((await get('skylane&days=365&kind=entry')).results.length, 2);
+    for (const bad of ['kind=x', 'days=7', 'kind=entry%27']) assert.equal((await api(site, jar, `/api/search?q=skylane&${bad}`)).status, 400);
+  });
+});
+
 describe('finding by meaning', () => {
   const { embeddingDims } = require('../scripts/config.json'); let gem, calls, behave;
   const one = (...hot) => { const v = new Array(embeddingDims).fill(0.0); hot.forEach(([i, x]) => { v[i] = x; }); return v; };

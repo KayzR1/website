@@ -61,6 +61,7 @@ const pick = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : null)
 // b: { op: 'add', group, fields } | { op: 'update', id, was, fields } | { op: 'delete', id, was }. Re-reads the sheet first, writes only the
 // cells that change, and refuses if the row is no longer the one you were looking at.
 async function change(c, b) {
+  forget();
   const now = await read(c);
   const writes = [];
   if (b.op === 'add') {
@@ -88,9 +89,14 @@ async function change(c, b) {
 }
 
 // The rows as pieces of memory for Search, Ask and the map. Never an error: with no sheet, or no answer from Google, there are none.
+// Remembered for half a minute while this server instance is warm: typing in Search asks for them again and again, and Google need not be asked each time.
+// The Pipeline tab itself always reads the sheet fresh, and a change made here forgets what is remembered.
+const TTL = 30000; let kept = null;
 async function pieces(c) {
   if (setup(c).length) return [];
-  try { return (await read(c)).items.map(pf.piece); } catch { return []; }
+  if (kept && kept.id === c.sheetId && Date.now() - kept.at < TTL) return kept.items;
+  try { const items = (await read(c)).items.map(pf.piece); kept = { id: c.sheetId, at: Date.now(), items }; return items; } catch { return []; }
 }
+const forget = () => { kept = null; };
 
-module.exports = { setup, read, change, pieces };
+module.exports = { setup, read, change, pieces, forget };

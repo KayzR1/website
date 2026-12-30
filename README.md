@@ -48,7 +48,7 @@ Each run, `scripts/memory/weekly.mjs` looks at the last four finished weeks (Mon
 
 ### Search
 
-The box at the top of the Log tab searches everything you have: all months of log entries, your notes and your public project descriptions (`/api/search`, read only, owner only). It matches in two ways and merges the two lists by rank (`api/_lib/search-engine.js`). **Words:** MiniSearch (the site's only package) forgives typos and half-typed words, puts pieces with every word first and, if none has them all, shows the ones with some; a title counts for more than the text. **Meaning:** the question is embedded by Gemini and compared with the same vectors as the map and Ask, so "drone crash" finds "grid collision check"; those hits are tagged "related" when no word matched. Your Pipeline rows are searched both ways too (embedded when asked, remembered while the server is warm). With no key, no vectors or a slow model (over four seconds) it is the words alone. Deleted entries and hidden projects never show. Clicking a log hit opens its month.
+The box at the top of the Log tab searches everything you have: all months of log entries, your notes and your public project descriptions (`/api/search`, read only, owner only). It matches in two ways and merges the two lists by rank (`api/_lib/search-engine.js`). **Words:** MiniSearch (the site's only package) forgives typos and half-typed words, puts pieces with every word first and, if none has them all, shows the ones with some; a title counts for more than the text. **Meaning:** the question is embedded by Gemini and compared with the same vectors as the map and Ask, so "drone crash" finds "grid collision check"; those hits are tagged "related" when no word matched. Your Pipeline rows are searched both ways too (embedded when asked, remembered while the server is warm). With no key, no vectors or a slow model (over four seconds) it is the words alone. Two small menus narrow it to one kind (Log, Notes, Projects, Pipeline) or to the past month, three months or year. Deleted entries and hidden projects never show. Clicking a log hit opens its month.
 
 ### The map of connections
 
@@ -93,3 +93,10 @@ Once you have answered a story, the next run (or **Write draft** on the card) ru
 ### A picture for the post
 
 After drafting, `scripts/memory/shots.mjs` opens the project's `live` link from `projects.json` in headless Chrome (already on the GitHub runner, no new dependency; no login, no cookies, a 1200x630 window), saves a JPEG into `memory/images/<story id>.jpg` in the private drafts repo, and the draft card shows it with a **Download image** link. Only the live links in `projects.json` are ever opened, never a hidden project's, and only `https`. The picture is checked like any note picture (plain JPEG or PNG, no metadata, under 900 KB); a failed or blank page just means no picture, and the run still passes. `/api/posts?image=<story id>` serves it to you only.
+
+### Ease of life
+
+- **Ask remembers the conversation.** The last three questions and answers go along with each new question, so "and the one before that?" works; they are only context, and facts still come from your sources. "New conversation" clears it. Nothing is stored.
+- **Quick capture.** Long-press the Cortex icon for "Add to log" and "Pipeline", and share a link or text from any app to Cortex: it lands in today's log with the cursor in the box (`/admin?capture=1`, or `?title=&text=&url=` from the Share menu; installed app only).
+- **Notifications open the right place.** A follow-up opens its Pipeline list, a deadline or hackathon the Hackathons list, the log reminder the daily log, a post story the Posts tab (`go` in the push message, checked against a strict pattern, never an address).
+- **Pipeline rows are remembered for 30 seconds** for Search, Ask and the map; the Pipeline tab always reads the sheet fresh, and a change made in Cortex forgets them.

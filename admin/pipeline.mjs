@@ -16,11 +16,11 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
   // One line for the start-of-day brief.
   const comingLine = (e) => h('li', {}, h('strong', {}, KIND[e.kind]), ` ${e.name}${e.contact ? ` (${e.contact})` : ''}`, h('span', { class: `meta${e.overdue ? ' overdue' : ''}` }, ` · ${short(e.date)}${e.overdue ? ' · overdue' : ''}`));
 
-  async function show() {
+  async function show(view) {
     pl = null; main.replaceChildren(sectionTabs('pipeline'), h('p', { class: 'meta' }, 'Loading…'));
     let r; try { r = await request('/api/projects?pipeline=1'); } catch (e) { return main.replaceChildren(sectionTabs('pipeline'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: show }, 'Try again')); }
     if (r.pipeline.setup) return main.replaceChildren(sectionTabs('pipeline'), h('p', { class: 'lead' }, `Not connected. Missing in Vercel: ${r.pipeline.setup.join(', ')}.`));
-    pl = { d: r.pipeline, view: 'jobs', month: today().slice(0, 7), day: null }; draw();
+    pl = { d: r.pipeline, view: GROUP_LABEL[view] ? view : 'jobs', month: today().slice(0, 7), day: null }; draw();
   }
   const send = (body, ok) => act(async () => { clearNotices(); const r = await request('/api/projects', { action: 'pipeline', ...body }); pl.d = r.pipeline; draw(); if (ok) notice('ok', ok); });
 
@@ -110,7 +110,7 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
   function draw() {
     const open = main.querySelector('#pipe-add')?.open;
     main.replaceChildren(sectionTabs('pipeline'),
-      h('div', { class: 'bar' }, h('h1', {}, 'Pipeline'), h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: show }, 'Refresh'))),
+      h('div', { class: 'bar' }, h('h1', {}, 'Pipeline'), h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => show(pl.view) }, 'Refresh'))),
       h('nav', { class: 'subtabs', 'aria-label': 'Pipeline' }, [...Object.keys(GROUP_LABEL), 'calendar'].map((v) => h('button', { type: 'button', 'aria-current': pl.view === v ? 'page' : null, onclick: () => { pl.view = v; draw(); } }, v === 'calendar' ? 'Calendar' : GROUP_LABEL[v]))),
       ...(pl.view === 'calendar' ? calendar() : list(pl.view)).filter(Boolean)); // replaceChildren would print a bare null
     const add = main.querySelector('#pipe-add'); if (open && add) add.open = true;

@@ -167,14 +167,14 @@ async function showList() {
 }
 const sectionTabs = (active) => h('nav', { class: 'sections', 'aria-label': 'Sections' },
   ['Notes', 'Projects', 'Home', 'Log', 'Posts', 'Pipeline'].map((name) => h('button', { type: 'button', 'aria-current': active === name.toLowerCase() ? 'page' : null, onclick: () => goSection(name.toLowerCase()) }, name)));
-async function goSection(name) {
+async function goSection(name, view) {
   if (ed && !(await leaveEditor())) return;
   if (pjDirty() && !(await confirmBox('You have unsaved project changes. Leave and lose them?', 'Discard changes'))) return;
   if (homeDirty() && !(await confirmBox('You have unsaved home page changes. Leave and lose them?', 'Discard changes'))) return;
   if (logDirty() && !(await confirmBox('You have an unsaved daily log. Leave and lose it?', 'Discard it'))) return;
   if (postsDirty() && !(await confirmBox('You have unsaved answers on Posts. Leave and lose them?', 'Discard them'))) return;
   pj = null; home = null; log = null; posts = null; refreshButtons = () => {}; clearRescuePj(); clearRescueHome(); clearRescueLog(); clearRescuePosts();
-  return name === 'notes' ? showList() : name === 'projects' ? showProjects() : name === 'home' ? showHome() : name === 'log' ? showLog() : name === 'pipeline' ? pipeline.show() : showPosts();
+  return name === 'notes' ? showList() : name === 'projects' ? showProjects() : name === 'home' ? showHome() : name === 'log' ? showLog() : name === 'pipeline' ? pipeline.show(view) : showPosts();
 }
 function ideaBox(taken) {
   const input = h('input', { type: 'text', id: 'idea', maxlength: 120, autocomplete: 'off', enterkeyhint: 'done', placeholder: 'A line to remember' });
@@ -675,32 +675,45 @@ function drawLog() {
 function searchBox() {
   const out = h('div', { class: 'search-results', id: 'search-results', 'aria-live': 'polite' });
   const input = h('input', { type: 'search', id: 'search-q', maxlength: 80, 'aria-label': 'Search your memory, notes and projects', placeholder: 'Search' });
+  const sel = (id, label, options) => h('select', { id, 'aria-label': label, onchange: () => { clearTimeout(input._t); go(); } }, options.map(([v, t]) => h('option', { value: v }, t)));
+  const kindSel = sel('search-kind', 'What to search', [['', 'Everything'], ['entry', 'Log'], ['note', 'Notes'], ['project', 'Projects'], ['pipeline', 'Pipeline']]);
+  const daysSel = sel('search-days', 'How far back', [['', 'Any time'], ['30', 'Past month'], ['90', 'Past 3 months'], ['365', 'Past year']]);
   let n = 0;
   const go = async () => {
     const q = input.value.trim(); if (!q) { out.replaceChildren(); return; }
     const mine = ++n; out.replaceChildren(h('p', { class: 'meta' }, 'Searching…'));
-    let d; try { d = await request(`/api/search?q=${encodeURIComponent(q)}`); } catch (e) { if (mine === n) out.replaceChildren(h('p', { class: 'meta' }, e.message)); return; }
+    let d; try { d = await request(`/api/search?q=${encodeURIComponent(q)}${kindSel.value ? `&kind=${kindSel.value}` : ''}${daysSel.value ? `&days=${daysSel.value}` : ''}`); } catch (e) { if (mine === n) out.replaceChildren(h('p', { class: 'meta' }, e.message)); return; }
     if (mine !== n) return;
     const KIND = { entry: 'Log', note: 'Note', project: 'Project', pipeline: 'Pipeline' };
     out.replaceChildren(d.results.length ? h('ul', { class: 'hits' }, d.results.map((r) => h('li', { class: 'hit' },
       h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, r.kind === 'entry' ? TYPE_LABEL[r.type] : KIND[r.kind]), r.match === 'meaning' ? h('span', { class: 'meta' }, 'related') : null, r.date ? h('span', { class: 'meta' }, r.date.length === 10 ? prettyDate(r.date) : r.date) : null, r.repo ? h('span', { class: 'meta' }, r.repo.split('/')[1]) : null),
       r.kind === 'entry' ? h('button', { class: 'linklike', type: 'button', onclick: async () => { if (await leaveDraft()) showLog(r.date.slice(0, 7)); } }, r.title) : h('p', { class: 'entry-title' }, r.title),
-      h('p', { class: 'meta hit-snippet' }, r.snippet), h('button', { class: 'linklike', type: 'button', onclick: () => showOnMap(r.kind, r.id) }, 'On the map')))) : h('p', { class: 'meta' }, 'Nothing found. Every word has to appear, so try fewer words.'));
+      h('p', { class: 'meta hit-snippet' }, r.snippet), h('button', { class: 'linklike', type: 'button', onclick: () => showOnMap(r.kind, r.id) }, 'On the map')))) : h('p', { class: 'meta' }, 'Nothing found.'));
   };
   input.addEventListener('input', () => { clearTimeout(input._t); input._t = setTimeout(go, 300); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(input._t); go(); } });
   const aq = h('input', { type: 'text', id: 'ask-q', maxlength: 300, 'aria-label': 'Ask your memory a question', placeholder: 'Ask a question' });
   const aout = h('div', { class: 'ask-answer', id: 'ask-answer', 'aria-live': 'polite' });
+  let turns = []; // this conversation: what was asked and answered, newest last; the last three go along with each question
+  const SRC_KIND = { entry: 'Log', note: 'Note', project: 'Project', pipeline: 'Pipeline' };
+  const drawAsk = (problem) => {
+    const parts = turns.flatMap((t) => [
+      h('p', { class: 'meta ask-q' }, t.q), h('p', { class: 'ask-text' }, t.a),
+      t.sources.length ? h('ul', { class: 'ask-sources' }, t.sources.map((x) => h('li', { class: 'meta' }, `[${x.n}] ${SRC_KIND[x.kind]}${x.date ? ` · ${x.date.length === 10 ? prettyDate(x.date) : x.date}` : ''} · ${x.title} `, h('button', { class: 'linklike', type: 'button', onclick: () => showOnMap(x.kind, x.id) }, 'On the map')))) : null]);
+    if (problem) parts.push(h('p', { class: 'meta' }, problem));
+    if (turns.length) parts.push(h('button', { class: 'linklike', type: 'button', id: 'ask-new', onclick: () => { turns = []; drawAsk(); aq.focus(); } }, 'New conversation'));
+    aout.replaceChildren(...parts.filter(Boolean));
+  };
   const askBtn = h('button', { class: 'btn', type: 'button', id: 'ask-go', onclick: async () => {
     const question = aq.value.trim(); if (question.length < 3 || askBtn.disabled) return;
-    askBtn.disabled = true; askBtn.textContent = 'Thinking…'; aout.replaceChildren();
+    askBtn.disabled = true; askBtn.textContent = 'Thinking…';
     try {
-      const d = await request('/api/ask', { question });
-      aout.replaceChildren(h('p', { class: 'ask-text' }, d.answer), d.sources.length ? h('ul', { class: 'ask-sources' }, d.sources.map((x) => h('li', { class: 'meta' }, `[${x.n}] ${{ entry: 'Log', note: 'Note', project: 'Project', pipeline: 'Pipeline' }[x.kind]}${x.date ? ` · ${x.date.length === 10 ? prettyDate(x.date) : x.date}` : ''} · ${x.title} `, h('button', { class: 'linklike', type: 'button', onclick: () => showOnMap(x.kind, x.id) }, 'On the map')))) : null);
-    } catch (e) { aout.replaceChildren(h('p', { class: 'meta' }, e.message)); } finally { if (askBtn.isConnected) { askBtn.disabled = false; askBtn.textContent = 'Ask'; } }
+      const d = await request('/api/ask', { question, history: turns.slice(-3).map((t) => ({ q: t.q, a: t.a })) });
+      turns.push({ q: question, a: d.answer, sources: d.sources }); aq.value = ''; drawAsk();
+    } catch (e) { drawAsk(e.message); } finally { if (askBtn.isConnected) { askBtn.disabled = false; askBtn.textContent = 'Ask'; } }
   } }, 'Ask');
   aq.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); askBtn.click(); } });
-  return h('section', { class: 'search' }, input, out, h('div', { class: 'row ask-row' }, aq, askBtn), aout, mapSection());
+  return h('section', { class: 'search' }, input, h('div', { class: 'search-filters' }, kindSel, daysSel), out, h('div', { class: 'row ask-row' }, aq, askBtn), aout, mapSection());
 }
 /* ---------- the map: how everything connects ---------- */
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -1128,6 +1141,16 @@ $('#signout').addEventListener('click', async () => {
 });
 
 /* ---------- start ---------- */
+// Where a link, a notification or the Share menu sends you: go is a section ("posts", "pipeline", "pipeline:hackathons") or "capture", the daily log with the cursor in it
+async function launch(go, shared) {
+  const [section, view] = String(go).split(':');
+  if (section === 'capture') {
+    await goSection('log'); const box = $('#log-text'); if (!box || !log) return;
+    if (shared) { log.draft.text = log.draft.text ? `${log.draft.text}\n\n${shared}` : shared; box.value = log.draft.text; box.dispatchEvent(new Event('input')); }
+    box.focus(); box.setSelectionRange(box.value.length, box.value.length); return;
+  }
+  if (['notes', 'projects', 'home', 'log', 'posts', 'pipeline'].includes(section)) return goSection(section, view);
+}
 (async function boot() {
   try {
     const me = await request('/api/notes?op=me');
@@ -1155,4 +1178,7 @@ $('#signout').addEventListener('click', async () => {
       if (pj) { pj.sha = pr.sha; pj.list = pr.list; pj.open = new Set(pr.list.filter((p) => p.new).map((p) => p.slug)); drawProjects(); notice('warn', 'Your unsaved project edits from before were restored. Save them to keep them.'); }
     }
   } catch { /* ignore */ }
+  const q = new URLSearchParams(location.search), shared = [q.get('title'), q.get('text'), q.get('url')].filter(Boolean).join('\n').slice(0, 2000);
+  if (q.has('go') || q.has('capture') || shared) { history.replaceState(null, '', '/admin'); await launch(q.get('go') || 'capture', shared); }
+  if ('serviceWorker' in navigator) { navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && typeof e.data.go === 'string') launch(e.data.go, ''); }); if (navigator.serviceWorker.startMessages) navigator.serviceWorker.startMessages(); } // a tap on a notification while Cortex is open
 })();

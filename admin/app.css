@@ -290,3 +290,6 @@ select { font:inherit; font-size:1rem; color:var(--ink); background:#fbf9f4; bor
 .cal-pick h3, .cal-up h3 { margin:0 0 6px; font-size:1rem; }
 .cal-pick ul, .cal-up ul { margin:0; padding-left:1.1em; } .cal-pick li, .cal-up li { margin:.25em 0; }
 .clash-note { color:var(--accent); }
+.ask-q { margin:1em 0 0; font-weight:600; }
+.search-filters { display:flex; gap:8px; flex-wrap:wrap; margin:6px 0; }
+.search-filters select { min-height:44px; }

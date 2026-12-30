@@ -23,19 +23,20 @@ const read = (f) => { try { return fs.readFileSync(path.join(dirOf(), f), 'utf8'
 const write = (f, t) => { fs.mkdirSync(dirOf(), { recursive: true }); fs.writeFileSync(path.join(dirOf(), f), t); };
 const shift = (d, n) => pf.addDays(d, n);
 const hourIn = (tz, d) => Number(new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' }).format(d));
+const place = (id) => `pipeline:${id.split('-')[0]}`; // jobs-2 -> the Jobs list, hackathons-3 -> the Hackathons list
 const when = (date, today) => (date === today ? 'today' : date === shift(today, 1) ? 'tomorrow' : date < today ? `${Math.round((Date.parse(today) - Date.parse(date)) / 864e5)} days ago` : date);
 
 // everything that could be sent now: [{ key, title, body }]
 export async function due({ today, hour, items, entries, candidates }) {
   const out = [];
   for (const e of pf.events(items || [])) {
-    if (e.kind === 'followup' && e.date <= today && e.date >= shift(today, -7)) out.push({ key: `followup:${e.id}:${e.date}`, title: 'Follow up', body: `Follow up with ${e.name} (${e.date === today ? 'due today' : `was due ${when(e.date, today)}`})` });
-    else if (e.kind === 'deadline' && (e.date === today || e.date === shift(today, 1))) out.push({ key: `deadline:${e.id}:${e.date}`, title: 'Deadline', body: `${e.name}: apply by ${when(e.date, today)}` });
-    else if (e.kind === 'hackathon' && e.day === 1 && (e.date === today || e.date === shift(today, 1))) out.push({ key: `hackathon:${e.id}:${e.date}`, title: 'Hackathon', body: `${e.name} starts ${when(e.date, today)}` });
+    if (e.kind === 'followup' && e.date <= today && e.date >= shift(today, -7)) out.push({ key: `followup:${e.id}:${e.date}`, title: 'Follow up', go: place(e.id), body: `Follow up with ${e.name} (${e.date === today ? 'due today' : `was due ${when(e.date, today)}`})` });
+    else if (e.kind === 'deadline' && (e.date === today || e.date === shift(today, 1))) out.push({ key: `deadline:${e.id}:${e.date}`, title: 'Deadline', go: place(e.id), body: `${e.name}: apply by ${when(e.date, today)}` });
+    else if (e.kind === 'hackathon' && e.day === 1 && (e.date === today || e.date === shift(today, 1))) out.push({ key: `hackathon:${e.id}:${e.date}`, title: 'Hackathon', go: place(e.id), body: `${e.name} starts ${when(e.date, today)}` });
   }
   const yesterday = shift(today, -1), logged = (d) => entries.some((e) => !e.deleted && e.type === 'daily' && e.date === d);
-  if (hour >= 9 && !logged(yesterday) && [2, 3, 4, 5, 6, 7].some((n) => logged(shift(today, -n)))) out.push({ key: `log:${yesterday}`, title: 'Daily log', body: "You didn't write yesterday's log." }); // only while you are in the habit
-  for (const c of candidates.filter((x) => x.status === 'new')) out.push({ key: `draft:${c.id}`, title: 'Post story', body: `Waiting for your answer: ${c.title}` });
+  if (hour >= 9 && !logged(yesterday) && [2, 3, 4, 5, 6, 7].some((n) => logged(shift(today, -n)))) out.push({ key: `log:${yesterday}`, title: 'Daily log', go: 'capture', body: "You didn't write yesterday's log." }); // only while you are in the habit
+  for (const c of candidates.filter((x) => x.status === 'new')) out.push({ key: `draft:${c.id}`, title: 'Post story', go: 'posts', body: `Waiting for your answer: ${c.title}` });
   return out; // the title is the kind of thing, because the phone already adds "from Cortex"
 }
 
@@ -65,7 +66,7 @@ export async function send() {
   if (!keys.publicKey || !keys.privateKey) throw new Error('PUSH_PUBLIC_KEY and PUSH_PRIVATE_KEY are not set as secrets.');
   let devices = pushf.parse(read('push.json')); const gone = new Set(); let ok = 0;
   for (const m of msgs) for (const d of devices) {
-    const r = await wp.send(d, JSON.stringify({ title: m.title, body: m.body, tag: m.key }), keys);
+    const r = await wp.send(d, JSON.stringify({ title: m.title, body: m.body, tag: m.key, go: m.go }), keys);
     if (r === 'sent') ok++; else if (r === 'gone') gone.add(d.endpoint); else console.log('::warning::A notification could not be delivered to one phone.');
   }
   console.log(`Sent ${ok} message(s).`);

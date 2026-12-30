@@ -51,6 +51,21 @@ describe('asking', () => {
   });
 });
 
+describe('a conversation', () => {
+  const askWith = async (question, history) => { const r = await api(site, jar, '/api/ask', { question, history }); return { status: r.status, body: await r.json() }; };
+  it('sends the last turns as context for "that one", labelled as earlier talk, and still takes facts from the sources only', async () => {
+    seedMonth('2026-12', [E({ title: 'Grid collision check in Skylane', facts: ['300 drones'] })]);
+    const r = await askWith('and how many drones?', [{ q: 'What did I change in Skylane?', a: 'You moved it to a grid [1].' }]); assert.equal(r.status, 200);
+    const t = prompts[0].text; assert.match(t, /EARLIER IN THIS CONVERSATION/); assert.match(t, /Q: What did I change in Skylane\?\nA: You moved it to a grid/); assert.match(t, /QUESTION: and how many drones\?/); assert.ok(t.indexOf('EARLIER IN THIS CONVERSATION') > t.indexOf('SOURCES'));
+    prompts = []; await ask('plain question'); assert.doesNotMatch(prompts[0].text, /EARLIER IN THIS CONVERSATION/);
+  });
+  it('cleans the history, drops empty turns, and refuses more than three or a wrong shape', async () => {
+    seedMonth('2026-12', [E({ title: 'Something' })]);
+    await askWith('and then?', [{ q: 'A <b>q</b>', a: 'An\u0000 answer' }, { q: '', a: 'x' }, null]); assert.doesNotMatch(prompts[0].text, /<b>|\u0000/); assert.equal((prompts[0].text.match(/^Q: /gm) || []).length, 1);
+    for (const h of ['x', {}, [1, 2, 3, 4].map(() => ({ q: 'a', a: 'b' }))]) assert.equal((await askWith('and then?', h)).status, 400);
+  });
+});
+
 describe('failures and guards', () => {
   it('a Gemini outage gives a plain message; a rejected key says so; garbage replies are refused', async () => {
     behave = () => ({ status: 503, body: {} }); let r = await ask('skylane'); assert.equal(r.status, 502); assert.equal(r.body.error, 'gemini'); assert.equal(prompts.length, 2); // both models tried

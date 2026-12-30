@@ -67,7 +67,7 @@ describe('the pipeline endpoint', () => {
   const cell = (tab, col, row) => sheets.grids.get(tab)[row - 1][col];
   before(async () => { mock = await startMock(); sheets = await startSheets(); site = await startSite(mock, { buildDelayMs: 10 }); });
   after(async () => { await site.close(); await mock.close(); await sheets.close(); for (const k of ['ADMIN_GOOGLE_API', 'ADMIN_GOOGLE_TOKEN', 'GOOGLE_SERVICE_ACCOUNT_JSON', 'PIPELINE_SHEET_ID']) delete process.env[k]; });
-  beforeEach(async () => { sheets.reset(); sheets.env(); jar = (await signIn(site, mock)).jar; });
+  beforeEach(async () => { require('../api/_lib/pipeline-sheet.js').forget(); sheets.reset(); sheets.env(); jar = (await signIn(site, mock)).jar; });
 
   it('says what is missing when the sheet is not connected, and changes nothing', async () => {
     delete process.env.GOOGLE_SERVICE_ACCOUNT_JSON; delete process.env.PIPELINE_SHEET_ID;
@@ -133,7 +133,13 @@ describe('the pipeline endpoint', () => {
     assert.ok((await find('alphahack')).some((r) => r.kind === 'pipeline' && r.id === 'hackathons-2'), 'a hackathon row');
     const g = await (await api(site, jar, '/api/links')).json(); const node = g.nodes.find((n) => n.kind === 'pipeline' && n.id === 'jobs-3');
     assert.ok(node, 'a node on the map'); assert.equal(node.label, 'Birch Labs');
-    sheets.deny = true; assert.equal((await find('drones')).filter((r) => r.kind === 'pipeline').length, 0); assert.equal((await api(site, jar, '/api/links')).status, 200);
+    require('../api/_lib/pipeline-sheet.js').forget(); sheets.deny = true; assert.equal((await find('drones')).filter((r) => r.kind === 'pipeline').length, 0); assert.equal((await api(site, jar, '/api/links')).status, 200);
     sheets.deny = false; delete process.env.PIPELINE_SHEET_ID; assert.equal((await find('drones')).filter((r) => r.kind === 'pipeline').length, 0);
+  });
+  it('remembers the rows for Search for half a minute, and a change made in Cortex or an outage never serves stale or broken ones', async () => {
+    const find = async (q) => (await (await api(site, jar, `/api/search?q=${encodeURIComponent(q)}`)).json()).results.filter((r) => r.kind === 'pipeline');
+    await find('drones'); const reads = sheets.tokens; sheets.grids.get('Internships and jobs')[2][1] = 'Undergrad research, lasers'; await find('drones'); await find('drones');
+    assert.equal(sheets.tokens, reads, 'no second look at Google within half a minute'); assert.equal((await find('lasers')).length, 0, 'the remembered rows');
+    assert.equal((await change({ op: 'update', id: 'jobs-3', was: 'Birch Labs', fields: { next: 'Call back' } })).status, 200); assert.equal((await find('lasers')).length, 1, 'a change made here forgets them');
   });
 });

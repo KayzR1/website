@@ -103,6 +103,7 @@ describe('the notify script', () => {
       entries: [E({ id: 'd:1', date: '2026-12-13' })], candidates: [{ id: 'cand-1', status: 'new', title: 'Skylane at 300 drones' }, { id: 'cand-2', status: 'drafted', title: 'x' }] });
     const body = (k) => m.filter((x) => x.key.startsWith(k)).map((x) => x.body);
     assert.deepEqual(body('followup'), ['Follow up with Acme (due today)']); assert.deepEqual(body('deadline'), ['AlphaHack: apply by tomorrow']); assert.deepEqual(body('hackathon'), ['AlphaHack starts tomorrow']);
+    assert.deepEqual(Object.fromEntries(m.map((x) => [x.key.split(':')[0], x.go])), { followup: 'pipeline:jobs', deadline: 'pipeline:hackathons', hackathon: 'pipeline:hackathons', log: 'capture', draft: 'posts' }, 'each message knows where to take you');
     assert.deepEqual([...new Set(m.map((x) => x.title))].sort(), ['Daily log', 'Deadline', 'Follow up', 'Hackathon', 'Post story'], 'the title says what kind: the phone adds "from Cortex" itself');
     assert.deepEqual(body('log'), ["You didn't write yesterday's log."]); assert.deepEqual(body('draft'), ['Waiting for your answer: Skylane at 300 drones']);
     assert.equal((await due({ today, hour: 8, items: [], entries: [E({ date: '2026-12-13' })], candidates: [] })).filter((x) => x.key.startsWith('log')).length, 0, 'not before nine');
@@ -125,7 +126,7 @@ describe('the notify script', () => {
       const { plan, send } = await ns; env(); await plan(); const msgs = read('plan.json'); assert.deepEqual(msgs.map((m) => m.key), ['draft:cand-2026-12-10-ab12']);
       assert.deepEqual(Object.keys(read('memory/notified.json')), ['draft:cand-2026-12-10-ab12']);
       await send(); assert.equal(calls.length, 1); assert.equal(calls[0].url, p.sub.endpoint);
-      const got = JSON.parse(wp.decrypt(calls[0].o.body, { privateKey: p.privateKey, ...p.sub.keys })); assert.deepEqual(got, { title: 'Post story', body: 'Waiting for your answer: Skylane at 300 drones', tag: 'draft:cand-2026-12-10-ab12' });
+      const got = JSON.parse(wp.decrypt(calls[0].o.body, { privateKey: p.privateKey, ...p.sub.keys })); assert.deepEqual(got, { title: 'Post story', body: 'Waiting for your answer: Skylane at 300 drones', tag: 'draft:cand-2026-12-10-ab12', go: 'posts' });
       await plan(); assert.deepEqual(read('plan.json'), []); calls.length = 0; await send(); assert.equal(calls.length, 0);
     });
     it('waits while you are asleep and plans nothing', async () => {
