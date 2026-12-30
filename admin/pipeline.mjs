@@ -110,7 +110,7 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
       const sel = h('select', { 'aria-label': `Status of ${it.name}`, onchange: () => send({ op: 'update', id: it.id, was: it.name, fields: { status: sel.value } }) }, d.lists.status.map((s) => h('option', { value: s }, s)));
       sel.value = it.status;
       const canMark = !closed && !it.sent && it.status !== sentWord && d.lists.status.includes(sentWord); // one tap: status and today's date
-      const edit = () => { pl.dirty = false; const into = wide ? pl.side : panel; into.replaceChildren(wide ? h('h2', { class: 'pipe-side-name' }, it.name) : null, form(it.group, it, (fields) => send({ op: 'update', id: it.id, was: it.name, fields }, 'Saved to the sheet.'), {},
+      const edit = () => { pl.dirty = false; const into = wide ? pl.side : panel; if (wide) into.replaceChildren(h('h2', { class: 'pipe-side-name' }, it.name)); else into.replaceChildren(); into.append(form(it.group, it, (fields) => send({ op: 'update', id: it.id, was: it.name, fields }, 'Saved to the sheet.'), {},
         h('button', { class: 'btn', type: 'button', onclick: draw }, 'Cancel'),
         h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox(`Clear "${it.name}" from the sheet?`, 'Clear row')) send({ op: 'delete', id: it.id, was: it.name }, 'Cleared.'); } }, 'Clear row'))); into.querySelector('.pipe-form').addEventListener('input', () => { pl.dirty = true; }); if (wide) into.querySelector('input')?.focus(); };
       pl.editors.set(it.id, edit);

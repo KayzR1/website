@@ -60,7 +60,8 @@ test('Cortex opens on Today: the log box first, then Needs you with the overdue 
   assert.equal(await page.locator('h1').innerText(), 'Today');
   const order = await page.locator('.today > *, .today .t-sec').evaluateAll((els) => els.map((e) => e.className.split(' ')[0]));
   assert.deepEqual(order.filter((c) => ['today-log', 't-sec'].includes(c)).slice(0, 2), ['today-log', 't-sec']);
-  assert.deepEqual(await page.locator('.t-due .t-name').allInnerTexts(), ['EpsilonHack', 'DeltaHack', 'Acme Robotics (YC S25)', 'Birch Labs']); // overdue first, then by date, then conversations going on (no date)
+  assert.deepEqual(await page.locator('.t-due .t-name').allInnerTexts(), ['EpsilonHack', 'DeltaHack', 'Acme Robotics (YC S25)', 'Birch Labs']);
+  assert.ok(!(await page.locator('.t-due').innerText()).includes('null'), 'a row with no button shows no stray word'); // overdue first, then by date, then conversations going on (no date)
   assert.deepEqual(await page.locator('.t-when.overdue').allInnerTexts(), ['3 days overdue']);
   assert.equal(await page.locator('.overdue').count(), 1);
   assert.deepEqual(await page.locator('.t-sec h2').allInnerTexts(), ['Needs you', 'Still open', 'Where you left off']);
@@ -461,12 +462,6 @@ test('Mac Today events: a project in Where you left off lights its history; Save
   await ctx.close();
   const p = await open(PHONE, { mobile: true }); await p.page.waitForSelector('.t-due'); assert.equal(await p.page.locator('.t-proj').count(), 0); assert.equal(await p.page.locator('.t-left .t-text').count(), 1); await p.ctx.close();
 });
-test('Phone Today ends with a picture of the brain that opens the real one under Ask; the Mac has the live brain instead', { skip }, async () => {
-  seed(); const p = await open(PHONE, { mobile: true }); await p.page.waitForSelector('#brain-still');
-  assert.equal(await p.page.locator('#brain-still img').getAttribute('src'), '/admin/brain-still.jpg'); assert.equal((await p.page.request.get(site.url + '/admin/brain-still.jpg')).status(), 200);
-  await p.page.locator('#brain-still').click(); await p.page.waitForSelector('.map-details[open]'); assert.equal(await p.page.locator('h1').innerText(), 'Ask'); await p.ctx.close();
-  const m = await open(MAC); await m.page.waitForSelector('#brain-still', { state: 'attached' }); assert.equal(await m.page.locator('#brain-still').isVisible(), false); await m.ctx.close();
-});
 test('Today shows New after Due soon: the first item and "See all 4"; one item has no "See all"; none draws nothing; both open the New screen', { skip }, async () => {
   seed(); seedOpps(four()); const { page, ctx } = await open(PHONE, { mobile: true });
   await page.waitForSelector('.t-new');
@@ -558,9 +553,9 @@ test('Today brain: which dots a project, a saved entry and an answer light', asy
   assert.deepEqual(dotsFor(nodes, { kind: 'project', repo: 'skylane' }), [0, 1]); assert.deepEqual(dotsFor(nodes, { kind: 'project', repo: '' }), []);
   assert.deepEqual(dotsFor(nodes, { kind: 'saved', id: 'a' }), [1]); assert.deepEqual(dotsFor(nodes, { kind: 'sources', sources: [{ kind: 'note', id: 'a' }] }), [3]); assert.deepEqual(dotsFor(nodes, null), []);
 });
-test('Today brain: beside the lists on a wide screen only, and a slow or failed read of it never holds up a save', { skip }, async () => {
+test('Today brain: beside the lists on a wide screen and under them on a phone, and a slow or failed read of it never holds up a save', { skip }, async () => {
   const count = async (vp, opts) => { seed(); const { page, ctx } = await open(vp, opts); let n = 0; page.on('request', (r) => { if (/\/api\/links|brain\.bin/.test(r.url())) n++; }); await page.reload(); await page.waitForSelector('.t-sec'); await page.waitForTimeout(600); const shown = await page.locator('.t-brain').isVisible(); await ctx.close(); return [n > 0, shown]; };
-  assert.deepEqual(await count(PHONE, { mobile: true }), [false, false]); assert.deepEqual(await count({ width: 1100, height: 800 }), [false, false]);
+  assert.deepEqual(await count(PHONE, { mobile: true }), [true, true], 'the phone has the live brain too, under the lists'); assert.deepEqual(await count({ width: 1100, height: 800 }), [true, true]);
   seed(); const { page, ctx } = await open(MAC); await page.waitForSelector('.tb-stage canvas, .tb-stage svg');
   let free; const held = new Promise((r) => { free = r; }); await page.route('**/api/links', async (r) => { await held; await r.fulfill({ status: 502, json: { error: 'x', message: 'down' } }); });
   await page.reload(); await page.waitForSelector('.t-sec'); await page.fill('#log-text', 'Saved while the brain loads'); await page.click('#log-save'); await page.waitForSelector('.notice.ok');
