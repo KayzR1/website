@@ -1,5 +1,6 @@
-// The Today screen: the daily-log box, what is due soon, what is still open, what blocked you and where you left off.
+// The Today screen: the daily-log box, what is due soon, what the finder found that is new, what is still open, what blocked you and where you left off.
 // Everything but the box comes from the start-of-day brief (/api/memory?brief=1); a section with nothing in it is not drawn.
+import { subOf } from '/admin/new.mjs';
 const DAY = 86400000;
 const at = (s) => new Date(`${s}T12:00:00`);
 const gap = (a, b) => Math.round((at(a) - at(b)) / DAY);
@@ -12,7 +13,7 @@ export function dueRow(e, now) {
   return { name: e.name, what, when: word, overdue: n < 0, view: VIEW[e.group] || (e.kind === 'followup' ? 'jobs' : 'hackathons') };
 }
 
-export function createToday({ h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, rescue, openPipeline, openMenu, queueFit, mark }) {
+export function createToday({ h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, rescue, openPipeline, openMenu, openNew, queueFit, mark }) {
   let st = null; // the open screen: { draft: { text, date, restored }, box, sections, n: the newest load }
   const mac = /Mac/.test(navigator.platform);
 
@@ -36,6 +37,9 @@ export function createToday({ h, main, request, act, notice, clearNotices, today
     return [
       block('due', 'Due soon', due.map((r) => h('li', {}, h('button', { type: 'button', class: 't-row t-go', onclick: () => openPipeline(r.view) },
         h('span', { class: 't-main' }, h('span', { class: 't-name' }, r.name), h('span', { class: 't-sub' }, r.what)), h('span', { class: `t-when${r.overdue ? ' overdue' : ''}` }, r.when))))),
+      b.fresh ? h('section', { class: 't-sec t-new' }, h('h2', {}, 'New'), h('ul', { class: 't-list' },
+        h('li', {}, h('button', { type: 'button', class: 't-row t-go', id: 'new-first', onclick: openNew }, h('span', { class: 't-main' }, h('span', { class: 't-name' }, b.fresh.first.name), h('span', { class: 't-sub' }, subOf(b.fresh.first))), h('span', { class: 't-chev', 'aria-hidden': 'true' }))),
+        b.fresh.count > 1 ? h('li', {}, h('button', { type: 'button', class: 't-row t-go', id: 'new-all', onclick: openNew }, h('span', { class: 't-name t-plain' }, `See all ${b.fresh.count}`), h('span', { class: 't-chev', 'aria-hidden': 'true' }))) : null)) : null,
       block('open', 'Still open', (b.open || []).map(tick)),
       block('blocked', 'Blocked on', (b.blocked || []).map((x) => h('li', {}, h('p', { class: 't-row t-text' }, x.text)))),
       block('left', 'Where you left off', (b.left || []).map((x) => h('li', {}, h('p', { class: 't-row t-text' }, h('strong', {}, x.repo), ` ${x.title}`)))),

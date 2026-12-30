@@ -9,6 +9,7 @@ const core = require('./_lib/notes-core');
 const { forSpace } = require('./_lib/spaces');
 const ideasFmt = require('./_lib/ideas-format');
 const pushApi = require('./_lib/push-api');
+const oppsApi = require('./_lib/opps-api');
 const sheet = require('./_lib/pipeline-sheet');
 const calendar = require('./_lib/calendar');
 const { lookup } = require('./_lib/lookup');
@@ -78,6 +79,7 @@ module.exports = async function handler(req, res) {
     else throw new ApiError(405, 'method', 'Method not allowed.');
     const s = await requireSession(req, res, c);
     if (req.method === 'GET' && new URL(req.url, 'http://x').searchParams.has('push')) return json(res, 200, await pushApi.read(c, s.at));
+    if (req.method === 'GET' && new URL(req.url, 'http://x').searchParams.has('opps')) return json(res, 200, await oppsApi.read(c, s.at));
     if (req.method === 'GET' && new URL(req.url, 'http://x').searchParams.has('pipeline')) {
       const need = sheet.setup(c); return json(res, 200, need.length ? { pipeline: { setup: need } } : pipelineReply(await sheet.read(c), c));
     }
@@ -85,6 +87,7 @@ module.exports = async function handler(req, res) {
 
     const b = await readJson(req);
     if (b.action === 'push') return json(res, 200, await pushApi.change(c, s.at, b));
+    if (b.action === 'opps') return json(res, 200, await oppsApi.change(c, s.at, b)); // Add, Dismiss and Undo on the New screen
     if (b.action === 'pipeline') { if (sheet.setup(c).length) throw new ApiError(400, 'not_set_up', 'The sheet is not connected yet.'); const r = await sheet.change(c, b); let calendarFailed = false; // the calendar follows the sheet; if it cannot, the change is still saved
       if (!calendar.setup(c).length) { try { await calendar.sync(c, r.items); } catch { calendarFailed = true; } }
       return json(res, 200, pipelineReply(r, c, calendarFailed ? { calendarFailed } : {})); }

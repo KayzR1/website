@@ -2,7 +2,7 @@
 //   plan  works out what is worth a notification right now and records it in memory/notified.json (which the workflow commits)
 //   send  sends what the plan holds, then forgets any phone that has unsubscribed
 // What is worth one: a Pipeline follow-up due, a deadline or hackathon starting today or tomorrow, a daily log you did not write, a post story
-// waiting for your answer. Each goes the first time it is true (within minutes), never at a fixed time of day; only the hours you are awake
+// waiting for your answer, and the weekly opportunity search having found something new (memory/opportunities.json, set only by a scheduled run; never after "Find now"). Each goes the first time it is true (within minutes), never at a fixed time of day; only the hours you are awake
 // (scripts/config.json, notify.awakeFrom and awakeUntil) are skipped.
 // A third step, calendar, keeps the Google Calendar in step with the sheet (GOOGLE_CALENDAR_ID, optional).
 // Env: MEMORY_DIR, CODE (this repo's scripts), PUSH_PUBLIC_KEY + PUSH_PRIVATE_KEY, GOOGLE_SERVICE_ACCOUNT_JSON + PIPELINE_SHEET_ID (optional),
@@ -16,6 +16,7 @@ const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8'));
 const mf = require('../../api/_lib/memory-format.js'), cf = require('../../api/_lib/candidates-format.js'), pf = require('../../api/_lib/pipeline-format.js');
+const store = require('../../api/_lib/opps-store.js');
 const pushf = require('../../api/_lib/push-format.js'), wp = require('../../api/_lib/webpush.js'), sheet = require('../../api/_lib/pipeline-sheet.js'), cal = require('../../api/_lib/calendar.js'), localday = require('../../api/_lib/localday.js');
 
 const MAX = 4, KEEP_DAYS = 60;
@@ -28,13 +29,14 @@ const place = (id) => `pipeline:${id.split('-')[0]}`; // jobs-2 -> the Jobs list
 const when = (date, today) => (date === today ? 'today' : date === shift(today, 1) ? 'tomorrow' : date < today ? `${Math.round((Date.parse(today) - Date.parse(date)) / 864e5)} days ago` : date);
 
 // everything that could be sent now: [{ key, title, body }]
-export async function due({ today, hour, items, entries, candidates }) {
+export async function due({ today, hour, items, entries, candidates, opps }) {
   const out = [];
   for (const e of pf.events(items || [])) {
     if (e.kind === 'followup' && e.date <= today && e.date >= shift(today, -7)) out.push({ key: `followup:${e.id}:${e.date}`, title: 'Follow up', go: place(e.id), body: `Follow up with ${e.name} (${e.date === today ? 'due today' : `was due ${when(e.date, today)}`})` });
     else if (e.kind === 'deadline' && (e.date === today || e.date === shift(today, 1))) out.push({ key: `deadline:${e.id}:${e.date}`, title: 'Deadline', go: place(e.id), body: `${e.name}: apply by ${when(e.date, today)}` });
     else if (e.kind === 'hackathon' && e.day === 1 && (e.date === today || e.date === shift(today, 1))) out.push({ key: `hackathon:${e.id}:${e.date}`, title: 'Hackathon', go: place(e.id), body: `${e.name} starts ${when(e.date, today)}` });
   }
+  if (opps && opps.notify && opps.notify.date >= shift(today, -2)) out.push({ key: opps.notify.key, title: 'New', go: 'new', body: `${opps.notify.count} new ${opps.notify.count === 1 ? 'opportunity' : 'opportunities'}` });
   const yesterday = shift(today, -1), logged = (d) => entries.some((e) => !e.deleted && e.type === 'daily' && e.date === d);
   if (hour >= 9 && !logged(yesterday) && [2, 3, 4, 5, 6, 7].some((n) => logged(shift(today, -n)))) out.push({ key: `log:${yesterday}`, title: 'Daily log', go: 'capture', body: "You didn't write yesterday's log." }); // only while you are in the habit
   for (const c of candidates.filter((x) => x.status === 'new')) out.push({ key: `draft:${c.id}`, title: 'Post story', go: 'posts', body: `Waiting for your answer: ${c.title}` });
@@ -62,8 +64,9 @@ export async function plan() {
   if (!sheet.setup(c).length) { try { items = (await sheet.read(c)).items; } catch (e) { console.log(`::warning::Could not read the Pipeline sheet (${e.message || 'unknown'}); no Pipeline notifications this time.`); } }
   const entries = fs.existsSync(dirOf()) ? fs.readdirSync(dirOf()).filter((f) => /^\d{4}-\d{2}\.json$/.test(f)).flatMap((f) => mf.parseMonth(read(f))) : [];
   const candidates = read('candidates.json') ? cf.parseCandidates(read('candidates.json')) : [];
+  let opps = null; try { opps = store.parse(read('opportunities.json')); } catch (e) { if (!(e instanceof store.OppsError)) throw e; console.log('::warning::memory/opportunities.json is damaged, so there is no opportunities notification this time. Fix it on GitHub.'); }
   let sent = {}; try { sent = JSON.parse(read('notified.json') || '{}'); } catch { sent = {}; }
-  const fresh = (await due({ today, hour, items, entries, candidates })).filter((m) => !sent[m.key]).slice(0, MAX);
+  const fresh = (await due({ today, hour, items, entries, candidates, opps })).filter((m) => !sent[m.key]).slice(0, MAX);
   const keep = Object.fromEntries(Object.entries(sent).filter(([, d]) => d >= shift(today, -KEEP_DAYS)));
   for (const m of fresh) keep[m.key] = today;
   write('notified.json', `${JSON.stringify(keep, null, 2)}\n`); finish(fresh); console.log(`${fresh.length} message(s) to send.`);

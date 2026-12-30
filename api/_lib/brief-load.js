@@ -5,6 +5,7 @@ const marks = require('./marks-format');
 const gh = require('./github');
 const sheet = require('./pipeline-sheet');
 const pipeline = require('./pipeline-format');
+const opps = require('./opps-store');
 
 // The start-of-day brief (served by api/memory.js as GET ?brief=1; read only, owner only): built from the newest two months of the log.
 // (It is not its own function because the Hobby plan allows at most 12 on Vercel.)
@@ -18,8 +19,16 @@ async function soon(c, day) {
   if (sheet.setup(c).length) return [];
   try { return pipeline.coming((await sheet.read(c)).items, day); } catch { return []; }
 }
+// What the finder found that is still new: how many, and the first. The file missing, damaged or unreachable only leaves this block out.
+async function fresh(c, token) {
+  try {
+    const f = await gh.getFile(c, token, c.drafts, opps.FILE); if (!f) return null;
+    const v = opps.view(opps.parse(f.text)); if (!v.count) return null;
+    const { name, role, place, kind } = v.items[0]; return { count: v.count, first: { name, role, place, kind } };
+  } catch { return null; }
+}
 async function load(c, token, today) {
-  const day = dayOf(today), coming = soon(c, day);
+  const day = dayOf(today), coming = soon(c, day), found = fresh(c, token);
   const names = (await gh.listDir(c, token, c.drafts, 'memory', true)).map((f) => f.name.match(/^(\d{4}-\d{2})\.json$/)?.[1]).filter(Boolean).sort().reverse().slice(0, 2);
   const [files, mfiles] = await Promise.all([Promise.all(names.map((m) => gh.getFile(c, token, c.drafts, mf.fileOf(m)))), Promise.all(names.map((m) => gh.getFile(c, token, c.drafts, marks.fileOf(m))))]);
   const entries = [];
@@ -27,6 +36,6 @@ async function load(c, token, today) {
     if (!f) return; let items = null; try { if (mfiles[i]) items = marks.parseFile(mfiles[i].text); } catch (e) { if (!(e instanceof marks.MarksError)) throw e; /* a damaged marks file: the brief just has no to-dos for that month */ }
     try { entries.push(...marks.attach(mf.parseMonth(f.text), items).map((e) => ({ ...e, month: names[i], sha: mfiles[i] ? mfiles[i].sha : null }))); } catch (e) { if (!(e instanceof mf.MemoryError)) throw e; /* a broken month is skipped; the Log tab says which */ }
   });
-  return { ...bf.build(entries, day), coming: await coming, limits: { detail: mf.LIMITS.detail } };
+  return { ...bf.build(entries, day), coming: await coming, fresh: await found, limits: { detail: mf.LIMITS.detail } };
 }
 module.exports = { load, dayOf };

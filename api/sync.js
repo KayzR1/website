@@ -5,7 +5,8 @@ const { requireSession } = require('./_lib/session');
 const gh = require('./_lib/github');
 const wfs = require('./_lib/workflows');
 
-const KINDS = ['sync', 'readme', 'memory'];
+const KINDS = ['sync', 'readme', 'memory', 'find'];
+const BUSY = { sync: 'A sync', memory: 'A capture', find: 'A search' };
 const ID = /^\d{1,15}$/;
 
 module.exports = async function handler(req, res) {
@@ -32,7 +33,7 @@ module.exports = async function handler(req, res) {
     const wf = c.workflows[b.action];
     if (b.action !== 'readme') { // one at a time; the README job queues itself, which is what we want after a save
       const [latest] = await gh.listRuns(c, s.at, wf, 1);
-      if (latest && latest.status !== 'completed') throw new ApiError(409, 'already_running', `${b.action === 'sync' ? 'A sync' : 'A capture'} is already running.`, { after: latest.id - 1, run: wfs.view(c, wf, latest) });
+      if (latest && latest.status !== 'completed') throw new ApiError(409, 'already_running', `${BUSY[b.action]} is already running.`, { after: latest.id - 1, run: wfs.view(c, wf, latest) });
     }
     return json(res, 200, await wfs.start(c, s.at, wf));
   } catch (e) { fail(res, e); }

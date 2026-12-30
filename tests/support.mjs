@@ -91,7 +91,7 @@ export async function startMock() {
         s.log.push({ method: req.method, repo: repoName, path: `actions/${m[3]}/${m[4]}` });
         if (!authed(req)) return send(401, { message: 'Bad credentials' });
         if (s.actionsDenied.has(repoName)) return send(403, { message: 'Resource not accessible by integration' });
-        if (!['KayzR1/website/sync-projects.yml', 'KayzR1/KayzR1/update-readme.yml', 'KayzR1/website-drafts/memory-capture.yml'].includes(key)) return send(404, { message: 'Not Found' });
+        if (!['KayzR1/website/sync-projects.yml', 'KayzR1/KayzR1/update-readme.yml', 'KayzR1/website-drafts/memory-capture.yml', 'KayzR1/website-drafts/find.yml'].includes(key)) return send(404, { message: 'Not Found' });
         if (m[4] === 'runs') {
           if (u.searchParams.get('branch') !== 'main') return send(200, { workflow_runs: [] });
           const n = Number(u.searchParams.get('per_page') || 30);

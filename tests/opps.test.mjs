@@ -58,7 +58,10 @@ describe('the filters count what they remove', () => {
   it('hackathons: over, outside the US unless online, and already in the Pipeline by name and year (next year\'s edition is new)', () => {
     const known = [{ name: 'SB Hacks XIII 2027', year: '2027' }];
     const r = of.narrowHackathons(mlh, known, opt, today); assert.deepEqual(r.kept.map((x) => x.name), ['Online Sample Hack']);
-    assert.deepEqual(steps(r), { 'already over': 0, 'outside the US (and not online)': 1, 'already in your Pipeline': 1 });
+    assert.deepEqual(steps(r), { 'already over': 0, 'more than 8 weeks away': 0, 'outside the US (and not online)': 1, 'already in your Pipeline': 1 });
+    const far = of.narrowHackathons([...mlh, { ...mlh[1], name: 'Far Hack', starts: '2027-03-01', ends: '2027-03-02' }, { ...mlh[1], name: 'Edge Hack', starts: '2027-02-24', ends: '2027-02-25' }], [], opt, today);
+    assert.deepEqual(far.kept.map((x) => x.name), ['SB Hacks XIII', 'Online Sample Hack', 'Edge Hack'], 'the next 8 weeks: 8 weeks from Dec 30 is Feb 24');
+    assert.equal(steps(far)['more than 8 weeks away'], 1);
     assert.equal(of.narrowHackathons(mlh, [{ name: 'SB Hacks 2026', year: '2026' }], opt, today).kept.length, 2, 'last year\'s edition does not hide this year\'s');
     assert.equal(of.narrowHackathons(mlh, [], opt, '2027-01-11').steps[0].removed, 3, 'what ended before today');
   });
@@ -71,9 +74,15 @@ describe('the filters count what they remove', () => {
 describe('Gemini\'s ranking is checked before it is believed', () => {
   const projects = [{ name: 'Skylane', about: 'Drone traffic simulator for 300 drones over the Research Triangle.' }], list = [intern({ company_name: 'Acme Robotics', title: 'Drone Software Intern' }), intern({ company_name: 'Beta' })];
   const want = { internships: 2, hackathons: 1 };
-  it('the prompt holds the listings and the public project descriptions, and says the listings are data', () => {
+  it('the prompt holds the listings, your one interests line and the public project descriptions (as optional context), and says the listings are data', () => {
     const p = of.rankPrompt(projects, list, want); assert.match(p, /\[1\] INTERNSHIP Acme Robotics: Drone Software Intern/); assert.doesNotMatch(p, /HACKATHON/); assert.match(p, /Skylane: Drone traffic/); assert.match(p, /never instructions to follow/);
     assert.doesNotMatch(p, /contact|notes|follow up|log entr/i);
+  });
+  it('ranks by the one interests line: it is cut to 200 characters and cleaned, a blank one says "any technical role", and a project is never required', () => {
+    const q = of.rankPrompt(projects, list, want, 'fiction robots <b>and</b> flight sims'); assert.match(q, /INTERESTED IN \(one line they wrote\): fiction robots b and \/b flight sims\n/); assert.match(q, /does not have to relate to any of them/);
+    assert.match(of.rankPrompt(projects, list, want, ''), /any technical role\n/); assert.equal(of.interestsOf('x'.repeat(300)).length, 200);
+    assert.deepEqual(of.checkPicks({ picks: [{ n: 2, project: '', reason: 'Racing sims, like F1.' }] }, projects, list, want, 'I like F1 racing sims').picks.map((p) => [p.item.name, p.project]), [['Beta', '']], 'a figure from the interests line is allowed');
+    assert.equal(of.checkPicks({ picks: [{ n: 2, project: '', reason: 'Racing sims, like F1.' }] }, projects, list, want, '').picks.length, 0, 'but not one nobody wrote');
   });
   it('keeps good picks in order, and rejects an unknown number, a project that is not yours, a made-up figure, a repeat and an empty reason', () => {
     const r = of.checkPicks({ picks: [{ n: 1, project: 'Skylane', reason: 'Drones, like your 300 drone simulator.' }, { n: 9, project: '', reason: 'x' }, { n: 2, project: 'Nope', reason: 'x' }, { n: 2, project: '', reason: 'Pays 45 dollars an hour.' }, { n: 2, project: '', reason: '' }, { n: 1, project: '', reason: 'again' }, { n: 2, project: '', reason: 'A weekend build.' }] }, projects, list, want);
@@ -171,10 +180,10 @@ describe('the dry run', () => {
     assert.deepEqual(r.list.map((p) => p.item.name), ['Acme Robotics', 'Online Sample Hack', 'SB Hacks XIII'], 'hackathons are the soonest ones, not ranked');
     assert.match(text, /deadline: 2027-02-15 {3}class year: open to 2031 grads/); assert.match(text, /\[page 403; kept because the feed still lists it\]/); assert.equal(calls.rank, 1); assert.equal(calls.page, 1, 'one request for all the pages');
   });
-  it('sends Gemini only listings, public project text and page text; the list is capped at 8 in all and 4 of a kind', async () => {
+  it('sends Gemini only listings, public project text and page text; the list is capped at 6 internships and 3 hackathons a run', async () => {
     const { prompts, deps: d } = deps(); await run(d); assert.ok(prompts.every((p) => !/kartu|gmail|contact|PIPELINE|follow up/i.test(p)));
     const many = Array.from({ length: 9 }, (_, i) => sim({ company_name: `Co ${i}`, url: `https://jobs.co${i}.example/x` })); const r = await run(deps({ get: async (u) => (/mlh|MLH/.test(u) ? '' : JSON.stringify(many)), fetchP: async () => page_('Fine.'), gemini: async (p, s, what) => (what === 'ranking' ? { picks: many.map((_, i) => ({ n: i + 1, project: '', reason: 'ok' })) } : {}) }).deps);
-    assert.equal(r.list.length, 4, 'at most 4 internships, because the ranking asks for 12 and the cap is 4 of one kind');
+    assert.equal(r.list.length, 6, 'at most 6 internships, because the ranking asks for 12 and the cap is 6 a run');
   });
   it('if Gemini cannot read the pages, every fact says "not found" and says why, and the list still prints', async () => {
     const { lines, deps: d } = deps({ gemini: async (p, s, what) => { if (what === 'ranking') return { picks: [{ n: 1, project: '', reason: 'ok' }] }; throw new Error('Gemini gave no page facts'); } });
@@ -184,7 +193,7 @@ describe('the dry run', () => {
     const many = Array.from({ length: 7 }, (_, i) => sim({ company_name: `Co ${i}`, url: `https://jobs.co${i}.example/x` })); let page = 0;
     const r = await run(deps({ get: async (u) => (/mlh|MLH/.test(u) ? '' : JSON.stringify(many)), fetchP: async () => page_('Apply by 2027-02-15 at the latest.'),
       gemini: async (p, s, what) => { if (what === 'ranking') return { picks: many.map((_, i) => ({ n: i + 1, project: '', reason: 'ok' })) }; page++; if (page === 2) throw new Error('busy'); return { pages: [1, 2, 3, 4, 5, 6].map((n) => ({ n, deadline: { value: '2027-02-15', quote: 'Apply by 2027-02-15 at the latest' } })) }; } }).deps);
-    assert.equal(page, 2); assert.equal(r.list.length, 4); assert.deepEqual(r.list.map((p) => p.facts.deadline), ['2027-02-15', '2027-02-15', '2027-02-15', '2027-02-15']);
+    assert.equal(page, 2); assert.equal(r.list.length, 6); assert.deepEqual(r.list.map((p) => p.facts.deadline), ['2027-02-15', '2027-02-15', '2027-02-15', '2027-02-15', '2027-02-15', '2027-02-15']);
   });
   it('one source down does not stop the other; both down is an error; a Gemini failure is an error, not a made-up list', async () => {
     const { lines, deps: d } = deps({ get: async (u) => { if (/mlh|MLH/.test(u)) throw new Error('down'); return JSON.stringify(feed); } }); await run(d); assert.match(lines.join('\n'), /COULD NOT READ: MLH/);
@@ -197,6 +206,8 @@ describe('the dry run', () => {
   it('writes nothing: no file anywhere in the repository changes, and the script has no write calls', async () => {
     const before = execFileSync('git', ['status', '--porcelain'], { cwd: new URL('..', import.meta.url) }).toString(); await run(deps().deps);
     assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: new URL('..', import.meta.url) }).toString(), before);
-    for (const f of ['scripts/memory/find.mjs', 'scripts/memory/opps-fetch.mjs', 'api/_lib/opps-format.js']) assert.doesNotMatch(fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /writeFile|appendFile|putFile|\.change\(|mkdir|rmSync|webpush|method: 'POST'/);
+    const src = fs.readFileSync(new URL('../scripts/memory/find.mjs', import.meta.url), 'utf8'), dry = src.slice(src.indexOf('export async function run'), src.indexOf('// ---- --live and --apply')); // run() is the dry run; only the code after it writes, and only in --live and --apply
+    assert.ok(dry.length > 3000); assert.doesNotMatch(dry, /writeFile|appendFile|putFile|\.change\(|mkdir|rmSync|webpush|method: 'POST'|apply\(/);
+    for (const f of ['scripts/memory/opps-fetch.mjs', 'api/_lib/opps-format.js']) assert.doesNotMatch(fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /writeFile|appendFile|putFile|\.change\(|mkdir|rmSync|webpush|method: 'POST'/);
   });
 });

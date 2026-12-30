@@ -17,8 +17,11 @@
     "season": "Summer 2027",
     "maxPostedDays": 21,
     "exclude": [],
-    "maxItems": 8,
-    "maxPerKind": 4,
+    "hackathonWeeks": 8,
+    "perRun": {
+      "internships": 6,
+      "hackathons": 3
+    },
     "rank": {
       "internships": 12,
       "hackathons": 6

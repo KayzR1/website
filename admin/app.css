@@ -514,3 +514,35 @@ dialog.palette[open] { display:flex; flex-direction:column; }
 .pipe-form .actions { margin-top:20px; }
 @media (min-width:600px) { .pipe-type { max-width:26rem; } .pipe-namerow { max-width:34rem; } }
 /* end step 5: add form */
+
+/* step 6: new */
+.t-chev { flex:none; width:9px; height:9px; margin:0 6px 0 0; border-top:2px solid var(--ink); border-right:2px solid var(--ink); transform:rotate(45deg); }
+.t-plain { font-weight:500; }
+.n-back { margin:-14px 0 6px; }
+.n-back .linklike { min-height:44px; text-decoration:none; font-weight:600; }
+.new-screen h1 .n-count { color:var(--muted); }
+.n-list { list-style:none; margin:0; padding:0; border-top:1px solid var(--line); }
+.n-item { padding:14px 0 16px; border-bottom:1px solid var(--line); }
+.n-head { display:flex; justify-content:space-between; align-items:baseline; gap:14px; }
+.n-name { display:inline-flex; align-items:center; min-height:44px; margin:-10px 0 -8px; font-size:1.1rem; font-weight:600; color:var(--ink); text-decoration:underline; text-underline-offset:3px; text-decoration-thickness:1.5px; overflow-wrap:anywhere; }
+.n-when { flex:none; font-size:15px; text-align:right; }
+.n-sub, .n-meta { margin:0; font-size:15px; color:var(--muted); }
+.n-why { margin:6px 0 0; font-size:1.05rem; line-height:1.4; }
+.n-meta { margin-top:4px; }
+.n-actions { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:14px; }
+.n-actions .btn { min-height:44px; text-align:center; }
+.n-busy { opacity:.55; pointer-events:none; }
+.n-done { display:flex; flex-wrap:wrap; align-items:center; gap:0 .3em; min-height:44px; margin:0; color:var(--muted); }
+.n-done-name { font-weight:600; color:var(--ink); }
+.n-undo { font-weight:600; padding:0; margin-left:.2em; }
+.n-problem, .n-none { margin:12px 0 0; }
+.n-foot { margin:20px 0 0; }
+.n-foot a { display:inline-flex; align-items:center; min-height:44px; color:var(--muted); text-underline-offset:3px; }
+.n-name:focus-visible, .n-foot a:focus-visible, .n-undo:focus-visible, .n-actions .btn:focus-visible, #find-now:focus-visible, #new-back:focus-visible, .t-new .t-row:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+.n-actions .btn.primary:focus-visible { outline-offset:3px; }
+@media (min-width:900px) {
+  .new-screen { max-width:40rem; }
+  .n-actions { display:flex; }
+  .n-actions .btn { min-width:7.5rem; }
+}
+/* end step 6: new */

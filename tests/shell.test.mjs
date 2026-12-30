@@ -13,7 +13,7 @@ for (const where of ['playwright', (() => { try { return `${execSync('npm root -
   if (chromium || !where) continue;
   try { ({ chromium } = require(where)); } catch { /* not here */ }
 }
-const cf = require('../api/_lib/candidates-format.js');
+const cf = require('../api/_lib/candidates-format.js'), store = require('../api/_lib/opps-store.js');
 const mf = require('../api/_lib/memory-format.js'), mk = require('../api/_lib/marks-format.js');
 const skip = chromium ? false : 'Playwright is not installed';
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -115,7 +115,7 @@ test('iPhone: three tabs at the bottom, Menu from Today with the Website and Cor
   assert.equal(await page.locator('#tabbar .tab[aria-current=page]').innerText(), 'Today');
   await page.locator('#menu-open').click(); await page.waitForSelector('.m-list');
   assert.deepEqual(await page.locator('.m-title').allInnerTexts(), ['Website', 'Cortex']);
-  assert.deepEqual(await page.locator('.m-name').allInnerTexts(), ['Notes', 'Projects', 'Posts', 'Home page text', 'Full log', 'Notifications', 'Sign out']);
+  assert.deepEqual(await page.locator('.m-name').allInnerTexts(), ['Notes', 'Projects', 'Posts', 'Home page text', 'New', 'Full log', 'Notifications', 'Sign out']);
   for (const [name, h1] of [['Notes', 'Notes'], ['Projects', 'Projects'], ['Posts', 'Posts'], ['Home page text', 'Home page text'], ['Full log', 'Log'], ['Notifications', 'Notifications']]) {
     await page.locator('.m-row', { hasText: name }).first().click(); await page.waitForFunction((t) => document.querySelector('main h1')?.textContent === t, h1);
     await page.locator('#backbar button').click(); await page.waitForSelector('.m-list');
@@ -389,5 +389,78 @@ test('Pipeline between 900px and 1200px and on a phone still opens rows in place
   await page.locator('.pipe.open .pipe-body').getByRole('button', { name: 'Edit' }).click(); await page.locator('.pipe.open .pipe-body input').first().fill('Changed name');
   await page.locator('.pipe-head').nth(1).click(); await page.waitForSelector('#dialog[open]'); assert.match(await page.locator('#dialog-text').innerText(), /Discard/);
   await page.getByRole('button', { name: 'Cancel' }).last().click(); assert.equal(await page.locator('.pipe.open .pipe-body input').first().inputValue(), 'Changed name');
+  await ctx.close();
+});
+
+// ---- step 6: New (what the opportunity finder found)
+const oid = (n) => `opp-${n.toString(16).padStart(8, '0')}`;
+const opp = (n, o = {}) => store.cleanItem({ id: oid(n), kind: 'internship', name: `Orbit Robotics ${n}`, role: 'Simulation intern', place: 'remote in the US', posted: plus(-2), link: `https://jobs.orbit${n}.example/apply`, reason: 'Simulation work.', listed: day, deadline: plus(30), standing: 'open to 2031 grads', ...o });
+const seedOpps = (items, run = null) => mock.put('drafts', 'memory/opportunities.json', store.serialize({ items, record: Object.fromEntries(items.map((i) => [i.id, { s: 'seen', d: day }])), run, notify: null }));
+const four = () => [opp(1), opp(2, { kind: 'hackathon', name: 'Example Hacks', role: '', place: 'Raleigh, NC', starts: '2027-03-06', ends: '2027-03-07', posted: '', deadline: '', standing: '', reason: 'Next up on MLH, Raleigh, NC.' }), opp(3, { deadline: '', standing: '' }), opp(4)];
+
+test('Today shows New after Due soon: the first item and "See all 4"; one item has no "See all"; none draws nothing; both open the New screen', { skip }, async () => {
+  seed(); seedOpps(four()); const { page, ctx } = await open(PHONE, { mobile: true });
+  await page.waitForSelector('.t-new');
+  assert.deepEqual(await page.locator('.t-sec h2').allInnerTexts(), ['Due soon', 'New', 'Still open', 'Blocked on', 'Where you left off']);
+  assert.equal(await page.locator('#new-first .t-name').innerText(), 'Orbit Robotics 1'); assert.equal(await page.locator('#new-first .t-sub').innerText(), 'Simulation intern, remote in the US'); assert.equal(await page.locator('#new-all').innerText(), 'See all 4');
+  await page.locator('#new-first').click(); await page.waitForSelector('.new-screen .n-item'); assert.equal(await page.locator('.n-item').count(), 4);
+  assert.equal(await page.locator('#tabbar .tab[aria-current=page]').innerText(), 'Today', 'New belongs to Today in the bottom bar');
+  await page.locator('#new-back').click(); await page.waitForSelector('.today');
+  seedOpps([opp(1)]); await page.getByRole('button', { name: 'Refresh' }).click(); await page.waitForFunction(() => document.querySelector('#new-first') && !document.querySelector('#new-all'));
+  seedOpps([]); await page.getByRole('button', { name: 'Refresh' }).click(); await page.waitForFunction(() => !document.querySelector('.t-new') && document.querySelector('.t-due'));
+  await ctx.close();
+});
+
+test('New: name opens the listing in a new tab without an opener; role or place, date, reason and class year show; an unread deadline says to check the listing; the Devpost link is plain', { skip }, async () => {
+  seed(); seedOpps(four(), { at: new Date().toISOString(), kind: 'manual', added: 0, problem: 'Gemini could not rank the listings.' });
+  const { page, ctx } = await open(PHONE, { mobile: true }); await page.waitForSelector('.t-new'); await page.locator('#new-all').click(); await page.waitForSelector('.n-item');
+  assert.equal((await page.locator('h1').innerText()).replace(/\s+/g, ' ').trim(), 'New 4');
+  const first = page.locator('.n-item').nth(0), link = first.locator('a.n-name');
+  assert.equal(await link.getAttribute('href'), 'https://jobs.orbit1.example/apply'); assert.equal(await link.getAttribute('target'), '_blank'); assert.match(await link.getAttribute('rel'), /noopener/);
+  assert.equal(await first.locator('.n-sub').innerText(), 'Simulation intern, remote in the US'); assert.match(await first.locator('.n-when').innerText(), /^Posted /); assert.equal(await first.locator('.n-why').innerText(), 'Simulation work.');
+  assert.match(await first.locator('.n-meta').innerText(), /^Apply by .* · open to 2031 grads$/);
+  assert.equal(await page.locator('.n-item').nth(1).locator('.n-when').innerText(), 'Mar 6–7'); assert.equal(await page.locator('.n-item').nth(1).locator('.n-meta').count(), 0, 'a hackathon has no deadline line');
+  assert.equal(await page.locator('.n-item').nth(2).locator('.n-meta').innerText(), 'Check the listing for the deadline', 'unknown: nothing about a class year, and not "not found"');
+  assert.doesNotMatch(await page.locator('.new-screen').innerText(), /not found|null|undefined/i);
+  assert.match(await page.locator('.n-problem').innerText(), /did not finish: Gemini could not rank the listings\./);
+  const dev = page.locator('.n-foot a'); assert.equal(await dev.innerText(), 'Devpost'); assert.equal(await dev.getAttribute('href'), 'https://devpost.com/hackathons'); assert.match(await dev.getAttribute('rel'), /noopener/);
+  for (const sel of ['.n-add', '.n-dismiss', '#find-now', 'a.n-name', '.n-foot a', '#new-back']) for (const el of await page.locator(sel).all()) assert.ok((await el.boundingBox()).height >= 43.5, `${sel} is a tap target`);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+  await ctx.close();
+});
+
+test('New: Add sends only the id and the row appears in the sheet; Dismiss; Undo after each; the count follows', { skip }, async () => {
+  seed(); seedOpps(four()); const { page, ctx } = await open(PHONE, { mobile: true }); await page.waitForSelector('.t-new'); await page.locator('#new-all').click(); await page.waitForSelector('.n-item');
+  const bodies = []; page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/projects/.test(r.url())) bodies.push(JSON.parse(r.postData())); });
+  const count = async () => (await page.locator('h1 .n-count').innerText()).trim(), rows = () => sheets.grids.get('Internships and jobs').filter((r) => r[0] === 'Orbit Robotics 1').length;
+  await page.locator('.n-item').nth(0).locator('.n-add').click(); await page.waitForSelector('.n-item.n-after');
+  assert.deepEqual(bodies, [{ action: 'opps', op: 'add', id: oid(1) }]); assert.equal(rows(), 1); assert.equal(await count(), '3'); assert.match(await page.locator('.n-after').innerText(), /Orbit Robotics 1\s+added\.\s+Undo/);
+  await page.locator('.n-after .n-undo').click(); await page.waitForFunction(() => !document.querySelector('.n-after')); assert.equal(rows(), 0); assert.equal(await count(), '4'); assert.equal(await page.locator('.n-item').first().locator('a.n-name').innerText(), 'Orbit Robotics 1');
+  await page.locator('.n-item').nth(2).locator('.n-dismiss').click(); await page.waitForSelector('.n-item.n-after'); assert.equal(await count(), '3'); assert.match(await page.locator('.n-after').innerText(), /Orbit Robotics 3\s+dismissed\.\s+Undo/);
+  await page.locator('.n-after .n-undo').click(); await page.waitForFunction(() => !document.querySelector('.n-after')); assert.equal(await count(), '4');
+  await page.locator('.n-item').nth(1).locator('.n-add').click(); await page.waitForSelector('.n-item.n-after'); assert.equal(sheets.grids.get('Hackathons').filter((r) => r[0] === 'Example Hacks').length, 1, 'a hackathon goes on the Hackathons tab');
+  await page.reload(); await page.waitForSelector('.today'); await page.locator('#new-all').click(); await page.waitForSelector('.n-item'); assert.equal(await page.locator('.n-item').count(), 3, 'what you added is gone from the list');
+  await ctx.close();
+});
+
+test('New: Find now starts the search, a second tap follows the running one, and the list reloads when it finishes; when nothing is new it says so', { skip }, async () => {
+  seed(); seedOpps([opp(1)]); const { page, ctx } = await open(PHONE, { mobile: true }); await page.waitForSelector('.t-new'); await page.locator('#new-first').click(); await page.waitForSelector('.n-item');
+  await page.locator('#find-now').click(); await page.waitForFunction(() => document.querySelector('.notice')?.textContent.includes('Search'));
+  assert.deepEqual(mock.dispatches, ['KayzR1/website-drafts/find.yml']);
+  seedOpps([opp(1), opp(5), opp(6)]); mock.runs.at(-1).status = 'completed'; mock.runs.at(-1).conclusion = 'success';
+  await page.waitForFunction(() => /Search finished\. 2 new\./.test(document.querySelector('.notice')?.textContent || ''), null, { timeout: 8000 }); assert.equal(await page.locator('.n-item').count(), 3);
+  mock.runs.at(-1).status = 'in_progress'; // a run is going (say, the weekly one): a tap follows it and starts no second
+  await page.locator('#find-now').click(); await page.waitForFunction(() => [...document.querySelectorAll('.notice')].some((n) => /already running/.test(n.textContent))); assert.equal(mock.dispatches.length, 1);
+  await ctx.close();
+});
+
+test('a notification link "new" opens the New screen', { skip }, async () => {
+  seed(); seedOpps(four()); const { page, ctx } = await open(PHONE, { mobile: true, url: '/admin?go=new', ready: '.new-screen .n-item' });
+  assert.equal(await page.locator('.n-item').count(), 4); await ctx.close();
+});
+
+test('Mac: the New screen is a readable column with Add and Dismiss side by side', { skip }, async () => {
+  seed(); seedOpps(four()); const { page, ctx } = await open(MAC); await page.waitForSelector('.t-new'); await page.locator('#new-all').click(); await page.waitForSelector('.n-item');
+  const box = await page.locator('.new-screen').boundingBox(); assert.ok(box.width <= 641); const a = await page.locator('.n-add').first().boundingBox(), d = await page.locator('.n-dismiss').first().boundingBox(); assert.ok(Math.abs(a.y - d.y) < 2 && d.x > a.x);
   await ctx.close();
 });

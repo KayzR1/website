@@ -7,6 +7,7 @@ import { createPipeline } from '/admin/pipeline.mjs';
 import { createNotify } from '/admin/notify.mjs';
 import { createShell, menuScreen } from '/admin/shell.mjs';
 import { createToday } from '/admin/today.mjs';
+import { createNew } from '/admin/new.mjs';
 import { createSearch } from '/admin/search.mjs';
 import { slugify, ideaDraft } from '/admin/idea.mjs';
 import { projectItem } from '/scripts/projects-html.mjs';
@@ -174,7 +175,7 @@ const sectionTabs = () => document.createDocumentFragment();
 const current = { name: null }; // the screen on show
 const mark = (name) => { current.name = name; shell.mark(name); };
 const SCREENS = {
-  today: () => todayScreen.show(), pipeline: (view) => pipeline.show(view), search: (q) => { if (q === undefined) mapWasOpen = false; return searchScreen.show(q); }, menu: () => showMenu(), notifications: () => showNotifications(),
+  today: () => todayScreen.show(), pipeline: (view) => pipeline.show(view), search: (q) => { if (q === undefined) mapWasOpen = false; return searchScreen.show(q); }, menu: () => showMenu(), notifications: () => showNotifications(), new: () => newScreen.show(),
   notes: () => showList(), projects: () => showProjects(), home: () => showHome(), log: (month) => showLog(month), posts: () => showPosts(),
 };
 // view: a Pipeline tab, a month of the log, or text to search for. Giving one (even '') opens the screen again when it is already showing.
@@ -198,6 +199,7 @@ function reloadCurrent() {
   if (n === 'pipeline') { const on = main.querySelector('.subtabs [aria-current=page]'); return pipeline.show(on ? on.textContent.toLowerCase() : undefined); }
   if (n === 'log') return showLog(log && log.month);
   if (n === 'today') return todayScreen.show();
+  if (n === 'new') return newScreen.show();
   if (['notes', 'projects', 'home', 'posts'].includes(n)) return SCREENS[n]();
 }
 function ideaBox(taken) {
@@ -776,7 +778,8 @@ const showMenu = menuScreen({ h, main, request, go: (name) => goSection(name), s
 const showNotifications = () => { main.replaceChildren(h('div', { class: 'screen-head' }, h('h1', {}, 'Notifications')), notify.section()); };
 const todayScreen = createToday({ h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, queueFit, mark,
   rescue: { read: () => { try { const r = JSON.parse(sessionStorage.getItem(RESCUE_TODAY) || 'null'); return r && typeof r.text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r : null; } catch { return null; } }, clear: clearRescueToday },
-  openPipeline: (view) => goSection('pipeline', view), openMenu: () => goSection('menu') });
+  openPipeline: (view) => goSection('pipeline', view), openMenu: () => goSection('menu'), openNew: () => goSection('new') });
+const newScreen = createNew({ h, main, request, notice, clearNotices, fail, mark, go: (name) => goSection(name), findNow: (...a) => findNow(...a) });
 // A search result opens its own item, always through goSection so unsaved text is asked about first. how: { edit, status } for a Pipeline row.
 async function openHit(r, how = {}) {
   if (r.kind === 'entry') return goSection('log', r.date.slice(0, 7));
@@ -917,18 +920,21 @@ const saveDaily = () => act(async () => {
   log.draft.text = ''; clearRescueLog(); notice('ok', `Saved to your log for ${prettyDate(date)}.`);
   await showLog(r.month);
 });
-async function captureNow(btn, idle, onDone) {
+// Starts one of the drafts repo's jobs (Capture now, Find now) and follows it; a second tap while one is going follows that one instead of starting another.
+async function runNow(kind, label, btn, idle, onDone) {
   if (btn.disabled || ended) return;
   btn.disabled = true; btn.textContent = 'Working…';
   try {
     let after;
-    try { after = (await request('/api/sync', { action: 'memory' })).after; } catch (e) {
+    try { after = (await request('/api/sync', { action: kind })).after; } catch (e) {
       if (e.code !== 'already_running') throw e;
       after = e.data.after; notice('warn', 'It was already running. Following that run.');
     }
-    await follow('memory', 'Capture', after, onDone);
+    await follow(kind, label, after, onDone);
   } catch (e) { fail(e); } finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = idle; } }
 }
+const captureNow = (btn, idle, onDone) => runNow('memory', 'Capture', btn, idle, onDone);
+const findNow = (btn, idle, onDone) => runNow('find', 'Search', btn, idle, onDone);
 
 /* ---------- posts: stories the memory thinks are worth a post ---------- */
 const POST_BADGE = { new: 'Worth a post', answered: 'Answered', drafted: 'Draft ready' };
@@ -1121,7 +1127,7 @@ async function signOut() {
 }
 
 /* ---------- start ---------- */
-// Where a link, a notification or the Share menu sends you: go is a screen ("posts", "pipeline", "pipeline:hackathons") or "capture", Today with the cursor in the log box
+// Where a link, a notification or the Share menu sends you: go is a screen ("posts", "new", "pipeline", "pipeline:hackathons") or "capture", Today with the cursor in the log box
 async function launch(go, shared) {
   const [section, view] = String(go).split(':');
   if (section === 'capture') {

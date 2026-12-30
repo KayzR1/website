@@ -1,8 +1,16 @@
-// The Opportunity finder, DRY RUN: it reads two public listing feeds (SimplifyJobs internships, MLH hackathons), filters them, has Gemini rank the
-// survivors by number, reads each pick's own page, and PRINTS the list with how many each filter removed and why. It writes nothing: not the Pipeline
-// sheet, not the drafts repo, no notification, no file. It reads the Pipeline only to skip what is already in it.
-// Run: node scripts/memory/find.mjs        Env: GEMINI_API_KEY; optional PIPELINE_NAMES_FILE (json) or GOOGLE_SERVICE_ACCOUNT_JSON + PIPELINE_SHEET_ID;
-//      FINDER_GRAD_YEAR (required: your graduation year), FINDER_STANDING (optional: extra standings that count as yours, e.g. first-year,rising sophomore); SIMPLIFY_URL, MLH_URL (tests); NOW=ISO (tests)
+// The Opportunity finder. It reads two public listing feeds (SimplifyJobs internships, MLH hackathons), filters them, has Gemini rank the internships
+// by how well each matches ONE interests line you typed (FINDER_INTERESTS), reads each pick's own page when it can, and then either
+//   (default)  DRY RUN: prints the list with how many each filter removed and why. Writes nothing: not the Pipeline sheet, not the drafts repo, no notification, no file.
+//   --live     the weekly run (finder.yml in the private drafts repo, or "Find now"): puts the new picks into memory/opportunities.json and prints a summary.
+//              If a source, the Pipeline or Gemini fails, the old list stays and the file only gets one line saying what failed.
+//   --apply f  puts the result a --live run saved in f onto the file as it is now (no network): what the workflow does again if its push is rejected.
+// It never writes the Pipeline sheet and never sends a notification itself: the picks are suggestions, and notify.mjs sends the weekly "new opportunities" message.
+// Run: node scripts/memory/find.mjs [--live | --apply file]
+// Env: GEMINI_API_KEY; PIPELINE_NAMES_FILE (json) or GOOGLE_SERVICE_ACCOUNT_JSON + PIPELINE_SHEET_ID; MEMORY_DIR=memory (--live, --apply);
+//      FINDER_GRAD_YEAR (required: your graduation year), FINDER_STANDING (optional: extra standings that count as yours, e.g. first-year,rising sophomore),
+//      FINDER_INTERESTS (optional, up to 200 characters: what you want to find); these three are private settings of the workflow, never in this public repository;
+//      FINDER_SCHEDULED=true (a weekly run: the only kind that may notify), RESULT_FILE (where --live saves its result for --apply);
+//      SIMPLIFY_URL, MLH_URL, NOW=ISO (tests)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +19,7 @@ import { generateJson, replyJson } from '../gemini.mjs';
 import { fetchPage } from './opps-fetch.mjs';
 
 const require = createRequire(import.meta.url);
-const of = require('../../api/_lib/opps-format.js');
+const of = require('../../api/_lib/opps-format.js'), store = require('../../api/_lib/opps-store.js'), localday = require('../../api/_lib/localday.js');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8')), opt = cfg.opportunities;
 // the graduation year is a setting of yours, kept out of this public repository: FINDER_GRAD_YEAR in the private workflow
@@ -41,29 +49,36 @@ const BUDGET_MS = 8 * 60 * 1000, PER_REQUEST = 6; // pages are read for at most 
 const pause = () => new Promise((r) => { setTimeout(r, Number(process.env.FINDER_PAUSE_MS ?? 15000)); });
 const ask = async (prompt, schema, what) => (await generateJson({ models: cfg.geminiModels, prompt, schema, what, parse: (j) => replyJson(j) })).value;
 
-// -> the printed report as lines (and the final list), never any write
-export async function run({ get = getText, fetchP = fetchPage, gemini = ask, names = pipelineNames, projects = projectsOf, now = process.env.NOW ? new Date(process.env.NOW) : new Date(), out = console.log } = {}) {
-  const standing = standingOf(), today = now.toISOString().slice(0, 10), nowSec = Math.floor(now / 1000), say = (s = '') => out(s);
-  say('DRY RUN: nothing is written, saved or sent.'); say();
+// -> the printed report as lines, and { list, problem }. Dry run: never any write. Live: still no write here (see main below); a source, the Pipeline or Gemini
+// failing gives { list: [], problem } so the old list is kept, and a problem is one plain sentence.
+export async function run({ get = getText, fetchP = fetchPage, gemini = ask, names = pipelineNames, projects = projectsOf, now = process.env.NOW ? new Date(process.env.NOW) : new Date(), out = console.log,
+  live = false, record = {}, interests = process.env.FINDER_INTERESTS || '' } = {}) {
+  const standing = standingOf(), today = localday.dayIn(cfg.timezone, now), nowSec = Math.floor(now / 1000), say = (s = '') => out(s), line = of.interestsOf(interests);
+  say(live ? 'LIVE RUN: the list is saved only if every source answers.' : 'DRY RUN: nothing is written, saved or sent.'); say();
   const [sRaw, mRaw] = await Promise.allSettled([get(process.env.SIMPLIFY_URL || SIMPLIFY).then(JSON.parse), get(process.env.MLH_URL || MLH)]);
   const failed = [sRaw.status === 'rejected' && 'SimplifyJobs', mRaw.status === 'rejected' && 'MLH'].filter(Boolean);
   const intern = sRaw.status === 'fulfilled' ? of.fromSimplify(sRaw.value) : [], hacks = mRaw.status === 'fulfilled' ? of.fromMlh(mRaw.value) : [];
   say(`Sources: SimplifyJobs ${intern.length} internships, MLH ${hacks.length} hackathons${failed.length ? `. COULD NOT READ: ${failed.join(', ')}` : ''}`);
+  if (live && failed.length) return { list: [], problem: `${failed.join(' and ')} could not be read.` };
   if (failed.length === 2) throw new Error('Neither source could be read.');
-  let known = null; try { known = await names(); } catch (e) { say(`(Could not read the Pipeline: ${e.message || 'unknown'}. Nothing was skipped for being already in it.)`); }
+  let known = null; try { known = await names(); } catch (e) { if (live) return { list: [], problem: 'The Pipeline could not be read.' }; say(`(Could not read the Pipeline: ${e.message || 'unknown'}. Nothing was skipped for being already in it.)`); }
   if (!known) say('(The Pipeline was not read, so nothing is skipped for being already in it.)');
   const kj = known ? known.jobs : [], kh = known ? known.hackathons : [];
 
   const a = of.narrowInternships(intern, kj, opt, nowSec), b = of.narrowHackathons(hacks, kh, opt, today);
+  if (live) for (const [r, kind] of [[a, 'internship'], [b, 'hackathon']]) { const kept = r.kept.filter((x) => !record[of.idOf(x)]); r.steps.push({ why: 'suggested before (waiting, added or dismissed)', removed: r.kept.length - kept.length }); r.kept = kept; }
   say(); say(`Internships: ${intern.length} in the feed`); for (const s of a.steps) say(`  - ${String(s.removed).padStart(6)}  ${s.why}`); say(`  = ${a.kept.length} left`);
   say(); say(`Hackathons: ${hacks.length} on the page`); for (const s of b.steps) say(`  - ${String(s.removed).padStart(6)}  ${s.why}`); say(`  = ${b.kept.length} left`);
   const cand = a.kept.sort((x, y) => y.posted - x.posted).slice(0, opt.candidates); if (a.kept.length > cand.length) say(`  (only the ${cand.length} newest internships are sent to Gemini)`);
-  if (!cand.length && !b.kept.length) { say(); say('Nothing left to rank.'); return { list: [] }; }
+  if (!cand.length && !b.kept.length) { say(); say('Nothing left to rank.'); return { list: [], problem: '' }; }
 
   const proj = projects(), want = opt.rank;
-  say(); say(`Ranking: ${cand.length} internships and ${proj.length} public project descriptions go to Gemini, nothing else. Hackathons are not ranked (MLH gives only dates and places): the soonest ${want.hackathons} are taken.`);
+  say(); say(`Ranking: ${cand.length} internships, ${proj.length} public project descriptions${line ? ` and your interests line (${line.length} characters)` : ''} go to Gemini, nothing else. Hackathons are not ranked (MLH gives only dates and places): the soonest ${want.hackathons} are taken.`);
   let picks = [], drops = [];
-  if (cand.length) { const reply = await gemini(of.rankPrompt(proj, cand, want), rankSchema, 'ranking'); ({ picks, drops } = of.checkPicks(reply, proj, cand, want)); }
+  if (cand.length) {
+    try { const reply = await gemini(of.rankPrompt(proj, cand, want, line), rankSchema, 'ranking'); ({ picks, drops } = of.checkPicks(reply, proj, cand, want, line)); }
+    catch (e) { if (!live) throw e; say(`  ! ${e.message || 'unknown'}`); return { list: [], problem: 'Gemini could not rank the listings.' }; }
+  }
   say(`  Gemini picked ${picks.length}${drops.length ? `; rejected ${drops.length}: ${[...new Set(drops)].join('; ')}` : ''}`);
   picks = [...picks, ...of.soonest(b.kept, want.hackathons)];
 
@@ -77,7 +92,8 @@ export async function run({ get = getText, fetchP = fetchPage, gemini = ask, nam
     if (text && of.CLOSED.test(text)) { dead.push(`${label} (the page says it is closed)`); continue; }
     read.push({ ...p, label, page, text, html: page.html, note: text.length > 200 ? '' : typeof page.status === 'number' && page.status < 300 ? ' [page has no readable text]' : ` [page ${page.status}; kept because the feed still lists it]` });
   }
-  // a few requests of six pages each, with a pause between: one huge request meets a busy or rate-limited model too often, many small ones too
+  // Best effort: many pages are drawn by scripts and have no text to read, and Gemini may be busy, so a deadline or class year that could not be read just stays unknown ("check the listing" in the app).
+  // A few requests of six pages each, with a pause between: one huge request meets a busy or rate-limited model too often, many small ones too.
   const readable = read.filter((p) => p.item.kind === 'internship' && p.text.length > 200), facts = new Map(); let problem = '';
   for (let from = 0; from < readable.length; from += PER_REQUEST) {
     const part = readable.slice(from, from + PER_REQUEST); if (from) await pause();
@@ -92,13 +108,37 @@ export async function run({ get = getText, fetchP = fetchPage, gemini = ask, nam
   if (problem) say(`  ! Gemini could not read some pages this time (${problem}); those say "not found".`);
   if (dead.length) { say(); say('Dropped after reading the page:'); for (const d of dead) say(`  - ${d}`); }
 
-  const count = { internship: 0, hackathon: 0 }, list = [];
-  for (const p of final) { if (list.length >= opt.maxItems || count[p.item.kind] >= opt.maxPerKind) continue; count[p.item.kind]++; list.push(p); }
-  say(); say(`THE LIST (${list.length}: at most ${opt.maxItems} in all and ${opt.maxPerKind} of one kind; ${final.length - list.length} more passed but did not fit):`);
+  const cap = { internship: opt.perRun.internships, hackathon: opt.perRun.hackathons }, count = { internship: 0, hackathon: 0 }, list = [];
+  for (const p of final) { if (count[p.item.kind] >= cap[p.item.kind]) continue; count[p.item.kind]++; list.push(p); }
+  say(); say(`THE LIST (${list.length}: at most ${cap.internship} internships and ${cap.hackathon} hackathons a run; ${final.length - list.length} more passed but did not fit):`);
   list.forEach((p, i) => { const x = p.item; say(); say(`${i + 1}. ${x.kind === 'hackathon' ? 'HACKATHON' : 'INTERNSHIP'}  ${x.name}${x.role ? `: ${x.role}` : ''}`);
     say(`   ${x.kind === 'hackathon' ? `${x.starts} to ${x.ends}, ${x.place || x.mode}` : `${x.places.join(' / ') || 'place not stated'}, posted ${new Date(x.posted * 1000).toISOString().slice(0, 10)}`}`);
     say(`   why: ${p.reason}${p.project ? ` (${p.project})` : ''}`); if (x.kind === 'internship') say(`   deadline: ${p.facts.deadline}   class year: ${p.facts.standing}`); say(`   ${x.link}`); });
-  return { list };
+  return { list, problem: '' };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) run().catch((e) => { console.error(`::error::${e.message}`); process.exit(1); });
+// ---- --live and --apply: the only code here that touches the file. The file is read again each time it is changed, never kept from earlier.
+const dirOf = () => process.env.MEMORY_DIR || 'memory';
+const fileOf = () => path.join(dirOf(), 'opportunities.json');
+const readState = () => store.parse(fs.existsSync(fileOf()) ? fs.readFileSync(fileOf(), 'utf8') : null);
+const today = () => localday.dayIn(cfg.timezone, process.env.NOW ? new Date(process.env.NOW) : new Date());
+function apply(result) { // a result -> the file as it is now
+  const next = store.merge(readState(), { ...result, items: result.items.map(store.cleanItem) }, today());
+  fs.mkdirSync(dirOf(), { recursive: true }); fs.writeFileSync(fileOf(), store.serialize(next)); return next;
+}
+export async function live(deps = {}) {
+  const state = readState(), now = deps.now || (process.env.NOW ? new Date(process.env.NOW) : new Date());
+  const { list, problem } = await run({ ...deps, live: true, record: state.record, now });
+  const result = { at: now.toISOString(), kind: process.env.FINDER_SCHEDULED === 'true' ? 'scheduled' : 'manual', problem, items: list.map((p) => store.toItem(p, today())) };
+  if (process.env.RESULT_FILE) fs.writeFileSync(process.env.RESULT_FILE, JSON.stringify(result));
+  const next = apply(result), out = deps.out || console.log;
+  out(''); out(problem ? `Nothing changed: ${problem} The old list stays.` : `Saved. ${next.run.added} new, ${store.undecided(next).length} waiting in all.`);
+  if (problem) console.log(`::warning::The opportunity search did not finish: ${problem}`);
+  return { result, state: next };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const at = process.argv.indexOf('--apply');
+  (at > 0 ? Promise.resolve(apply(JSON.parse(fs.readFileSync(process.argv[at + 1], 'utf8')))).then((n) => console.log(`Applied: ${n.run.added} new.`))
+    : process.argv.includes('--live') ? live() : run()).catch((e) => { console.error(`::error::${e.message}`); process.exit(1); });
+}

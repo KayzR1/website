@@ -11,7 +11,7 @@ const ICONS = {
   search: () => icon(['circle', { cx: 11, cy: 11, r: 6 }], ['path', { d: 'm16 16 4.5 4.5' }]),
 };
 // Where each screen sits in the frame: the bottom-bar tab that is lit, and whether a phone shows "Menu" above it to get back.
-const TAB_OF = { today: 'today', menu: 'today', pipeline: 'pipeline', search: 'search' };
+const TAB_OF = { today: 'today', menu: 'today', new: 'today', pipeline: 'pipeline', search: 'search' };
 const FROM_MENU = ['notes', 'projects', 'home', 'posts', 'log', 'notifications'];
 
 export function createShell({ h, go, signOut, openSearch }) {
@@ -60,14 +60,15 @@ export function menuScreen({ h, main, request, go, signOut, notifyState }) {
   const row = (screen, label, right) => h('li', {}, h('button', { type: 'button', class: 'm-row', onclick: () => go(screen) }, h('span', { class: 'm-name' }, label), right));
   return async function show() {
     const mine = ++n;
-    const postsRight = h('span', { class: 'm-right' }), notifyRight = h('span', { class: 'm-right' });
+    const newRight = h('span', { class: 'm-right' }), postsRight = h('span', { class: 'm-right' }), notifyRight = h('span', { class: 'm-right' });
     main.replaceChildren(
       h('div', { class: 'screen-head' }, h('h1', {}, 'Menu'), h('button', { type: 'button', class: 'linklike done', onclick: () => go('today') }, 'Done')),
       h('h2', { class: 'm-title' }, 'Website'),
       h('ul', { class: 'm-list' }, row('notes', 'Notes'), row('projects', 'Projects'), row('posts', 'Posts', postsRight), row('home', 'Home page text')),
       h('h2', { class: 'm-title' }, 'Cortex'),
-      h('ul', { class: 'm-list' }, row('log', 'Full log'), row('notifications', 'Notifications', notifyRight), h('li', {}, h('button', { type: 'button', class: 'm-row', onclick: signOut }, h('span', { class: 'm-name' }, 'Sign out')))));
+      h('ul', { class: 'm-list' }, row('new', 'New', newRight), row('log', 'Full log'), row('notifications', 'Notifications', notifyRight), h('li', {}, h('button', { type: 'button', class: 'm-row', onclick: signOut }, h('span', { class: 'm-name' }, 'Sign out')))));
     // the two small answers on the right arrive on their own; the menu never waits for them
+    request('/api/projects?opps=1').then((d) => { if (mine === n && d.opps.count) newRight.textContent = `${d.opps.count} waiting`; }).catch(() => {});
     request('/api/posts').then((d) => { const k = d.candidates.filter((c) => c.status === 'new').length; if (mine === n && k) postsRight.textContent = `${k} waiting`; }).catch(() => {});
     notifyState().then((t) => { if (mine === n) notifyRight.textContent = t; }).catch(() => {});
   };

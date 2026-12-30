@@ -1,5 +1,5 @@
 // Shows the notifications Cortex sends, and takes you to the right place when one is tapped. Nothing is cached and nothing else is intercepted.
-const WHERE = /^[a-z]{3,10}(:[a-z]{3,12})?$/; // "posts", "pipeline:hackathons", "capture": a place in Cortex, never an address
+const WHERE = /^[a-z]{3,10}(:[a-z]{3,12})?$/; // "posts", "new", "pipeline:hackathons", "capture": a place in Cortex, never an address
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (e) => {
