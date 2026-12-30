@@ -76,7 +76,8 @@ export function createToday({ mountBrain = () => {}, h, main, request, act, noti
       writingSection(b.writing),
       block('open', 'Still open', (b.open || []).map(tick)),
       block('left', 'Where you left off', (b.left || []).map((x) => h('li', {}, st && st.wide
-        ? h('button', { type: 'button', class: 't-row t-text t-go t-proj', onclick: (ev) => { for (const e of ev.currentTarget.closest('ul').querySelectorAll('.on')) e.classList.remove('on'); ev.currentTarget.classList.add('on'); window.dispatchEvent(new CustomEvent('cortex:light-project', { detail: { repo: x.repo } })); } }, h('span', { class: 't-main' }, h('strong', {}, x.repo), h('span', { class: 't-sub' }, x.title)))
+        ? h('button', { type: 'button', class: 't-row t-text t-go t-proj', onclick: (ev) => { const was = ev.currentTarget.classList.contains('on'); for (const e of ev.currentTarget.closest('ul').querySelectorAll('.on')) e.classList.remove('on'); if (!was) ev.currentTarget.classList.add('on'); // the same project again switches it off
+          window.dispatchEvent(new CustomEvent('cortex:light-project', { detail: { repo: x.repo } })); } }, h('span', { class: 't-main' }, h('strong', {}, x.repo), h('span', { class: 't-sub' }, x.title)))
         : h('p', { class: 't-row t-text' }, h('strong', {}, x.repo), ` ${x.title}`)))),
     ].filter(Boolean);
   }
@@ -93,13 +94,14 @@ export function createToday({ mountBrain = () => {}, h, main, request, act, noti
 
   // Ask: the question goes to Cortex's memory (the same /api/ask as the Ask screen) and the answer shows under the box with its numbered sources. The box is
   // emptied only when an answer came; if Gemini is busy the words stay where they are and a short line says so.
+  const lightSources = (sources) => window.dispatchEvent(new CustomEvent('cortex:light-sources', { detail: { sources } })); // the brain lights these (none: switches them off)
   const KIND = { entry: 'Log', note: 'Note', project: 'Project', pipeline: 'Pipeline' };
   function paintAnswer(problem) {
     const s = st; if (!s) return;
     const parts = s.turns.slice(-1).flatMap((t) => [h('p', { class: 'meta ask-q' }, t.q), h('p', { class: 'ask-text' }, t.a),
-      t.sources.length ? h('ul', { class: 'ask-sources' }, t.sources.map((x) => h('li', { class: 'meta' }, `[${x.n}] ${KIND[x.kind] || x.kind}${x.date ? ` · ${x.date.length === 10 ? prettyDate(x.date) : x.date}` : ''} · ${x.title}`))) : null]);
+      t.sources.length ? h('ul', { class: 'ask-sources' }, t.sources.map((x) => h('li', {}, h('button', { class: 'ask-src', type: 'button', onclick: () => lightSources([x]) }, h('span', { class: 'ask-n' }, x.n), h('span', { class: 'ask-t' }, x.title), h('span', { class: 'sr-sub' }, `${KIND[x.kind] || x.kind}${x.date ? ` · ${x.date.length === 10 ? prettyDate(x.date) : x.date}` : ''}`))))) : null]);
     if (problem) parts.push(h('p', { class: 'meta' }, problem));
-    if (s.turns.length) parts.push(h('button', { class: 'linklike', type: 'button', id: 'today-answer-clear', onclick: () => { s.turns.length = 0; paintAnswer(); } }, 'Clear'));
+    if (s.turns.length) parts.push(h('button', { class: 'linklike', type: 'button', id: 'today-answer-clear', onclick: () => { s.turns.length = 0; paintAnswer(); lightSources([]); } }, 'Clear'));
     s.answer.replaceChildren(...parts.filter(Boolean));
   }
   const ask = () => {
@@ -108,7 +110,7 @@ export function createToday({ mountBrain = () => {}, h, main, request, act, noti
       clearNotices(); s.askBtn.disabled = true; s.answer.setAttribute('aria-busy', 'true');
       try {
         const d = await request('/api/ask', { question: q, history: s.turns.slice(-3).map((t) => ({ q: t.q, a: t.a })) });
-        s.turns.push({ q, a: d.answer, sources: d.sources || [] }); window.dispatchEvent(new CustomEvent('cortex:light-sources', { detail: { sources: d.sources || [] } }));
+        s.turns.push({ q, a: d.answer, sources: d.sources || [] }); lightSources(d.sources || []);
         if (st === s && s.draft.text.trim() === q) { s.draft.text = ''; s.draft.restored = false; s.box.value = ''; rescue.clear(); }
         paintAnswer();
       } catch (e) { paintAnswer(e && e.message ? e.message : 'Could not answer right now.'); }

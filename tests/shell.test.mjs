@@ -425,7 +425,7 @@ test('Today box: Ask shows the answer and its sources under the box and empties 
   assert.equal(await page.locator('#log-ask').isDisabled(), true); assert.equal(await page.locator('#log-save').isDisabled(), true);
   assert.equal(await page.locator('#log-save').innerText(), 'Save to log'); assert.equal(await page.locator('#log-ask').innerText(), 'Ask');
   await page.locator('#log-text').fill('What did I change in Skylane?'); await page.locator('#log-ask').click(); await page.waitForSelector('#today-answer .ask-text');
-  assert.match(await page.locator('#today-answer .ask-text').innerText(), /grid \[1\]/); assert.match(await page.locator('#today-answer .ask-sources').innerText(), /\[1\] Log · .* · Grid collision check in Skylane/);
+  assert.match(await page.locator('#today-answer .ask-text').innerText(), /grid \[1\]/); assert.match(await page.locator('#today-answer .ask-src').innerText().then((t) => t.replace(/\s+/g, ' ')), /1 Grid collision check in Skylane Log · /);
   assert.equal(await page.locator('#log-text').inputValue(), '', 'an answered question empties the box'); assert.deepEqual(bodies[0], { question: 'What did I change in Skylane?', history: [] });
   mode = 'busy'; await page.locator('#log-text').fill('And last week?'); await page.locator('#log-ask').click(); await page.waitForFunction(() => /could not answer/.test(document.querySelector('#today-answer')?.textContent || ''));
   assert.equal(await page.locator('#log-text').inputValue(), 'And last week?', 'the words stay when no answer came'); assert.equal(mock.writes().length, 0, 'asking never writes to the log');
@@ -455,6 +455,9 @@ test('Mac Today events: a project in Where you left off lights its history; Save
   await page.route('**/api/ask', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ answer: 'A grid [1].', sources: [{ n: 1, kind: 'entry', id: 'x', date: day, title: 'T' }] }) }));
   await page.locator('#log-text').fill('What changed?'); await page.locator('#log-ask').click(); await page.waitForFunction(() => window.__ev.some((e) => e[0] === 'light-sources'));
   assert.deepEqual(await page.evaluate(() => window.__ev.find((e) => e[0] === 'light-sources')[1].sources.map((x) => [x.kind, x.id])), [['entry', 'x']]);
+  await page.locator('#today-answer .ask-src').click(); assert.deepEqual(await page.evaluate(() => window.__ev.at(-1)[1].sources.map((x) => x.id)), ['x'], 'a source line lights just that source');
+  await page.locator('#today-answer-clear').click(); assert.deepEqual(await page.evaluate(() => window.__ev.at(-1)), ['light-sources', { sources: [] }], 'Clear switches the dots off');
+  await page.locator('.t-proj').first().click(); await page.locator('.t-proj').first().click(); assert.equal(await page.locator('.t-proj.on').count(), 0, 'the same project twice: off again');
   await ctx.close();
   const p = await open(PHONE, { mobile: true }); await p.page.waitForSelector('.t-due'); assert.equal(await p.page.locator('.t-proj').count(), 0); assert.equal(await p.page.locator('.t-left .t-text').count(), 1); await p.ctx.close();
 });
