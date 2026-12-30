@@ -292,7 +292,7 @@ test('Search: Cmd+K opens the box over any screen, keys move and open, Esc close
   await page.keyboard.press('Enter'); await page.waitForSelector('.pipe.open'); assert.equal(await page.locator('dialog.palette').count(), 0);
   assert.match(await page.locator('.pipe.open .pipe-name').innerText(), /DeltaHack/);
   await page.keyboard.press('Meta+k'); await page.keyboard.type('DeltaHack'); await page.waitForSelector('.palette .sr-main'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter'); await page.waitForSelector('.pipe.open .pipe-form'); // Edit
+  await page.keyboard.press('Enter'); await page.waitForSelector('.pipe-side .pipe-form'); // Edit, in the panel
   await page.keyboard.press('Meta+k'); await page.keyboard.type('DeltaHack'); await page.waitForSelector('.palette .sr-main'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('s');
   await page.waitForFunction(() => document.activeElement?.tagName === 'SELECT');
   await ctx.close();
@@ -330,3 +330,63 @@ test('no Content Security Policy violations in any of the above, the search over
 // ---- step 3: one search box
 const asks = (page) => { const seen = []; page.on('request', (r) => { if (r.url().includes('/api/ask')) seen.push(r.url()); }); return seen; };
 const heads = (page, scope = '') => page.locator(`${scope} .sr-group h2`).allInnerTexts();
+
+test('Mac Pipeline: a row opens in the panel on the right, and every row can be reached and its status changed with the keyboard alone', { skip }, async () => {
+  seed(); const { page, ctx } = await open(MAC);
+  await page.locator('#side .side-item', { hasText: 'Pipeline' }).click(); await page.waitForSelector('.pipe-split .pipe');
+  await page.evaluate(() => { window.__opened = []; window.open = (u) => { window.__opened.push(u); return null; }; });
+  assert.equal(await page.locator('.pipe-body').count(), 0, 'nothing expands inside the list');
+  assert.equal(await page.locator('.pipe-keys').innerText().then((t) => t.replace(/\s+/g, ' ')), '↑ ↓ move E edit O open N add');
+  assert.deepEqual(await page.locator('.pipe-head').first().locator('span').evaluateAll((els) => els.map((e) => e.className.split(' ')[0])), ['pipe-name', 'pipe-sub', 'pipe-st', 'pipe-when']);
+  assert.equal(await page.locator('.pipe-head[tabindex="0"]').count(), 1, 'one row is the tab stop');
+  const sel = () => page.locator('.pipe-head[aria-current=true] .pipe-name').innerText();
+  await page.locator('.pipe-head[tabindex="0"]').focus();
+  await page.keyboard.press('ArrowDown'); const second = await sel(); assert.equal(await page.locator('.pipe-side-name').innerText(), second); assert.equal(await page.evaluate(() => document.activeElement.className), 'pipe-head');
+  await page.keyboard.press('ArrowDown'); assert.equal(await sel(), second, 'the last open row: down stays put');
+  await page.keyboard.press('ArrowUp'); const first = await sel(); assert.notEqual(first, second);
+  await page.keyboard.press('ArrowDown'); assert.equal(await sel(), second);
+  assert.deepEqual(await page.locator('.pipe-fields dt').allInnerTexts(), ['Next', 'Due', 'Contact', 'Sent', 'Via']);
+  // status, keyboard only: Tab from the row to the panel's menu, then change it
+  for (let i = 0; i < 8 && !(await page.evaluate(() => document.activeElement.matches('.pipe-side select'))); i++) await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.matches('.pipe-side select')), true);
+  const before = await page.locator('.pipe-head[aria-current=true] .pipe-st').innerText(), writes = sheets.writes.length;
+  await page.keyboard.press('ArrowDown'); await page.waitForFunction((b) => document.querySelector('.pipe-head[aria-current=true] .pipe-st')?.textContent !== b, before);
+  assert.ok(sheets.writes.length > writes, 'the sheet was written'); assert.equal(await sel(), second, 'the same row stays selected');
+  assert.equal(await page.evaluate(() => document.activeElement.matches('.pipe-side select')), true, 'the cursor stays on the menu after the save');
+  // E edits, and letters typed into the form are not shortcuts
+  await page.locator('.pipe-head[aria-current=true]').focus(); await page.keyboard.press('e');
+  await page.waitForSelector('.pipe-side .pipe-form'); assert.equal(await page.evaluate(() => document.activeElement.tagName), 'INPUT');
+  await page.keyboard.type('one'); assert.equal((await page.evaluate(() => document.activeElement.value)).endsWith('one'), true);
+  assert.equal(await page.locator('#pipe-add[open]').count(), 0, 'n typed in a field adds nothing'); assert.equal(await page.evaluate(() => window.__opened.length), 0);
+  await page.getByRole('button', { name: 'Cancel' }).press('Enter'); await page.waitForSelector('.pipe-side .pipe-fields');
+  assert.equal(await page.evaluate(() => document.activeElement.className), 'pipe-head', 'Cancel hands the cursor back to the row');
+  // N adds, and ⌘K still works from the list
+  await page.keyboard.press('n'); await page.waitForSelector('#pipe-add[open]'); assert.equal(await page.evaluate(() => document.activeElement.tagName), 'INPUT');
+  await page.keyboard.type('noe'); assert.equal(await page.evaluate(() => document.activeElement.value), 'noe');
+  await page.locator('.pipe-head[aria-current=true]').focus(); await page.keyboard.press('Meta+k'); await page.waitForSelector('dialog.palette[open]');
+  await page.keyboard.press('e'); assert.equal(await page.locator('.pipe-side .pipe-form').count(), 0, 'keys are ignored while the search is open'); assert.equal(await page.locator('#palette-q').inputValue(), 'e');
+  await page.keyboard.press('Meta+k'); await page.waitForFunction(() => !document.querySelector('dialog.palette'));
+  // O opens the link (Hackathons have them)
+  await page.locator('.subtabs').getByRole('button', { name: 'Hackathons' }).click(); await page.waitForSelector('.pipe-split .pipe');
+  await page.locator('.pipe-head[tabindex="0"]').focus();
+  for (let i = 0; i < 12 && !(await page.locator('.pipe-side a.btn').count()); i++) await page.keyboard.press('ArrowDown');
+  const href = await page.locator('.pipe-side a.btn').getAttribute('href'); assert.match(href, /^https:\/\//);
+  await page.keyboard.press('o'); assert.deepEqual(await page.evaluate(() => window.__opened), [href]);
+  // crossing 1200px keeps the row open in the other layout, and back
+  const name = await sel();
+  await page.setViewportSize({ width: 1000, height: 800 }); await page.waitForSelector('.pipe.open .pipe-body:not([hidden])');
+  assert.equal(await page.locator('.pipe-split').count(), 0); assert.equal(await page.locator('.pipe.open .pipe-name').innerText(), name);
+  await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForSelector('.pipe-split'); assert.equal(await sel(), name); assert.equal(await page.locator('.pipe-side-name').innerText(), name);
+  await ctx.close();
+});
+
+test('Pipeline between 900px and 1200px and on a phone still opens rows in place, and typed edits are protected when you switch rows', { skip }, async () => {
+  seed(); const { page, ctx } = await open({ width: 1000, height: 800 });
+  await page.locator('#side .side-item', { hasText: 'Pipeline' }).click(); await page.waitForSelector('.pipe');
+  assert.equal(await page.locator('.pipe-split, .pipe-keys').count(), 0);
+  await page.locator('.pipe-head').nth(0).click(); await page.waitForSelector('.pipe-body:not([hidden])');
+  await page.locator('.pipe.open .pipe-body').getByRole('button', { name: 'Edit' }).click(); await page.locator('.pipe.open .pipe-body input').first().fill('Changed name');
+  await page.locator('.pipe-head').nth(1).click(); await page.waitForSelector('#dialog[open]'); assert.match(await page.locator('#dialog-text').innerText(), /Discard/);
+  await page.getByRole('button', { name: 'Cancel' }).last().click(); assert.equal(await page.locator('.pipe.open .pipe-body input').first().inputValue(), 'Changed name');
+  await ctx.close();
+});

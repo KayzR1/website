@@ -8,6 +8,7 @@ const shift = (s, n) => iso(new Date(at(s).getTime() + n * DAY));
 const gap = (a, b) => Math.round((at(a) - at(b)) / DAY);
 const short = (s) => at(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const full = (s) => at(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+const WIDE = window.matchMedia('(min-width:1200px)'); // from here a row opens in the panel on the right instead of in the list
 const KIND = { followup: 'Follow up', deadline: 'Deadline', hackathon: 'Hackathon' };
 
 export function createPipeline({ h, main, request, act, notice, clearNotices, confirmBox, sectionTabs, today, queueFit }) {
@@ -23,7 +24,7 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
     pl = { d: r.pipeline, view: GROUP_LABEL[view] || view === 'calendar' ? view : 'jobs', month: today().slice(0, 7), day: null, open: open || null, dirty: false, cards: new Map(), editors: new Map() }; draw();
     if (open && pl.cards.has(open)) {
       main.querySelector(`.pipe[data-id="${CSS.escape(open)}"]`)?.scrollIntoView({ block: 'center' });
-      if (edit) pl.editors.get(open)?.(); else if (status) main.querySelector(`.pipe[data-id="${CSS.escape(open)}"] .pipe-body select`)?.focus();
+      if (edit) pl.editors.get(open)?.(); else if (status) main.querySelector(pl.wide ? '.pipe-side select' : `.pipe[data-id="${CSS.escape(open)}"] .pipe-body select`)?.focus();
     }
   }
   const send = (body, ok) => act(async () => { clearNotices(); const r = await request('/api/projects', { action: 'pipeline', ...body }); pl.d = r.pipeline; draw(); if (r.pipeline.calendarFailed) notice('warn', 'Saved to the sheet, but the calendar could not be updated. Try Sync calendar.'); else if (ok) notice('ok', ok); });
@@ -60,18 +61,27 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
     const d = pl.d, hack = it.group === 'hackathons', closed = d.closed.includes(it.status);
     const sentWord = hack ? 'Applied' : 'Sent', nd = nextDateOf(it);
     const box = h('article', { class: `pipe${closed ? ' closed' : ''}`, 'data-id': it.id });
-    const head = h('button', { class: 'pipe-head', type: 'button', 'aria-expanded': 'false', onclick: () => toggle(it.id) },
-      h('span', { class: 'pipe-name' }, it.name),
-      h('span', { class: 'pipe-line2' }, it.status !== 'Sent' && it.status !== sentWord ? h('span', { class: 'pipe-st' }, it.status) : null, h('span', { class: 'pipe-sub' }, shortLine(it, sentWord))),
-      nd ? h('span', { class: `pipe-when${isOverdue(it, today(), d.closed) ? ' overdue' : ''}` }, short(nd)) : null);
+    const wide = pl.wide, status = it.status !== 'Sent' && it.status !== sentWord ? h('span', { class: 'pipe-st' }, it.status) : null;
+    const dateCell = nd ? h('span', { class: `pipe-when${isOverdue(it, today(), d.closed) ? ' overdue' : ''}` }, short(nd)) : null;
+    const head = wide // wide: name, role, status, date, and one row is the tab stop (arrows move it); narrower: tap to open in place
+      ? h('button', { class: 'pipe-head', type: 'button', tabindex: '-1', 'aria-controls': 'pipe-side', onclick: () => toggle(it.id) }, h('span', { class: 'pipe-name' }, it.name), h('span', { class: 'pipe-sub' }, it.role || ''), h('span', { class: 'pipe-st' }, it.status), dateCell)
+      : h('button', { class: 'pipe-head', type: 'button', 'aria-expanded': 'false', onclick: () => toggle(it.id) }, h('span', { class: 'pipe-name' }, it.name), h('span', { class: 'pipe-line2' }, status, h('span', { class: 'pipe-sub' }, shortLine(it, sentWord))), dateCell);
     const body = () => {
       const sel = h('select', { 'aria-label': `Status of ${it.name}`, onchange: () => send({ op: 'update', id: it.id, was: it.name, fields: { status: sel.value } }) }, d.lists.status.map((s) => h('option', { value: s }, s)));
       sel.value = it.status;
       const canMark = !closed && !it.sent && it.status !== sentWord && d.lists.status.includes(sentWord); // one tap: status and today's date
-      const edit = () => { pl.dirty = false; panel.replaceChildren(form(it.group, it, (fields) => send({ op: 'update', id: it.id, was: it.name, fields }, 'Saved to the sheet.'),
+      const edit = () => { pl.dirty = false; const into = wide ? pl.side : panel; into.replaceChildren(wide ? h('h2', { class: 'pipe-side-name' }, it.name) : null, form(it.group, it, (fields) => send({ op: 'update', id: it.id, was: it.name, fields }, 'Saved to the sheet.'),
         h('button', { class: 'btn', type: 'button', onclick: draw }, 'Cancel'),
-        h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox(`Clear "${it.name}" from the sheet?`, 'Clear row')) send({ op: 'delete', id: it.id, was: it.name }, 'Cleared.'); } }, 'Clear row'))); panel.querySelector('.pipe-form').addEventListener('input', () => { pl.dirty = true; }); };
+        h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox(`Clear "${it.name}" from the sheet?`, 'Clear row')) send({ op: 'delete', id: it.id, was: it.name }, 'Cleared.'); } }, 'Clear row'))); into.querySelector('.pipe-form').addEventListener('input', () => { pl.dirty = true; }); if (wide) into.querySelector('input')?.focus(); };
       pl.editors.set(it.id, edit);
+      const actions = h('div', { class: 'actions' }, sel, canMark ? h('button', { class: 'btn', type: 'button', onclick: () => send({ op: 'update', id: it.id, was: it.name, fields: { status: sentWord, sent: today() } }, `${sentWord} today.`) }, `${sentWord} today`) : null, h('button', { class: 'btn', type: 'button', onclick: edit }, 'Edit'), it.link ? h('a', { class: 'btn', href: it.link, target: '_blank', rel: 'noopener' }, 'Open') : null);
+      if (wide) {
+        const row = (k, v) => [h('dt', {}, k), h('dd', {}, v || '–')];
+        return [h('h2', { class: 'pipe-side-name' }, it.name), it.role ? h('p', { class: 'meta pipe-side-role' }, it.role) : null, actions,
+          h('dl', { class: 'pipe-fields' }, row('Next', it.next), row('Due', it.due && short(it.due)), row('Contact', it.contact), row(hack ? 'Applied' : 'Sent', it.sent && full(it.sent)), row(hack ? 'Dates' : 'Via', hack ? `${short(it.starts)}${it.ends !== it.starts ? `–${short(it.ends)}` : ''}, ${at(it.starts).getFullYear()}` : it.via),
+            ...(hack && it.travel ? row('Travel', it.travel) : []), ...(hack && it.team ? row('Team', it.team) : []), ...(it.check ? row('Check', it.check) : [])),
+          h('h3', {}, 'Notes'), h('p', { class: 'pipe-notes pipe-notes-box' }, it.notes || '–')];
+      }
       const lines = hack ? [
         it.role ? line('', it.role) : null,
         line('', `${short(it.starts)}${it.ends !== it.starts ? `–${short(it.ends)}` : ''}, ${at(it.starts).getFullYear()}`, ` · ${when(it.starts)}`),
@@ -85,16 +95,19 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
         it.next ? line('', `Next: ${it.next}`) : null, it.notes ? h('p', { class: 'pipe-notes' }, it.notes) : null,
         hack && it.travel ? line('', `Travel: ${it.travel}`) : null, hack && it.team ? line('', `Team: ${it.team}`) : null,
         it.check ? line('pipe-check', `Check: ${it.check}`) : null,
-        h('div', { class: 'actions' }, sel, canMark ? h('button', { class: 'btn', type: 'button', onclick: () => send({ op: 'update', id: it.id, was: it.name, fields: { status: sentWord, sent: today() } }, `${sentWord} today.`) }, `${sentWord} today`) : null, h('button', { class: 'btn', type: 'button', onclick: edit }, 'Edit'), it.link ? h('a', { class: 'btn', href: it.link, target: '_blank', rel: 'noopener' }, 'Open') : null)].filter(Boolean); // append would print a bare null
+        actions].filter(Boolean); // append would print a bare null
     };
     const panel = h('div', { class: 'pipe-body', hidden: true });
-    box.append(head, panel);
-    pl.cards.set(it.id, (on) => { head.setAttribute('aria-expanded', String(on)); box.classList.toggle('open', on); panel.hidden = !on; panel.replaceChildren(...(on ? body() : [])); });
+    box.append(head); if (!wide) box.append(panel);
+    pl.cards.set(it.id, (on) => {
+      if (wide) { head.setAttribute('aria-current', String(on)); head.tabIndex = on ? 0 : -1; box.classList.toggle('open', on); if (on) pl.side.replaceChildren(...body()); return; }
+      head.setAttribute('aria-expanded', String(on)); box.classList.toggle('open', on); panel.hidden = !on; panel.replaceChildren(...(on ? body() : [])); });
     return box;
   }
   // Open this row and close the one that was open; asks first if the open row has an edit you have typed in.
   async function toggle(id) {
     if (pl.dirty && !(await confirmBox('Discard what you typed in this row?', 'Discard'))) return;
+    if (pl.wide && pl.open === id) return; // in the panel a row stays selected
     pl.dirty = false; const was = pl.open; pl.open = was === id ? null : id;
     if (was) pl.cards.get(was)?.(false);
     if (pl.open) pl.cards.get(id)(true);
@@ -142,15 +155,44 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
   }
 
   function draw() {
-    pl.dirty = false;
-    const open = main.querySelector('#pipe-add')?.open;
-    main.replaceChildren(sectionTabs('pipeline'),
-      h('div', { class: 'bar pipe-bar' }, h('h1', {}, 'Pipeline'), h('button', { class: 'linklike refresh-small', type: 'button', onclick: () => show(pl.view) }, 'Refresh')), // a phone app has no reload; on a Mac the screen reloads itself
-      h('nav', { class: 'subtabs', 'aria-label': 'Pipeline' }, [...Object.keys(GROUP_LABEL), 'calendar'].map((v) => h('button', { type: 'button', 'aria-current': pl.view === v ? 'page' : null, onclick: () => { pl.view = v; pl.open = null; draw(); } }, v === 'calendar' ? 'Calendar' : GROUP_LABEL[v]))),
-      ...(pl.view === 'calendar' ? calendar() : list(pl.view)).filter(Boolean)); // replaceChildren would print a bare null
+    pl.dirty = false; pl.wide = WIDE.matches && pl.view !== 'calendar';
+    const open = main.querySelector('#pipe-add')?.open, ae = document.activeElement, inSide = !!ae?.closest?.('.pipe-side'), inRow = ae?.closest?.('.pipe')?.dataset.id; // where the cursor was, so a redraw does not drop it
+    const head = [h('div', { class: 'bar pipe-bar' }, h('h1', {}, 'Pipeline'), h('button', { class: 'linklike refresh-small', type: 'button', onclick: () => show(pl.view) }, 'Refresh')), // a phone app has no reload; on a Mac the screen reloads itself
+      h('nav', { class: 'subtabs', 'aria-label': 'Pipeline' }, [...Object.keys(GROUP_LABEL), 'calendar'].map((v) => h('button', { type: 'button', 'aria-current': pl.view === v ? 'page' : null, onclick: () => { pl.view = v; pl.open = null; draw(); } }, v === 'calendar' ? 'Calendar' : GROUP_LABEL[v])))];
+    if (pl.view === 'calendar') main.replaceChildren(sectionTabs('pipeline'), ...head, ...calendar().filter(Boolean)); // replaceChildren would print a bare null
+    else {
+      pl.side = pl.wide ? h('div', { class: 'pipe-side-body' }, h('p', { class: 'meta' }, 'Pick a row to see it here.')) : null;
+      const rows = list(pl.view).filter(Boolean);
+      main.replaceChildren(sectionTabs('pipeline'), ...(pl.wide ? [h('div', { class: 'pipe-split' }, h('div', { class: 'pipe-main' }, ...head, ...rows),
+        h('aside', { class: 'pipe-side', id: 'pipe-side', 'aria-label': 'Details' }, pl.side, h('p', { class: 'pipe-keys' }, h('span', {}, '↑ ↓ move'), h('span', {}, 'E edit'), h('span', {}, 'O open'), h('span', {}, 'N add'))))] : [...head, ...rows]));
+    }
     const add = main.querySelector('#pipe-add'); if (open && add) add.open = true;
     if (pl.open) pl.cards.get(pl.open)?.(true);
+    if (pl.wide) { // one row is the tab stop: the open one, else the first
+      const heads = [...main.querySelectorAll('.pipe-head')]; if (!pl.open && heads[0]) heads[0].tabIndex = 0;
+      const focusRow = (id) => main.querySelector(`.pipe[data-id="${CSS.escape(id)}"] .pipe-head`)?.focus();
+      if (inSide) { if (ae.matches('select')) main.querySelector('.pipe-side select')?.focus(); else if (pl.open) focusRow(pl.open); } else if (inRow) focusRow(pl.open || inRow);
+    }
     queueFit();
   }
+
+  // ---- keys, while a row has focus (1200px and wider only): up and down move, E edits, O opens the link, N adds
+  async function onKey(e) {
+    const head = e.target.closest?.('.pipe-split .pipe-head');
+    if (!pl?.wide || !head || e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) return;
+    const id = head.closest('.pipe').dataset.id, key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      e.preventDefault(); const rows = [...main.querySelectorAll('.pipe-split .pipe-head')].filter((x) => !x.closest('details:not([open])')), to = rows[rows.indexOf(head) + (key === 'ArrowDown' ? 1 : -1)];
+      if (!to) return; const toId = to.closest('.pipe').dataset.id; await toggle(toId); if (pl.open === toId) to.focus();
+    } else if (key === 'e' || key === 'o') {
+      e.preventDefault(); await toggle(id); if (pl.open !== id) return;
+      if (key === 'e') pl.editors.get(id)?.(); else { const link = pl.d.items.find((i) => i.id === id)?.link; if (link) window.open(link, '_blank', 'noopener,noreferrer'); }
+    } else if (key === 'n') {
+      e.preventDefault(); const add = main.querySelector('#pipe-add'); if (!add) return; add.open = true; add.scrollIntoView({ block: 'nearest' }); add.querySelector('input')?.focus();
+    }
+  }
+  main.addEventListener('keydown', onKey);
+  WIDE.addEventListener('change', () => { if (pl && !pl.dirty && main.querySelector('.pipe-bar')) draw(); }); // crossing 1200px keeps the open row open in the other layout (unless you have typed an edit: that stays until the next redraw)
   return { show };
 }
