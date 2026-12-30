@@ -784,7 +784,7 @@ const todayBrain = createTodayBrain({ h, prettyDate, graph: quietGraph, regions:
   flat: (g, onNode, onClear) => { const { pos, reg } = layout(g.nodes, g.edges); return flatBrain(g, pos, reg, onNode, onClear, onClear); } });
 const todayScreen = createToday({ mountBrain: todayBrain.mount, related: (id) => quiet(`/api/memory?related=${encodeURIComponent(id)}`), openHit: (r) => openHit(r), h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, queueFit, mark,
   rescue: { read: () => { try { const r = JSON.parse(sessionStorage.getItem(RESCUE_TODAY) || 'null'); return r && typeof r.text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r : null; } catch { return null; } }, clear: clearRescueToday },
-  openPipeline: (view) => goSection('pipeline', view), openMenu: () => goSection('menu'), openNew: () => goSection('new'), openPosts: () => goSection('posts'), openNotes: () => goSection('notes') });
+  openPipeline: (view) => goSection('pipeline', view), openMenu: () => goSection('menu'), openNew: () => goSection('new'), openPosts: () => goSection('posts'), openNotes: () => goSection('notes'), openBrain: () => { mapWasOpen = true; goSection('search', ''); } });
 const newScreen = createNew({ h, main, request, notice, clearNotices, fail, mark, go: (name) => goSection(name), findNow: (...a) => findNow(...a) });
 // A search result opens its own item, always through goSection so unsaved text is asked about first. how: { edit, status } for a Pipeline row.
 async function openHit(r, how = {}) {

@@ -14,7 +14,7 @@ export function dueRow(e, now) {
   return { name: e.name, what, when: word, overdue: n < 0, view: VIEW[e.group] || (e.kind === 'followup' ? 'jobs' : 'hackathons'), id: e.id, act: e.act || null, to: e.to || null, was: e.was || e.name, prev: e.prev || null };
 }
 
-export function createToday({ mountBrain = () => {}, related = null, openHit = () => {}, h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, rescue, openPipeline, openMenu, openNew, openPosts = () => {}, openNotes = () => {}, queueFit, mark }) {
+export function createToday({ mountBrain = () => {}, related = null, openHit = () => {}, h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, rescue, openPipeline, openMenu, openNew, openPosts = () => {}, openNotes = () => {}, openBrain = () => {}, queueFit, mark }) {
   let st = null; // the open screen: { draft: { text, date, restored }, box, sections, n: the newest load }
   const mac = /Mac/.test(navigator.platform);
 
@@ -153,7 +153,9 @@ export function createToday({ mountBrain = () => {}, related = null, openHit = (
     main.replaceChildren(h('div', { class: 'today' },
       h('div', { class: 'screen-head' }, h('div', {}, h('h1', {}, 'Today'), h('p', { class: 'meta screen-date' }, h('span', { class: 'd-short' }, short), h('span', { class: 'd-long' }, long))),
         h('div', { class: 'screen-tools' }, h('button', { type: 'button', class: 'linklike refresh-small', onclick: () => { clearNotices(); load(); } }, 'Refresh'), h('button', { type: 'button', class: 'menu-btn', id: 'menu-open', 'aria-label': 'Menu', onclick: openMenu }, h('span', { 'aria-hidden': 'true' }, '•••')))),
-      wrap, sections, h('div', { class: 't-brain' })));
+      wrap, sections, h('div', { class: 't-brain' }),
+      // on a phone (the live brain has no room on Today): a picture of it that opens the real one under Ask
+      h('button', { type: 'button', class: 't-still', id: 'brain-still', 'aria-label': 'Open the brain', onclick: openBrain }, h('img', { src: '/admin/brain-still.jpg', alt: '', width: 600, height: 460, loading: 'lazy', decoding: 'async' }))));
     mountBrain(main.querySelector('.t-brain')); // the brain beside the lists on a Mac (admin/today-brain.mjs)
     st = { draft, box, sections, answer, related: rel, askBtn, turns: [], wide: matchMedia('(min-width: 1200px)').matches, root: main.firstChild, n: st ? st.n : 0 };
     refresh(); queueFit();

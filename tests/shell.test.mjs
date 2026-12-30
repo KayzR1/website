@@ -461,6 +461,12 @@ test('Mac Today events: a project in Where you left off lights its history; Save
   await ctx.close();
   const p = await open(PHONE, { mobile: true }); await p.page.waitForSelector('.t-due'); assert.equal(await p.page.locator('.t-proj').count(), 0); assert.equal(await p.page.locator('.t-left .t-text').count(), 1); await p.ctx.close();
 });
+test('Phone Today ends with a picture of the brain that opens the real one under Ask; the Mac has the live brain instead', { skip }, async () => {
+  seed(); const p = await open(PHONE, { mobile: true }); await p.page.waitForSelector('#brain-still');
+  assert.equal(await p.page.locator('#brain-still img').getAttribute('src'), '/admin/brain-still.jpg'); assert.equal((await p.page.request.get(site.url + '/admin/brain-still.jpg')).status(), 200);
+  await p.page.locator('#brain-still').click(); await p.page.waitForSelector('.map-details[open]'); assert.equal(await p.page.locator('h1').innerText(), 'Ask'); await p.ctx.close();
+  const m = await open(MAC); await m.page.waitForSelector('#brain-still', { state: 'attached' }); assert.equal(await m.page.locator('#brain-still').isVisible(), false); await m.ctx.close();
+});
 test('Today shows New after Due soon: the first item and "See all 4"; one item has no "See all"; none draws nothing; both open the New screen', { skip }, async () => {
   seed(); seedOpps(four()); const { page, ctx } = await open(PHONE, { mobile: true });
   await page.waitForSelector('.t-new');
