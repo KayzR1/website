@@ -774,7 +774,8 @@ const showMenu = menuScreen({ h, main, request, go: (name) => goSection(name), s
 const showNotifications = () => { main.replaceChildren(h('div', { class: 'screen-head' }, h('h1', {}, 'Notifications')), notify.section()); };
 const todayScreen = createToday({ h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, queueFit, mark,
   rescue: { read: () => { try { const r = JSON.parse(sessionStorage.getItem(RESCUE_TODAY) || 'null'); return r && typeof r.text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r : null; } catch { return null; } }, clear: clearRescueToday },
-  openPipeline: (view) => goSection('pipeline', view), openMenu: () => goSection('menu'), openNew: () => goSection('new'), openPosts: () => goSection('posts'), openNotes: () => goSection('notes') });
+  openPipeline: (view) => goSection('pipeline', view), openMenu: () => goSection('menu'), openNew: () => goSection('new'), openPosts: () => goSection('posts'), openNotes: () => goSection('notes'),
+  mountBrain: (el) => window.dispatchEvent(new CustomEvent('cortex:mount-brain', { detail: { el } })) }); // the Mac brain column: a module listens and draws into el
 const newScreen = createNew({ h, main, request, notice, clearNotices, fail, mark, go: (name) => goSection(name), findNow: (...a) => findNow(...a) });
 // A search result opens its own item, always through goSection so unsaved text is asked about first. how: { edit, status } for a Pipeline row.
 async function openHit(r, how = {}) {

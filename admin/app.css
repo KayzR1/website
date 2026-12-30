@@ -620,3 +620,12 @@ dialog.palette[open] { display:flex; flex-direction:column; }
   .ask-split .map-details { margin:0; position:sticky; top:30px; }
   .ask-split .map-details summary { display:none; }
 }
+@media (min-width:1200px) {
+  .today.has-brain { grid-template-columns:minmax(0, 1.05fr) minmax(0, 1fr); max-width:none; }
+  .today.has-brain .today-log, .today.has-brain .t-sec, .today.has-brain.has-due .t-due, .today.has-brain.has-due .today-log, .today.has-brain.has-due .t-sec { grid-column:1; grid-row:auto; }
+  .today.has-brain .today-log { grid-row:2; }
+  .today.has-brain .t-brain { grid-column:2; grid-row:2 / span 24; align-self:start; position:sticky; top:24px; }
+  .t-brain .t-sec h2 { margin-top:1.4em; }
+  .t-proj.on .t-name, .t-proj.on strong { color:var(--accent); }
+  .t-proj .t-sub { display:block; font-weight:400; color:var(--muted); }
+}

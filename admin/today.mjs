@@ -13,7 +13,7 @@ export function dueRow(e, now) {
   return { name: e.name, what, when: word, overdue: n < 0, view: VIEW[e.group] || (e.kind === 'followup' ? 'jobs' : 'hackathons'), id: e.id, act: e.act || null, to: e.to || null, was: e.was || e.name, prev: e.prev || null };
 }
 
-export function createToday({ h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, rescue, openPipeline, openMenu, openNew, openPosts = () => {}, openNotes = () => {}, queueFit, mark }) {
+export function createToday({ h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, rescue, openPipeline, openMenu, openNew, openPosts = () => {}, openNotes = () => {}, mountBrain = null, queueFit, mark }) {
   let st = null; // the open screen: { draft: { text, date, restored }, box, sections, n: the newest load }
   const mac = /Mac/.test(navigator.platform);
 
@@ -25,7 +25,10 @@ export function createToday({ h, main, request, act, notice, clearNotices, today
     window.dispatchEvent(new CustomEvent('cortex:new-count', { detail: b.fresh ? b.fresh.count : 0 })); // the New tab's badge
     if (b.limits && b.limits.detail) st.box.maxLength = b.limits.detail;
     const parts = sections(b); st.root.classList.toggle('has-due', parts.some((p) => p.classList.contains('t-due')));
-    st.sections.replaceChildren(...parts);
+    // on a wide Mac window the right-hand column holds the brain, with Where you left off under it
+    const left = st.rcol ? parts.filter((p) => p.classList.contains('t-left')) : [];
+    if (st.rcol) st.rcol.replaceChildren(st.mount, ...left);
+    st.sections.replaceChildren(...parts.filter((p) => !left.includes(p)));
     queueFit();
   }
   // One Due soon row: opens the Pipeline, with one button to mark it done. Done turns the row into a line with Undo that puts back exactly what was there.
@@ -75,7 +78,9 @@ export function createToday({ h, main, request, act, notice, clearNotices, today
         b.fresh.count > 1 ? h('li', {}, h('button', { type: 'button', class: 't-row t-go', id: 'new-all', onclick: openNew }, h('span', { class: 't-name t-plain' }, `See all ${b.fresh.count}`), h('span', { class: 't-chev', 'aria-hidden': 'true' }))) : null)) : null,
       writingSection(b.writing),
       block('open', 'Still open', (b.open || []).map(tick)),
-      block('left', 'Where you left off', (b.left || []).map((x) => h('li', {}, h('p', { class: 't-row t-text' }, h('strong', {}, x.repo), ` ${x.title}`)))),
+      block('left', 'Where you left off', (b.left || []).map((x) => h('li', {}, st && st.rcol
+        ? h('button', { type: 'button', class: 't-row t-text t-go t-proj', onclick: (ev) => { for (const e of ev.currentTarget.closest('ul').querySelectorAll('.on')) e.classList.remove('on'); ev.currentTarget.classList.add('on'); window.dispatchEvent(new CustomEvent('cortex:light-project', { detail: { repo: x.repo } })); } }, h('span', { class: 't-main' }, h('strong', {}, x.repo), h('span', { class: 't-sub' }, x.title)))
+        : h('p', { class: 't-row t-text' }, h('strong', {}, x.repo), ` ${x.title}`)))),
     ].filter(Boolean);
   }
 
@@ -84,6 +89,7 @@ export function createToday({ h, main, request, act, notice, clearNotices, today
     const { text } = st.draft, date = st.draft.restored ? st.draft.date : today(); // a text brought back from before keeps its own day
     await request('/api/memory', { action: 'add', entry: { type: 'daily', date, detail: text } });
     st.draft.text = ''; st.draft.restored = false; st.box.value = ''; rescue.clear(); notice('ok', `Saved to your log for ${prettyDate(date)}.`);
+    window.dispatchEvent(new CustomEvent('cortex:saved', { detail: { date, text } })); // the brain shows a pulse
     refresh(); await load();
   });
   let refresh = () => {};
@@ -105,7 +111,7 @@ export function createToday({ h, main, request, act, notice, clearNotices, today
       clearNotices(); s.askBtn.disabled = true; s.answer.setAttribute('aria-busy', 'true');
       try {
         const d = await request('/api/ask', { question: q, history: s.turns.slice(-3).map((t) => ({ q: t.q, a: t.a })) });
-        s.turns.push({ q, a: d.answer, sources: d.sources || [] });
+        s.turns.push({ q, a: d.answer, sources: d.sources || [] }); window.dispatchEvent(new CustomEvent('cortex:light-sources', { detail: { sources: d.sources || [] } }));
         if (st === s && s.draft.text.trim() === q) { s.draft.text = ''; s.draft.restored = false; s.box.value = ''; rescue.clear(); }
         paintAnswer();
       } catch (e) { paintAnswer(e && e.message ? e.message : 'Could not answer right now.'); }
@@ -139,7 +145,10 @@ export function createToday({ h, main, request, act, notice, clearNotices, today
       h('div', { class: 'screen-head' }, h('div', {}, h('h1', {}, 'Today'), h('p', { class: 'meta screen-date' }, h('span', { class: 'd-short' }, short), h('span', { class: 'd-long' }, long))),
         h('div', { class: 'screen-tools' }, h('button', { type: 'button', class: 'linklike refresh-small', onclick: () => { clearNotices(); load(); } }, 'Refresh'), h('button', { type: 'button', class: 'menu-btn', id: 'menu-open', 'aria-label': 'Menu', onclick: openMenu }, h('span', { 'aria-hidden': 'true' }, '•••')))),
       wrap, sections));
-    st = { draft, box, sections, answer, askBtn, turns: [], root: main.firstChild, n: st ? st.n : 0 };
+    const wide = mountBrain && matchMedia('(min-width: 1200px)').matches, mount = wide ? h('div', { class: 't-brain-mount' }) : null, rcol = wide ? h('div', { class: 't-brain' }, mount) : null;
+    if (rcol) main.firstChild.append(rcol), main.firstChild.classList.add('has-brain');
+    st = { draft, box, sections, answer, askBtn, turns: [], rcol, mount, root: main.firstChild, n: st ? st.n : 0 };
+    if (rcol) mountBrain(mount);
     refresh(); queueFit();
     load(); // the sections fill in when the brief arrives; the box is usable at once
   }
