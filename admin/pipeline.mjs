@@ -14,11 +14,17 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
   let pl = null, forms = 0; // forms numbers the forms, so each one has its own element ids; pl: { d: the pipeline from the server, view: jobs|funding|hackathons|calendar, month: YYYY-MM, day: picked date }
   const when = (s) => { const n = gap(s, today()); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : n === -1 ? 'yesterday' : n > 0 ? `in ${n} days` : `${-n} days ago`; };
 
-  async function show(view) {
+  // view: a tab name, or { view, open: a row's id, edit, status } to land on a row (from Search): the row opens, and Edit or the status menu is ready
+  async function show(arg) {
+    const { view, open, edit, status } = arg && typeof arg === 'object' ? arg : { view: arg };
     pl = null; main.replaceChildren(sectionTabs('pipeline'), h('p', { class: 'meta' }, 'Loading…'));
-    let r; try { r = await request('/api/projects?pipeline=1'); } catch (e) { return main.replaceChildren(sectionTabs('pipeline'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: show }, 'Try again')); }
+    let r; try { r = await request('/api/projects?pipeline=1'); } catch (e) { return main.replaceChildren(sectionTabs('pipeline'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: () => show(view) }, 'Try again')); }
     if (r.pipeline.setup) return main.replaceChildren(sectionTabs('pipeline'), h('p', { class: 'lead' }, `Not connected. Missing in Vercel: ${r.pipeline.setup.join(', ')}.`));
-    pl = { d: r.pipeline, view: GROUP_LABEL[view] || view === 'calendar' ? view : 'jobs', month: today().slice(0, 7), day: null, open: null, dirty: false, cards: new Map() }; draw();
+    pl = { d: r.pipeline, view: GROUP_LABEL[view] || view === 'calendar' ? view : 'jobs', month: today().slice(0, 7), day: null, open: open || null, dirty: false, cards: new Map(), editors: new Map() }; draw();
+    if (open && pl.cards.has(open)) {
+      main.querySelector(`.pipe[data-id="${CSS.escape(open)}"]`)?.scrollIntoView({ block: 'center' });
+      if (edit) pl.editors.get(open)?.(); else if (status) main.querySelector(`.pipe[data-id="${CSS.escape(open)}"] .pipe-body select`)?.focus();
+    }
   }
   const send = (body, ok) => act(async () => { clearNotices(); const r = await request('/api/projects', { action: 'pipeline', ...body }); pl.d = r.pipeline; draw(); if (r.pipeline.calendarFailed) notice('warn', 'Saved to the sheet, but the calendar could not be updated. Try Sync calendar.'); else if (ok) notice('ok', ok); });
 
@@ -65,6 +71,7 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
       const edit = () => { pl.dirty = false; panel.replaceChildren(form(it.group, it, (fields) => send({ op: 'update', id: it.id, was: it.name, fields }, 'Saved to the sheet.'),
         h('button', { class: 'btn', type: 'button', onclick: draw }, 'Cancel'),
         h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox(`Clear "${it.name}" from the sheet?`, 'Clear row')) send({ op: 'delete', id: it.id, was: it.name }, 'Cleared.'); } }, 'Clear row'))); panel.querySelector('.pipe-form').addEventListener('input', () => { pl.dirty = true; }); };
+      pl.editors.set(it.id, edit);
       const lines = hack ? [
         it.role ? line('', it.role) : null,
         line('', `${short(it.starts)}${it.ends !== it.starts ? `–${short(it.ends)}` : ''}, ${at(it.starts).getFullYear()}`, ` · ${when(it.starts)}`),

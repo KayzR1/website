@@ -179,17 +179,17 @@ const SCREENS = {
 };
 // view: a Pipeline tab, a month of the log, or text to search for. Giving one (even '') opens the screen again when it is already showing.
 async function goSection(name, view) {
-  if (!SCREENS[name] || ended) return;
-  if (name === current.name && view === undefined && !ed) return; // already here
-  if (ed && !(await leaveEditor())) return;
-  if (pjDirty() && !(await confirmBox('You have unsaved project changes. Leave and lose them?', 'Discard changes'))) return;
-  if (homeDirty() && !(await confirmBox('You have unsaved home page changes. Leave and lose them?', 'Discard changes'))) return;
-  if (logDirty() && !(await confirmBox('You have an unsaved daily log. Leave and lose it?', 'Discard it'))) return;
-  if (postsDirty() && !(await confirmBox('You have unsaved answers on Posts. Leave and lose them?', 'Discard them'))) return;
+  if (!SCREENS[name] || ended) return false;
+  if (name === current.name && view === undefined && !ed) return true; // already here
+  if (ed && !(await leaveEditor())) return false;
+  if (pjDirty() && !(await confirmBox('You have unsaved project changes. Leave and lose them?', 'Discard changes'))) return false;
+  if (homeDirty() && !(await confirmBox('You have unsaved home page changes. Leave and lose them?', 'Discard changes'))) return false;
+  if (logDirty() && !(await confirmBox('You have an unsaved daily log. Leave and lose it?', 'Discard it'))) return false;
+  if (postsDirty() && !(await confirmBox('You have unsaved answers on Posts. Leave and lose them?', 'Discard them'))) return false;
   // Today's own box is not asked about: its text stays in the box (and in this tab's storage) while you look elsewhere
   pj = null; home = null; log = null; posts = null; refreshButtons = () => {}; clearRescuePj(); clearRescueHome(); clearRescueLog(); clearRescuePosts();
   mark(name); window.scrollTo(0, 0);
-  return SCREENS[name](view);
+  await SCREENS[name](view); return true; // true: the screen was opened (false: you chose to stay)
 }
 // Back to the screen's own data after a long time away, unless that could cost anything you typed.
 function reloadCurrent() {
@@ -777,8 +777,15 @@ const showNotifications = () => { main.replaceChildren(h('div', { class: 'screen
 const todayScreen = createToday({ h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, queueFit, mark,
   rescue: { read: () => { try { const r = JSON.parse(sessionStorage.getItem(RESCUE_TODAY) || 'null'); return r && typeof r.text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r : null; } catch { return null; } }, clear: clearRescueToday },
   openPipeline: (view) => goSection('pipeline', view), openMenu: () => goSection('menu') });
-const searchScreen = createSearch({ h, main, request, typeLabel: TYPE_LABEL, prettyDate, showOnMap, openLog: (month) => goSection('log', month), mapSection });
-const shell = createShell({ h, go: (name, view) => goSection(name, view), signOut });
+// A search result opens its own item, always through goSection so unsaved text is asked about first. how: { edit, status } for a Pipeline row.
+async function openHit(r, how = {}) {
+  if (r.kind === 'entry') return goSection('log', r.date.slice(0, 7));
+  if (r.kind === 'pipeline') return goSection('pipeline', { view: r.type, open: r.id, ...how });
+  if (r.kind === 'note') { if (await goSection('notes')) await openExisting('note', r.id); return; }
+  focusProject = r.id; if (!(await goSection('projects'))) focusProject = null;
+}
+const searchScreen = createSearch({ h, main, request, typeLabel: TYPE_LABEL, prettyDate, showOnMap, openHit, openLog: () => goSection('log'), goSearch: () => goSection('search', ''), mapSection });
+const shell = createShell({ h, go: (name, view) => goSection(name, view), signOut, openSearch: () => searchScreen.overlay() });
 const pipeline = createPipeline({ h, main, request, act, notice, clearNotices, confirmBox, sectionTabs, today, queueFit });
 let mapWasOpen = false; // an "On the map" link opens the map on the Search screen; a plain visit to Search leaves it closed
 function mapSection() {

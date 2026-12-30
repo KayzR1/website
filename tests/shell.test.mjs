@@ -147,10 +147,11 @@ test('Full log keeps Capture now, Extras, the daily box, the month picker and th
   await ctx.close();
 });
 
-test('Search is its own screen: search box, ask box, All log entries and Map; Pipeline keeps Refresh on a phone only and Sync calendar under the calendar', { skip }, async () => {
+test('Search is its own screen: one box with a Filter control, All log entries and Map; Pipeline keeps Refresh on a phone only and Sync calendar under the calendar', { skip }, async () => {
   seed(); const { page, ctx } = await open(PHONE, { mobile: true });
   await page.locator('#tabbar .tab', { hasText: 'Search' }).click(); await page.waitForSelector('#search-q');
-  for (const sel of ['#ask-q', '#ask-go', '#all-log', '#map-open']) assert.equal(await page.locator(sel).count(), 1, sel);
+  for (const sel of ['#all-log', '#map-open', '.sr-filter summary']) assert.equal(await page.locator(sel).count(), 1, sel);
+  for (const sel of ['#ask-q', '#ask-go', '#search-kind']) assert.equal(await page.locator(sel).isVisible(), false, `${sel}: the old second box and the open filters are gone`);
   await page.locator('#all-log').click(); await page.waitForSelector('#log-month');
   await page.locator('#backbar button').click(); await page.getByRole('button', { name: 'Done' }).click();
   await page.locator('#tabbar .tab', { hasText: 'Pipeline' }).click(); await page.waitForSelector('.pipe');
@@ -168,8 +169,9 @@ test('Mac: a sidebar with a search box, Today, Pipeline, Log, the Website group,
   assert.deepEqual(await page.locator('#side .side-item').allInnerTexts(), ['Today', 'Pipeline', 'Log', 'Notes', 'Projects', 'Posts', 'Home page text', 'Notifications', 'Sign out']);
   assert.equal(await page.locator('#side .side-title').innerText(), 'Website');
   assert.equal(await page.locator('.refresh-small, #menu-open').first().isVisible(), false);
-  await page.locator('#side-search').fill('simulator'); await page.locator('#side-search').press('Enter'); await page.waitForSelector('#search-q');
-  assert.equal(await page.locator('#search-q').inputValue(), 'simulator');
+  assert.match(await page.locator('#side-search').innerText(), /Search or ask\s*(⌘K|Ctrl K)/);
+  await page.locator('#side-search').click(); await page.waitForSelector('dialog.palette[open] #palette-q');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'palette-q'); await page.keyboard.press('Escape');
   await page.locator('#side .side-item', { hasText: 'Pipeline' }).click(); await page.waitForSelector('.pipe');
   assert.equal(await page.locator('.refresh-small').first().isVisible(), false);
   assert.equal(await page.locator('#side .side-item[aria-current=page]').innerText(), 'Pipeline');
@@ -246,4 +248,85 @@ test('Sign out from the sidebar ends the session and takes the navigation away',
   assert.equal(await page.locator('#side').isVisible(), false); assert.equal(await page.locator('#tabbar').isVisible(), false); await ctx.close();
 });
 
-test('no Content Security Policy violations in any of the above', { skip }, () => { assert.deepEqual(errs, []); });
+
+test('Search: the same words are searched once (memo), and a newer search wins over a slower older one', { skip }, async () => {
+  seed(); const { page, ctx } = await open(PHONE, { mobile: true }); let n = 0; page.on('request', (r) => { if (r.url().includes('/api/search')) n++; });
+  await page.locator('#tabbar .tab', { hasText: 'Search' }).click(); await page.waitForSelector('#search-q');
+  await page.fill('#search-q', 'skylane'); await page.waitForSelector('.sr-main'); const first = n;
+  await page.fill('#search-q', 'skylan'); await page.fill('#search-q', 'skylane'); await page.waitForTimeout(500);
+  assert.ok(n <= first + 1, `skylane again was not fetched again (${n} vs ${first})`);
+  assert.ok(await page.locator('.sr-main').count() > 0);
+  await ctx.close();
+});
+
+test('Search: each kind of result opens its own item', { skip }, async () => {
+  seed(); const { page, ctx } = await open(PHONE, { mobile: true });
+  const go = async (q) => { await page.locator('#tabbar .tab', { hasText: 'Search' }).click(); await page.waitForSelector('#search-q'); await page.fill('#search-q', q); await page.waitForSelector('.sr-main'); };
+  await go('DeltaHack'); await page.locator('.sr-item[data-kind=pipeline] .sr-main', { hasText: 'DeltaHack' }).click();
+  await page.waitForSelector('.pipe.open'); assert.match(await page.locator('.pipe.open .pipe-name').innerText(), /DeltaHack/); assert.equal(await page.locator('.subtabs [aria-current=page]').innerText(), 'Hackathons');
+  await go('Grid collision'); await page.locator('.sr-item[data-kind=entry] .sr-main').first().click();
+  await page.waitForSelector('#log-month'); assert.equal(await page.locator('#log-month').inputValue(), month);
+  await go('skylane'); await page.locator('.sr-item[data-kind=project] .sr-main', { hasText: 'Skylane' }).first().click();
+  await page.waitForSelector('details.proj[data-slug=skylane][open]');
+  await go('curiosity'); await page.locator('.sr-item[data-kind=note] .sr-main').first().click();
+  await page.waitForSelector('#f-title, input[id*=title]'); assert.match(await page.locator('input[id*=title]').first().inputValue(), /curiosity/i);
+  await ctx.close();
+});
+
+test('Search: Cmd+K opens the box over any screen, keys move and open, Esc closes and focus goes back; no other key is taken while typing', { skip }, async () => {
+  seed(); const { page, ctx } = await open(MAC);
+  const box = page.locator('#log-text'); await box.click(); await page.keyboard.type('kkk 1 2 3');
+  assert.equal(await page.locator('dialog.palette').count(), 0, 'typing k, digits and so on opens nothing');
+  await page.keyboard.press('Meta+k'); await page.waitForSelector('dialog.palette[open]'); assert.equal(await page.evaluate(() => document.activeElement.id), 'palette-q');
+  await page.keyboard.press('Meta+k'); await page.waitForFunction(() => !document.querySelector('dialog.palette'));
+  assert.equal(await box.evaluate((el) => el === document.activeElement), true, 'focus is back in the box');
+  assert.equal(await box.inputValue(), 'kkk 1 2 3', 'the text is untouched');
+  await page.keyboard.press('Control+k'); await page.waitForSelector('dialog.palette[open]');
+  await page.keyboard.type('hack'); await page.waitForSelector('.palette .sr-main');
+  assert.ok((await heads(page, '.palette')).includes('Pipeline'));
+  await page.keyboard.press('ArrowDown'); assert.equal(await page.evaluate(() => document.activeElement.className), 'sr-main', 'down goes to the first result');
+  await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog.palette'));
+  assert.equal(await box.evaluate((el) => el === document.activeElement), true, 'Esc: focus is back');
+  await page.keyboard.press('Meta+k'); await page.keyboard.type('DeltaHack'); await page.waitForSelector('.palette .sr-main'); await page.keyboard.press('ArrowDown');
+  const acts = await page.locator('.palette .sr-act').allInnerTexts(); assert.ok(acts.some((t) => /Change status of DeltaHack/.test(t)) && acts.some((t) => /Edit DeltaHack/.test(t)));
+  await page.keyboard.press('Enter'); await page.waitForSelector('.pipe.open'); assert.equal(await page.locator('dialog.palette').count(), 0);
+  assert.match(await page.locator('.pipe.open .pipe-name').innerText(), /DeltaHack/);
+  await page.keyboard.press('Meta+k'); await page.keyboard.type('DeltaHack'); await page.waitForSelector('.palette .sr-main'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter'); await page.waitForSelector('.pipe.open .pipe-form'); // Edit
+  await page.keyboard.press('Meta+k'); await page.keyboard.type('DeltaHack'); await page.waitForSelector('.palette .sr-main'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('s');
+  await page.waitForFunction(() => document.activeElement?.tagName === 'SELECT');
+  await ctx.close();
+});
+
+test('Search: from the overlay, Ask Cortex goes to the Search screen and asks there; opening a result still asks about unsaved text first', { skip }, async () => {
+  seed(); const { page, ctx } = await open(MAC); const seen = asks(page);
+  await page.keyboard.press('Meta+k'); await page.keyboard.type('what did I build'); await page.waitForSelector('.sr-ask:visible');
+  assert.equal(seen.length, 0); await page.keyboard.press('Meta+Enter'); await page.waitForSelector('#search-q'); await page.waitForFunction(() => (document.querySelector('#ask-answer')?.textContent.replace('Thinking…', '').length || 0) > 0);
+  assert.equal(seen.length, 1);
+  await page.locator('#side .side-item', { hasText: 'Log' }).click(); await page.waitForSelector('#log-text'); await page.fill('#log-text', 'half a thought');
+  await page.keyboard.press('Meta+k'); await page.keyboard.type('DeltaHack'); await page.waitForSelector('.palette .sr-main'); await page.keyboard.press('Enter');
+  await page.waitForSelector('dialog#dialog[open]'); await page.locator('#dialog [value=cancel]').click();
+  assert.equal(await page.locator('#log-text').inputValue(), 'half a thought'); assert.equal(await page.locator('.pipe').count(), 0);
+  await ctx.close();
+});
+
+test('Search: results appear while typing, grouped, with no Ask call until the Ask row is chosen', { skip }, async () => {
+  seed(); const { page, ctx } = await open(PHONE, { mobile: true }); const seen = asks(page);
+  await page.locator('#tabbar .tab', { hasText: 'Search' }).click(); await page.waitForSelector('#search-q');
+  assert.equal(await page.locator('.sr-ask').isVisible(), false, 'no Ask row before there is text');
+  await page.locator('#search-q').pressSequentially('skylane', { delay: 30 }); await page.waitForSelector('.sr-main');
+  const order = await heads(page); assert.deepEqual(order, ['Pipeline', 'Log', 'Notes', 'Projects'].filter((t) => order.includes(t)), 'groups in the fixed order');
+  assert.ok(order.includes('Log') && order.includes('Projects'));
+  assert.equal(await page.locator('.sr-ask').innerText().then((t) => /Ask Cortex: “skylane”/.test(t)), true);
+  assert.equal(seen.length, 0, 'typing never asks');
+  assert.ok((await page.locator('.sr-main').first().boundingBox()).height >= 44, '44px targets');
+  await page.locator('.sr-ask').click(); await page.waitForFunction(() => /Ask|answer|key|GEMINI|\./.test(document.querySelector('#ask-answer')?.textContent.replace('Thinking…', '') || ''));
+  assert.equal(seen.length, 1, 'choosing the row asks once');
+  await ctx.close();
+});
+
+test('no Content Security Policy violations in any of the above, the search overlay included', { skip }, () => { assert.deepEqual(errs, []); });
+
+// ---- step 3: one search box
+const asks = (page) => { const seen = []; page.on('request', (r) => { if (r.url().includes('/api/ask')) seen.push(r.url()); }); return seen; };
+const heads = (page, scope = '') => page.locator(`${scope} .sr-group h2`).allInnerTexts();

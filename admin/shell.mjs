@@ -1,4 +1,4 @@
-// The frame around every screen: a left sidebar from 900px wide, a bottom bar (Today, Pipeline, Search) below that, and the Menu screen on a phone.
+// The frame around every screen: a left sidebar from 900px wide (its search box opens the Cmd/Ctrl+K search), a bottom bar (Today, Pipeline, Search) below that, and the Menu screen on a phone.
 const SVGNS = 'http://www.w3.org/2000/svg';
 const icon = (...paths) => { // a 24px line icon; shapes are given as [tag, attributes]
   const s = document.createElementNS(SVGNS, 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'ico');
@@ -14,18 +14,19 @@ const ICONS = {
 const TAB_OF = { today: 'today', menu: 'today', pipeline: 'pipeline', search: 'search' };
 const FROM_MENU = ['notes', 'projects', 'home', 'posts', 'log', 'notifications'];
 
-export function createShell({ h, go, signOut }) {
+export function createShell({ h, go, signOut, openSearch }) {
   const side = document.getElementById('side'), tabbar = document.getElementById('tabbar'), back = document.getElementById('backbar');
   const marked = []; // [element, screen] pairs that light up with the current screen
   const item = (cls, screen, label, ...extra) => { const b = h('button', { type: 'button', class: cls, 'data-screen': screen, onclick: () => go(screen) }, label, ...extra); marked.push([b, screen]); return b; };
 
   // ---- sidebar (900px and wider)
-  const q = h('input', { type: 'search', id: 'side-search', maxlength: 80, autocomplete: 'off', placeholder: 'Search or ask', 'aria-label': 'Search or ask' });
+  const hint = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘K' : 'Ctrl K';
+  const q = h('button', { type: 'button', id: 'side-search', class: 'side-search-btn', 'aria-keyshortcuts': 'Meta+K Control+K', onclick: () => openSearch() }, h('span', {}, 'Search or ask'), h('kbd', { 'aria-hidden': 'true' }, hint));
   const who = h('span', { class: 'meta side-who', id: 'who' });
   const group = (title, ...rows) => h('div', { class: 'side-group' }, title ? h('p', { class: 'side-title' }, title) : null, ...rows);
   side.replaceChildren(
     h('button', { type: 'button', class: 'side-name', onclick: () => go('today') }, 'Cortex'),
-    h('form', { class: 'side-search', role: 'search', onsubmit: (ev) => { ev.preventDefault(); const t = q.value.trim(); q.value = ''; go('search', t); } }, q),
+    h('div', { class: 'side-search' }, q),
     group('', item('side-item', 'today', 'Today'), item('side-item', 'pipeline', 'Pipeline'), item('side-item', 'log', 'Log')),
     group('Website', item('side-item', 'notes', 'Notes'), item('side-item', 'projects', 'Projects'), item('side-item', 'posts', 'Posts'), item('side-item', 'home', 'Home page text')),
     h('div', { class: 'side-foot' }, who, item('side-item', 'notifications', 'Notifications'), h('button', { type: 'button', class: 'side-item', id: 'signout', onclick: signOut }, 'Sign out')));
