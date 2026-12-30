@@ -450,6 +450,11 @@ dialog.palette[open] { display:flex; flex-direction:column; }
 .palette .sr-bar { display:flex; align-items:center; gap:12px; padding:10px 0; border-bottom:1px solid var(--line); }
 .palette .sr-bar input { border:0; background:none; font-size:1.3rem; padding-left:0; }
 .palette .sr-esc { color:var(--muted); font-size:.9rem; }
+/* the box is the whole bar: no ring around the text, the bar's bottom line darkens instead */
+.palette .sr-bar input:focus, .palette .sr-bar input:focus-visible { outline:0; border-color:transparent; }
+.palette .sr-bar:focus-within { border-bottom:2px solid var(--ink); padding-bottom:9px; }
+.palette .sr-bar input { padding-top:6px; padding-bottom:6px; }
+.palette .sr-filter summary { padding:0 2px; }
 .palette .sr-filter { margin:0; }
 .palette .sr-results { overflow-y:auto; min-height:0; padding:0 12px; margin:0 -12px; }
 .palette .sr-ask { border-bottom:0; border-top:1px solid var(--line); }
