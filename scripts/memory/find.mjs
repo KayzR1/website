@@ -35,7 +35,8 @@ const rankSchema = { type: 'OBJECT', properties: { picks: { type: 'ARRAY', items
 const q = { type: 'OBJECT', properties: { value: { type: 'STRING' }, quote: { type: 'STRING' } } };
 const one = { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, deadline: q, standing: { type: 'OBJECT', properties: { list: { type: 'ARRAY', items: { type: 'STRING' } }, gradYears: { type: 'ARRAY', items: { type: 'INTEGER' } }, quote: { type: 'STRING' } } } }, required: ['n'] };
 const pagesSchema = { type: 'OBJECT', properties: { pages: { type: 'ARRAY', items: one } }, required: ['pages'] };
-const BUDGET_MS = 8 * 60 * 1000; // pages are read for at most this long in all
+const BUDGET_MS = 8 * 60 * 1000, PER_REQUEST = 6; // pages are read for at most this long in all
+const pause = () => new Promise((r) => { setTimeout(r, Number(process.env.FINDER_PAUSE_MS ?? 15000)); });
 const ask = async (prompt, schema, what) => (await generateJson({ models: cfg.geminiModels, prompt, schema, what, parse: (j) => replyJson(j) })).value;
 
 // -> the printed report as lines (and the final list), never any write
@@ -73,18 +74,19 @@ export async function run({ get = getText, fetchP = fetchPage, gemini = ask, nam
     if (text && of.CLOSED.test(text)) { dead.push(`${label} (the page says it is closed)`); continue; }
     read.push({ ...p, label, page, text, html: page.html, note: text.length > 200 ? '' : typeof page.status === 'number' && page.status < 300 ? ' [page has no readable text]' : ` [page ${page.status}; kept because the feed still lists it]` });
   }
-  // one request for every readable page
-  const readable = read.filter((p) => p.text.length > 200); let facts = new Map(), problem = '';
-  if (readable.length) {
-    try { const r = await gemini(of.pagesPrompt(readable.map((p) => of.pageText(p.html, 3500))), pagesSchema, 'page facts'); for (const e of Array.isArray(r.pages) ? r.pages : []) if (Number.isInteger(e.n) && readable[e.n - 1] && !facts.has(e.n)) facts.set(e.n, e); }
+  // a few requests of six pages each, with a pause between: one huge request meets a busy or rate-limited model too often, many small ones too
+  const readable = read.filter((p) => p.text.length > 200), facts = new Map(); let problem = '';
+  for (let from = 0; from < readable.length; from += PER_REQUEST) {
+    const part = readable.slice(from, from + PER_REQUEST); if (from) await pause();
+    try { const r = await gemini(of.pagesPrompt(part.map((p) => of.pageText(p.html, 3500))), pagesSchema, 'page facts'); for (const e of Array.isArray(r.pages) ? r.pages : []) if (Number.isInteger(e.n) && part[e.n - 1] && !facts.has(part[e.n - 1])) facts.set(part[e.n - 1], e); }
     catch (e) { problem = e.message || 'unknown'; }
   }
   const final = read.map((p) => {
-    const at = readable.indexOf(p) + 1, f = at && facts.has(at) ? of.checkPage(facts.get(at), p.text, standing) : { deadline: 'not found', standing: 'not found', detail: '' };
+    const f = facts.has(p) ? of.checkPage(facts.get(p), p.text, standing) : { deadline: 'not found', standing: 'not found', detail: '' };
     say(`  ${p.label}${p.note}`); say(`      deadline: ${f.deadline}    class year: ${f.standing}${f.detail ? ` (${f.detail})` : ''}`);
     return { item: p.item, project: p.project, reason: p.reason, facts: f, id: of.idOf(p.item) };
   });
-  if (problem) say(`  ! Gemini could not read the pages this time (${problem}), so every deadline and class year above says "not found".`);
+  if (problem) say(`  ! Gemini could not read some pages this time (${problem}); those say "not found".`);
   if (dead.length) { say(); say('Dropped after reading the page:'); for (const d of dead) say(`  - ${d}`); }
 
   const count = { internship: 0, hackathon: 0 }, list = [];

@@ -140,15 +140,15 @@ describe('the safe page fetch', () => {
 });
 
 describe('the dry run', () => {
-  process.env.FINDER_GRAD_YEAR = '2031';
+  process.env.FINDER_GRAD_YEAR = '2031'; process.env.FINDER_PAUSE_MS = '0';
   const feed = [sim({ company_name: 'Acme Robotics', title: 'Drone Software Intern', url: 'https://jobs.acme.example/1' }), sim({ company_name: 'Beta Labs', title: 'ML Intern', url: 'https://jobs.beta.example/2' }), sim({ company_name: 'Gone Inc', url: 'https://jobs.gone.example/3' }), sim({ company_name: 'Quartz', url: 'https://jobs.conv.example/4' })];
-  const page = (t) => ({ status: 200, html: `<p>${t} ${'Plenty of text so the page is long enough to read. '.repeat(8)}</p>` });
+  const page_ = (t) => ({ status: 200, html: `<p>${t} ${'Plenty of text so the page is long enough to read. '.repeat(8)}</p>` });
   const deps = (over = {}) => {
     const lines = [], calls = { rank: 0, page: 0 }, prompts = [];
     return { lines, calls, prompts, deps: {
       now: new Date(NOW), out: (s) => lines.push(s), projects: () => [{ name: 'Skylane', about: 'Drone traffic simulator for 300 drones.' }], names: async () => ({ jobs: ['Quartz (YC S25)'], hackathons: [] }),
       get: async (u) => (/mlh|MLH/.test(u) ? fs.readFileSync(new URL('./fixtures/mlh-sample.html', import.meta.url), 'utf8') : JSON.stringify(feed)),
-      fetchP: async (u) => (/gone/.test(u) ? { status: 404, html: '' } : /beta/.test(u) ? page('Applications are closed for this role.') : /acme/.test(u) ? page('Apply by 2027-02-15 at the latest. Open to all students.') : { status: 403, html: '' }),
+      fetchP: async (u) => (/gone/.test(u) ? { status: 404, html: '' } : /beta/.test(u) ? page_('Applications are closed for this role.') : /acme/.test(u) ? page_('Apply by 2027-02-15 at the latest. Open to all students.') : { status: 403, html: '' }),
       gemini: async (prompt, schema, what) => { prompts.push(prompt); if (what === 'ranking') { calls.rank++; return { picks: [{ n: 1, project: 'Skylane', reason: 'Drones, like your 300 drone simulator.' }, { n: 2, project: '', reason: 'ML work.' }, { n: 3, project: '', reason: 'x' }, { n: 5, project: '', reason: 'A hackathon build.' }, { n: 77, project: '', reason: 'bad' }] }; }
         calls.page++; return { pages: [{ n: 1, deadline: { value: '2027-02-15', quote: 'Apply by 2027-02-15 at the latest' }, standing: { list: ['any'], gradYears: [], quote: 'Open to all students' } }, { n: 2, deadline: { value: '2027-03-01', quote: 'Not on this page' } }] }; },
       ...over } };
@@ -162,12 +162,18 @@ describe('the dry run', () => {
   });
   it('sends Gemini only listings, public project text and page text; the list is capped at 8 in all and 4 of a kind', async () => {
     const { prompts, deps: d } = deps(); await run(d); assert.ok(prompts.every((p) => !/kartu|gmail|contact|PIPELINE|follow up/i.test(p)));
-    const many = Array.from({ length: 9 }, (_, i) => sim({ company_name: `Co ${i}`, url: `https://jobs.co${i}.example/x` })); const r = await run(deps({ get: async (u) => (/mlh|MLH/.test(u) ? '' : JSON.stringify(many)), fetchP: async () => page('Fine.'), gemini: async (p, s, what) => (what === 'ranking' ? { picks: many.map((_, i) => ({ n: i + 1, project: '', reason: 'ok' })) } : {}) }).deps);
+    const many = Array.from({ length: 9 }, (_, i) => sim({ company_name: `Co ${i}`, url: `https://jobs.co${i}.example/x` })); const r = await run(deps({ get: async (u) => (/mlh|MLH/.test(u) ? '' : JSON.stringify(many)), fetchP: async () => page_('Fine.'), gemini: async (p, s, what) => (what === 'ranking' ? { picks: many.map((_, i) => ({ n: i + 1, project: '', reason: 'ok' })) } : {}) }).deps);
     assert.equal(r.list.length, 4, 'at most 4 internships, because the ranking asks for 12 and the cap is 4 of one kind');
   });
   it('if Gemini cannot read the pages, every fact says "not found" and says why, and the list still prints', async () => {
     const { lines, deps: d } = deps({ gemini: async (p, s, what) => { if (what === 'ranking') return { picks: [{ n: 1, project: '', reason: 'ok' }] }; throw new Error('Gemini gave no page facts'); } });
-    const r = await run(d); assert.equal(r.list.length, 1); assert.match(lines.join('\n'), /Gemini could not read the pages this time .*"not found"/); assert.equal(r.list[0].facts.deadline, 'not found');
+    const r = await run(d); assert.equal(r.list.length, 1); assert.match(lines.join('\n'), /Gemini could not read some pages this time .*"not found"/); assert.equal(r.list[0].facts.deadline, 'not found');
+  });
+  it('reads pages six to a request, and a failed request only blanks its own six', async () => {
+    const many = Array.from({ length: 7 }, (_, i) => sim({ company_name: `Co ${i}`, url: `https://jobs.co${i}.example/x` })); let page = 0;
+    const r = await run(deps({ get: async (u) => (/mlh|MLH/.test(u) ? '' : JSON.stringify(many)), fetchP: async () => page_('Apply by 2027-02-15 at the latest.'),
+      gemini: async (p, s, what) => { if (what === 'ranking') return { picks: many.map((_, i) => ({ n: i + 1, project: '', reason: 'ok' })) }; page++; if (page === 2) throw new Error('busy'); return { pages: [1, 2, 3, 4, 5, 6].map((n) => ({ n, deadline: { value: '2027-02-15', quote: 'Apply by 2027-02-15 at the latest' } })) }; } }).deps);
+    assert.equal(page, 2); assert.equal(r.list.length, 4); assert.deepEqual(r.list.map((p) => p.facts.deadline), ['2027-02-15', '2027-02-15', '2027-02-15', '2027-02-15']);
   });
   it('one source down does not stop the other; both down is an error; a Gemini failure is an error, not a made-up list', async () => {
     const { lines, deps: d } = deps({ get: async (u) => { if (/mlh|MLH/.test(u)) throw new Error('down'); return JSON.stringify(feed); } }); await run(d); assert.match(lines.join('\n'), /COULD NOT READ: MLH/);
