@@ -556,3 +556,10 @@ dialog.palette[open] { display:flex; flex-direction:column; }
 .side-item .nbadge { position:absolute; right:14px; top:50%; transform:translateY(-50%); line-height:20px; }
 .side-item[aria-current=page] .nbadge { background:var(--bg); color:var(--ink); }
 
+
+/* redesign: today */
+.t-due-item { display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--line); }
+.t-due-item .t-row { border-bottom:0; flex:1 1 auto; min-width:0; width:auto; }
+.t-act { flex:0 0 auto; min-height:40px; padding:0 14px; white-space:nowrap; }
+.t-done .t-plain { color:var(--muted); }
+.t-undo { margin-left:auto; min-height:44px; padding:0 4px; }

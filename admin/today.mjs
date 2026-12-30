@@ -10,7 +10,7 @@ const DUE_ROWS = 5, VIEW = { jobs: 'jobs', funding: 'funding', hackathons: 'hack
 export function dueRow(e, now) {
   const n = gap(e.date, now), word = n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? '1 day overdue' : n < 0 ? `${-n} days overdue` : at(e.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const what = e.kind === 'followup' ? `Follow up${e.contact ? ` with ${e.contact}` : ''}` : e.kind === 'deadline' ? 'Apply by' : 'Hackathon starts';
-  return { name: e.name, what, when: word, overdue: n < 0, view: VIEW[e.group] || (e.kind === 'followup' ? 'jobs' : 'hackathons') };
+  return { name: e.name, what, when: word, overdue: n < 0, view: VIEW[e.group] || (e.kind === 'followup' ? 'jobs' : 'hackathons'), id: e.id, act: e.act || null, to: e.to || null, was: e.was || e.name, prev: e.prev || null };
 }
 
 export function createToday({ h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, rescue, openPipeline, openMenu, openNew, queueFit, mark }) {
@@ -28,6 +28,29 @@ export function createToday({ h, main, request, act, notice, clearNotices, today
     st.sections.replaceChildren(...parts);
     queueFit();
   }
+  // One Due soon row: opens the Pipeline, with one button to mark it done. Done turns the row into a line with Undo that puts back exactly what was there.
+  const DONE = { applied: ['I applied', 'Marked as applied.'], followup: ['Followed up', 'Marked as followed up.'] };
+  function dueItem(r) {
+    const li = h('li', { class: 't-due-item' });
+    const row = () => {
+      const go = h('button', { type: 'button', class: 't-row t-go', onclick: () => openPipeline(r.view) }, h('span', { class: 't-main' }, h('span', { class: 't-name' }, r.name), h('span', { class: 't-sub' }, r.what)), h('span', { class: `t-when${r.overdue ? ' overdue' : ''}` }, r.when));
+      li.replaceChildren(go, r.act ? h('button', { type: 'button', class: 'btn t-act', onclick: () => doIt() }, DONE[r.act][0]) : null);
+    };
+    const doIt = () => act(async () => {
+      clearNotices(); let undo;
+      if (r.act === 'applied') {
+        await request('/api/projects', { action: 'pipeline', op: 'update', id: r.id, was: r.was, fields: { status: r.to, sent: today() } });
+        undo = () => request('/api/projects', { action: 'pipeline', op: 'update', id: r.id, was: r.was, fields: { status: r.prev.status, sent: r.prev.sent } });
+      } else {
+        const d = await request('/api/projects', { action: 'followup', op: 'done', id: r.id, was: r.was });
+        undo = () => request('/api/projects', { action: 'followup', op: 'undo', key: d.followup.key, prev: d.followup.prev });
+      }
+      const line = h('span', { class: 't-name t-plain' }, DONE[r.act][1]);
+      li.replaceChildren(h('div', { class: 't-row t-done' }, line, h('button', { type: 'button', class: 'linklike t-undo', onclick: () => act(async () => { await undo(); row(); await load(); }) }, 'Undo')));
+      queueFit();
+    });
+    row(); return li;
+  }
   function sections(b) {
     const now = today(), due = (b.coming || []).map((e) => dueRow(e, now)).slice(0, DUE_ROWS);
     const block = (key, title, list) => (list.length ? h('section', { class: `t-sec t-${key}` }, h('h2', {}, title), h('ul', { class: 't-list' }, list)) : null);
@@ -36,13 +59,11 @@ export function createToday({ h, main, request, act, notice, clearNotices, today
       await load();
     }) }), h('span', { class: 't-name' }, it.text)));
     return [
-      block('due', 'Due soon', due.map((r) => h('li', {}, h('button', { type: 'button', class: 't-row t-go', onclick: () => openPipeline(r.view) },
-        h('span', { class: 't-main' }, h('span', { class: 't-name' }, r.name), h('span', { class: 't-sub' }, r.what)), h('span', { class: `t-when${r.overdue ? ' overdue' : ''}` }, r.when))))),
+      block('due', 'Due soon', due.map(dueItem)),
       b.fresh ? h('section', { class: 't-sec t-new' }, h('h2', {}, 'New'), h('ul', { class: 't-list' },
         h('li', {}, h('button', { type: 'button', class: 't-row t-go', id: 'new-first', onclick: openNew }, h('span', { class: 't-main' }, h('span', { class: 't-name' }, b.fresh.first.name), h('span', { class: 't-sub' }, subOf(b.fresh.first))), h('span', { class: 't-chev', 'aria-hidden': 'true' }))),
         b.fresh.count > 1 ? h('li', {}, h('button', { type: 'button', class: 't-row t-go', id: 'new-all', onclick: openNew }, h('span', { class: 't-name t-plain' }, `See all ${b.fresh.count}`), h('span', { class: 't-chev', 'aria-hidden': 'true' }))) : null)) : null,
       block('open', 'Still open', (b.open || []).map(tick)),
-      block('blocked', 'Blocked on', (b.blocked || []).map((x) => h('li', {}, h('p', { class: 't-row t-text' }, x.text)))),
       block('left', 'Where you left off', (b.left || []).map((x) => h('li', {}, h('p', { class: 't-row t-text' }, h('strong', {}, x.repo), ` ${x.title}`)))),
     ].filter(Boolean);
   }
@@ -63,7 +84,7 @@ export function createToday({ h, main, request, act, notice, clearNotices, today
       draft = { text: '', date: today(), restored: false };
       const r = rescue.read(); if (r) { draft = { text: r.text, date: r.date, restored: true }; rescue.clear(); notice('warn', 'Your unsaved daily log from before was restored. Save it to keep it.'); }
     }
-    const box = h('textarea', { id: 'log-text', rows: 1, maxlength: 4000, spellcheck: 'true', placeholder: 'What did you do today?', oninput: () => { draft.text = box.value; refresh(); } });
+    const box = h('textarea', { id: 'log-text', rows: 1, maxlength: 4000, spellcheck: 'true', oninput: () => { draft.text = box.value; refresh(); } });
     box.value = draft.text;
     const saveBtn = h('button', { class: 'btn primary', type: 'button', id: 'log-save', onclick: save }, 'Save');
     const mic = speech ? h('button', { class: 'btn', type: 'button', id: 'log-mic', 'aria-pressed': 'false', onclick: () => toggleMic(mic, box, draft, refresh, speech) }, 'Speak') : null;

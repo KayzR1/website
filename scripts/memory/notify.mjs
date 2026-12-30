@@ -16,7 +16,7 @@ const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'scripts/config.json'), 'utf8'));
 const mf = require('../../api/_lib/memory-format.js'), cf = require('../../api/_lib/candidates-format.js'), pf = require('../../api/_lib/pipeline-format.js');
-const store = require('../../api/_lib/opps-store.js');
+const store = require('../../api/_lib/opps-store.js'), fu = require('../../api/_lib/followups.js');
 const pushf = require('../../api/_lib/push-format.js'), wp = require('../../api/_lib/webpush.js'), sheet = require('../../api/_lib/pipeline-sheet.js'), cal = require('../../api/_lib/calendar.js'), localday = require('../../api/_lib/localday.js');
 
 const MAX = 4, KEEP_DAYS = 60;
@@ -43,12 +43,14 @@ export async function due({ today, hour, items, entries, candidates, opps }) {
   return out; // the title is the kind of thing, because the phone already adds "from Cortex"
 }
 
+// the follow-ups done on Today (memory/followups.json) put on top of the sheet's dates; a missing or damaged file leaves the sheet's own
+const withFollowups = (items) => { try { return fu.overlay(items, fu.parse(read('followups.json')), pf.CLOSED); } catch { return items; } };
 const google = () => ({ sheetKey: process.env.GOOGLE_SERVICE_ACCOUNT_JSON, sheetId: process.env.PIPELINE_SHEET_ID, calendarId: process.env.GOOGLE_CALENDAR_ID || '', googleApi: process.env.ADMIN_GOOGLE_API || 'https://sheets.googleapis.com', googleToken: process.env.ADMIN_GOOGLE_TOKEN || 'https://oauth2.googleapis.com/token', calendarApi: process.env.ADMIN_CALENDAR_API || 'https://www.googleapis.com/calendar/v3' });
 
 // Keeps the Google Calendar in step with the sheet, so a date typed straight into the sheet reaches the calendar within minutes too. Never fails the run.
 export async function calendar() {
   const c = google(); if (c.calendarId === '' || sheet.setup(c).length) return console.log('The calendar is not set up; nothing to keep in step.');
-  try { const r = await cal.sync(c, (await sheet.read(c)).items); console.log(`Calendar: ${r.created} added, ${r.updated} changed, ${r.removed} removed.`); } catch (e) { console.log(`::warning::Could not update the calendar (${e.message || 'unknown'}).`); }
+  try { const r = await cal.sync(c, withFollowups((await sheet.read(c)).items)); console.log(`Calendar: ${r.created} added, ${r.updated} changed, ${r.removed} removed.`); } catch (e) { console.log(`::warning::Could not update the calendar (${e.message || 'unknown'}).`); }
 }
 
 export async function plan() {
@@ -61,7 +63,7 @@ export async function plan() {
   if (hour < awakeFrom || hour >= awakeUntil) { console.log(`It is ${hour}:00 for you; messages wait until ${awakeFrom}:00.`); return finish([]); }
   let items = [];
   const c = google();
-  if (!sheet.setup(c).length) { try { items = (await sheet.read(c)).items; } catch (e) { console.log(`::warning::Could not read the Pipeline sheet (${e.message || 'unknown'}); no Pipeline notifications this time.`); } }
+  if (!sheet.setup(c).length) { try { items = withFollowups((await sheet.read(c)).items); } catch (e) { console.log(`::warning::Could not read the Pipeline sheet (${e.message || 'unknown'}); no Pipeline notifications this time.`); } }
   const entries = fs.existsSync(dirOf()) ? fs.readdirSync(dirOf()).filter((f) => /^\d{4}-\d{2}\.json$/.test(f)).flatMap((f) => mf.parseMonth(read(f))) : [];
   const candidates = read('candidates.json') ? cf.parseCandidates(read('candidates.json')) : [];
   let opps = null; try { opps = store.parse(read('opportunities.json')); } catch (e) { if (!(e instanceof store.OppsError)) throw e; console.log('::warning::memory/opportunities.json is damaged, so there is no opportunities notification this time. Fix it on GitHub.'); }

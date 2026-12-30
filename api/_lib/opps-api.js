@@ -5,6 +5,8 @@
 const store = require('./opps-store');
 const sheet = require('./pipeline-sheet');
 const calendar = require('./calendar');
+const followups = require('./followups');
+const pf = require('./pipeline-format');
 const localday = require('./localday');
 const gh = require('./github');
 const { ApiError } = require('./http');
@@ -28,7 +30,7 @@ async function mark(c, token, id, to, row) {
   }
 }
 // the calendar follows the sheet; if it cannot, the change still stands
-const follow = async (c, items) => { if (!calendar.setup(c).length) { try { await calendar.sync(c, items); } catch { /* the Pipeline tab's Sync calendar does it later */ } } };
+const follow = async (c, token, items) => { if (!calendar.setup(c).length) { try { await calendar.sync(c, (await followups.overlaid(c, token, { items }, pf.CLOSED)).items); } catch { /* the Pipeline tab's Sync calendar does it later */ } } };
 const needSheet = (c) => { if (sheet.setup(c).length) throw new ApiError(400, 'not_set_up', 'The sheet is not connected yet.'); };
 
 async function add(c, token, id) {
@@ -42,7 +44,7 @@ async function add(c, token, id) {
     let built; try { built = store.rowFor(item, now.lists, now.layouts[item.kind === 'hackathon' ? 'hackathons' : 'jobs']); } catch (e) { if (e instanceof store.OppsError) throw new ApiError(400, 'invalid', e.message); throw e; }
     const after = await sheet.change(c, { op: 'add', group: built.group, fields: built.fields }), had = new Set(now.items.map((i) => i.id));
     row = after.items.find((i) => !had.has(i.id) && i.group === built.group && i.name === built.fields.name);
-    await follow(c, after.items);
+    await follow(c, token, after.items);
   }
   return count(await mark(c, token, id, 'added', row && row.id));
 }
@@ -54,7 +56,7 @@ async function undo(c, token, id) {
     const row = (await sheet.read(c)).items.find((i) => i.id === was.row);
     if (row && row.name === item.name) {
       if (row.status !== 'Not started') throw new ApiError(409, 'conflict', 'That row has changed in the Pipeline since. Remove it there if you want it gone.');
-      await follow(c, (await sheet.change(c, { op: 'delete', id: row.id, was: row.name })).items);
+      await follow(c, token, (await sheet.change(c, { op: 'delete', id: row.id, was: row.name })).items);
     }
   }
   return count(await mark(c, token, id, 'seen'));
