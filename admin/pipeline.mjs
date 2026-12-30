@@ -14,14 +14,11 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
   let pl = null, forms = 0; // forms numbers the forms, so each one has its own element ids; pl: { d: the pipeline from the server, view: jobs|funding|hackathons|calendar, month: YYYY-MM, day: picked date }
   const when = (s) => { const n = gap(s, today()); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : n === -1 ? 'yesterday' : n > 0 ? `in ${n} days` : `${-n} days ago`; };
 
-  // One line for the start-of-day brief.
-  const comingLine = (e) => h('li', {}, h('strong', {}, KIND[e.kind]), ` ${e.name}${e.contact ? ` (${e.contact})` : ''}`, h('span', { class: `meta${e.overdue ? ' overdue' : ''}` }, ` · ${short(e.date)}${e.overdue ? ' · overdue' : ''}`));
-
   async function show(view) {
     pl = null; main.replaceChildren(sectionTabs('pipeline'), h('p', { class: 'meta' }, 'Loading…'));
     let r; try { r = await request('/api/projects?pipeline=1'); } catch (e) { return main.replaceChildren(sectionTabs('pipeline'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: show }, 'Try again')); }
     if (r.pipeline.setup) return main.replaceChildren(sectionTabs('pipeline'), h('p', { class: 'lead' }, `Not connected. Missing in Vercel: ${r.pipeline.setup.join(', ')}.`));
-    pl = { d: r.pipeline, view: GROUP_LABEL[view] ? view : 'jobs', month: today().slice(0, 7), day: null }; draw();
+    pl = { d: r.pipeline, view: GROUP_LABEL[view] || view === 'calendar' ? view : 'jobs', month: today().slice(0, 7), day: null }; draw();
   }
   const send = (body, ok) => act(async () => { clearNotices(); const r = await request('/api/projects', { action: 'pipeline', ...body }); pl.d = r.pipeline; draw(); if (r.pipeline.calendarFailed) notice('warn', 'Saved to the sheet, but the calendar could not be updated. Try Sync calendar.'); else if (ok) notice('ok', ok); });
 
@@ -114,17 +111,18 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
       pl.day ? h('div', { class: 'cal-pick' }, h('h3', {}, full(pl.day)), (by.get(pl.day) || []).length ? h('ul', {}, by.get(pl.day).map(evLine)) : h('p', { class: 'meta' }, 'Nothing.')) : null,
       h('div', { class: 'cal-up' }, h('h3', {}, 'Coming up'), up.length ? h('ul', {}, up.map((e) => h('li', {}, h('strong', {}, KIND[e.kind]), ` ${e.name}${e.contact ? ` (${e.contact})` : ''}`,
         h('span', { class: `meta${e.date < today() ? ' overdue' : ''}` }, ` · ${short(e.date)}${e.kind === 'hackathon' ? `–${short(shift(e.date, e.of - 1))}` : ''}${e.date < today() ? ' · overdue' : ''}`),
-        e.kind === 'hackathon' && names(e).length ? h('span', { class: 'meta clash-note' }, ` · same time as ${names(e).join(', ')}`) : null))) : h('p', { class: 'meta' }, 'Nothing in the next 30 days.'))];
+        e.kind === 'hackathon' && names(e).length ? h('span', { class: 'meta clash-note' }, ` · same time as ${names(e).join(', ')}`) : null))) : h('p', { class: 'meta' }, 'Nothing in the next 30 days.')),
+      pl.d.calendar ? h('div', { class: 'cal-sync' }, h('button', { class: 'btn', type: 'button', onclick: () => act(async () => { clearNotices(); try { const r = await request('/api/projects', { action: 'calendar' }); notice('ok', `Calendar: ${r.calendar.created} added, ${r.calendar.updated} changed, ${r.calendar.removed} removed.`); } catch (e) { notice('warn', e.message); } }) }, 'Sync calendar')) : null];
   }
 
   function draw() {
     const open = main.querySelector('#pipe-add')?.open;
     main.replaceChildren(sectionTabs('pipeline'),
-      h('div', { class: 'bar' }, h('h1', {}, 'Pipeline'), h('div', { class: 'row' }, pl.d.calendar ? h('button', { class: 'btn', type: 'button', onclick: () => act(async () => { clearNotices(); try { const r = await request('/api/projects', { action: 'calendar' }); notice('ok', `Calendar: ${r.calendar.created} added, ${r.calendar.updated} changed, ${r.calendar.removed} removed.`); } catch (e) { notice('warn', e.message); } }) }, 'Sync calendar') : null, h('button', { class: 'btn', type: 'button', onclick: () => show(pl.view) }, 'Refresh'))),
+      h('div', { class: 'bar' }, h('h1', {}, 'Pipeline'), h('button', { class: 'linklike refresh-small', type: 'button', onclick: () => show(pl.view) }, 'Refresh')), // a phone app has no reload; on a Mac the screen reloads itself
       h('nav', { class: 'subtabs', 'aria-label': 'Pipeline' }, [...Object.keys(GROUP_LABEL), 'calendar'].map((v) => h('button', { type: 'button', 'aria-current': pl.view === v ? 'page' : null, onclick: () => { pl.view = v; draw(); } }, v === 'calendar' ? 'Calendar' : GROUP_LABEL[v]))),
       ...(pl.view === 'calendar' ? calendar() : list(pl.view)).filter(Boolean)); // replaceChildren would print a bare null
     const add = main.querySelector('#pipe-add'); if (open && add) add.open = true;
     queueFit();
   }
-  return { show, comingLine };
+  return { show };
 }

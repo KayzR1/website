@@ -1,0 +1,73 @@
+// The frame around every screen: a left sidebar from 900px wide, a bottom bar (Today, Pipeline, Search) below that, and the Menu screen on a phone.
+const SVGNS = 'http://www.w3.org/2000/svg';
+const icon = (...paths) => { // a 24px line icon; shapes are given as [tag, attributes]
+  const s = document.createElementNS(SVGNS, 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'ico');
+  for (const [tag, attrs] of paths) { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); s.append(e); }
+  return s;
+};
+const ICONS = {
+  today: () => icon(['circle', { cx: 12, cy: 12, r: 4 }], ['path', { d: 'M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4' }]),
+  pipeline: () => icon(['path', { d: 'M5 7h14M5 12h14M5 17h9' }]),
+  search: () => icon(['circle', { cx: 11, cy: 11, r: 6 }], ['path', { d: 'm16 16 4.5 4.5' }]),
+};
+// Where each screen sits in the frame: the bottom-bar tab that is lit, and whether a phone shows "Menu" above it to get back.
+const TAB_OF = { today: 'today', menu: 'today', pipeline: 'pipeline', search: 'search' };
+const FROM_MENU = ['notes', 'projects', 'home', 'posts', 'log', 'notifications'];
+
+export function createShell({ h, go, signOut }) {
+  const side = document.getElementById('side'), tabbar = document.getElementById('tabbar'), back = document.getElementById('backbar');
+  const marked = []; // [element, screen] pairs that light up with the current screen
+  const item = (cls, screen, label, ...extra) => { const b = h('button', { type: 'button', class: cls, 'data-screen': screen, onclick: () => go(screen) }, label, ...extra); marked.push([b, screen]); return b; };
+
+  // ---- sidebar (900px and wider)
+  const q = h('input', { type: 'search', id: 'side-search', maxlength: 80, autocomplete: 'off', placeholder: 'Search or ask', 'aria-label': 'Search or ask' });
+  const who = h('span', { class: 'meta side-who', id: 'who' });
+  const group = (title, ...rows) => h('div', { class: 'side-group' }, title ? h('p', { class: 'side-title' }, title) : null, ...rows);
+  side.replaceChildren(
+    h('button', { type: 'button', class: 'side-name', onclick: () => go('today') }, 'Cortex'),
+    h('form', { class: 'side-search', role: 'search', onsubmit: (ev) => { ev.preventDefault(); const t = q.value.trim(); q.value = ''; go('search', t); } }, q),
+    group('', item('side-item', 'today', 'Today'), item('side-item', 'pipeline', 'Pipeline'), item('side-item', 'log', 'Log')),
+    group('Website', item('side-item', 'notes', 'Notes'), item('side-item', 'projects', 'Projects'), item('side-item', 'posts', 'Posts'), item('side-item', 'home', 'Home page text')),
+    h('div', { class: 'side-foot' }, who, item('side-item', 'notifications', 'Notifications'), h('button', { type: 'button', class: 'side-item', id: 'signout', onclick: signOut }, 'Sign out')));
+
+  // ---- bottom bar (below 900px)
+  for (const [screen, label] of [['today', 'Today'], ['pipeline', 'Pipeline'], ['search', 'Search']]) tabbar.append(item('tab', screen, h('span', { class: 'tab-ico' }, ICONS[screen]()), h('span', { class: 'tab-label' }, label)));
+
+  // ---- keyboard: the bar gets out of the way while a phone's keyboard is up (the screen got much shorter while a text box has the cursor)
+  const coarse = window.matchMedia('(pointer: coarse)'), vv = window.visualViewport, cls = document.body.classList;
+  const typing = (el) => !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file|range|color|image|reset)$/.test(el.type)));
+  const height = () => (vv ? vv.height : window.innerHeight);
+  let full = Math.max(window.innerHeight, height()); // the screen's height without a keyboard
+  const keyboard = () => { if (!typing(document.activeElement)) full = Math.max(window.innerHeight, height()); cls.toggle('kb', coarse.matches && typing(document.activeElement) && full - height() > 150); };
+  document.addEventListener('focusin', keyboard); document.addEventListener('focusout', () => setTimeout(keyboard, 60)); window.addEventListener('resize', keyboard); if (vv) vv.addEventListener('resize', keyboard);
+
+  return {
+    // Lights the current screen in the sidebar and the bottom bar, and shows the way back to Menu on a phone.
+    mark(screen) {
+      for (const [el, s] of marked) { const on = el.classList.contains('tab') ? TAB_OF[screen] === s : s === screen; if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current'); }
+      document.body.dataset.screen = screen;
+      if (FROM_MENU.includes(screen)) { back.replaceChildren(h('button', { type: 'button', class: 'linklike', onclick: () => go('menu') }, '‹ Menu')); back.hidden = false; } else { back.replaceChildren(); back.hidden = true; }
+    },
+    who(login) { who.textContent = login; },
+    out() { cls.add('out'); }, // signed out: no navigation to offer
+  };
+}
+
+// The Menu screen (a phone's way to the website group, the full log, Notifications and Sign out).
+export function menuScreen({ h, main, request, go, signOut, notifyState }) {
+  let n = 0;
+  const row = (screen, label, right) => h('li', {}, h('button', { type: 'button', class: 'm-row', onclick: () => go(screen) }, h('span', { class: 'm-name' }, label), right));
+  return async function show() {
+    const mine = ++n;
+    const postsRight = h('span', { class: 'm-right' }), notifyRight = h('span', { class: 'm-right' });
+    main.replaceChildren(
+      h('div', { class: 'screen-head' }, h('h1', {}, 'Menu'), h('button', { type: 'button', class: 'linklike done', onclick: () => go('today') }, 'Done')),
+      h('h2', { class: 'm-title' }, 'Website'),
+      h('ul', { class: 'm-list' }, row('notes', 'Notes'), row('projects', 'Projects'), row('posts', 'Posts', postsRight), row('home', 'Home page text')),
+      h('h2', { class: 'm-title' }, 'Cortex'),
+      h('ul', { class: 'm-list' }, row('log', 'Full log'), row('notifications', 'Notifications', notifyRight), h('li', {}, h('button', { type: 'button', class: 'm-row', onclick: signOut }, h('span', { class: 'm-name' }, 'Sign out')))));
+    // the two small answers on the right arrive on their own; the menu never waits for them
+    request('/api/posts').then((d) => { const k = d.candidates.filter((c) => c.status === 'new').length; if (mine === n && k) postsRight.textContent = `${k} waiting`; }).catch(() => {});
+    notifyState().then((t) => { if (mine === n) notifyRight.textContent = t; }).catch(() => {});
+  };
+}

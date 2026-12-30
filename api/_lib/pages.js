@@ -16,7 +16,7 @@ const head = (title) => `<!DOCTYPE html>
   <link rel="manifest" href="/admin/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/admin/apple-touch-icon.png">
   <title>${esc(title)}</title>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500&amp;display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600&amp;display=swap">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/admin/app.css">
 </head>`;
@@ -34,13 +34,16 @@ const signInPage = (res) => messagePage(res, 200, 'Sign in', 'Private page. Sign
 
 function shell(res) {
   send(res, 200, 'text/html; charset=utf-8', `${head('Cortex')}
-<body>
-  <header>
-    <span class="name">Cortex</span>
-    <nav aria-label="Admin"><span id="who" class="meta"></span><button type="button" id="signout" class="linklike">Sign out</button></nav>
-  </header>
-  <div id="status" class="status" aria-live="polite"></div>
-  <main class="page admin" id="app"><p class="meta">Loading…</p></main>
+<body class="cortex">
+  <div class="app" id="shell">
+    <nav class="side" id="side" aria-label="Cortex"></nav>
+    <div class="stage">
+      <div id="backbar" class="backbar" hidden></div>
+      <div id="status" class="status" aria-live="polite"></div>
+      <main class="page admin" id="app"><p class="meta">Loading…</p></main>
+    </div>
+  </div>
+  <nav class="tabbar" id="tabbar" aria-label="Main"></nav>
   <noscript><p class="page">This page needs JavaScript.</p></noscript>
   <dialog id="dialog"><form method="dialog"><p id="dialog-text"></p><div class="row"><button value="cancel" class="btn">Cancel</button><button value="ok" id="dialog-ok" class="btn primary">OK</button></div></form></dialog>
   <dialog id="alt-dialog"><form method="dialog"><p id="alt-intro"></p><label for="alt-text">Describe the picture for people who cannot see it</label><input type="text" id="alt-text" maxlength="200" autocomplete="off"><p class="meta">Leave this empty only if the picture is just decoration.</p><div class="row"><button value="cancel" class="btn">Skip this picture</button><button value="ok" id="alt-ok" class="btn primary">Add picture</button></div></form></dialog>

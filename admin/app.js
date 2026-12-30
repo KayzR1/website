@@ -5,6 +5,9 @@ import { scrub } from '/scripts/image-scrub.mjs';
 import { createAutosaver } from '/admin/autosave.mjs';
 import { createPipeline } from '/admin/pipeline.mjs';
 import { createNotify } from '/admin/notify.mjs';
+import { createShell, menuScreen } from '/admin/shell.mjs';
+import { createToday } from '/admin/today.mjs';
+import { createSearch } from '/admin/search.mjs';
 import { slugify, ideaDraft } from '/admin/idea.mjs';
 import { projectItem } from '/scripts/projects-html.mjs';
 import { homeCopy } from '/scripts/home-html.mjs';
@@ -24,9 +27,10 @@ const h = (tag, props = {}, ...kids) => {
   return e;
 };
 const ACTIONS_URL = 'https://github.com/KayzR1/website/actions';
+const AWAY_MS = Number(sessionStorage.getItem('admin:awayMs')) || 5 * 60 * 1000; // test hook, harmless
 const VERIFY_MS = Number(sessionStorage.getItem('admin:verifyMs')) || 5 * 60 * 1000; // test hook, harmless
 const POLL_MS = Number(sessionStorage.getItem('admin:pollMs')) || 4000;
-const RESCUE = 'admin:rescue', RESCUE_PJ = 'admin:rescue-projects', RESCUE_HOME = 'admin:rescue-home', RESCUE_LOG = 'admin:rescue-log', RESCUE_POSTS = 'admin:rescue-posts'; // RESCUE (the open note) lives in localStorage so a closed or discarded tab keeps it
+const RESCUE = 'admin:rescue', RESCUE_PJ = 'admin:rescue-projects', RESCUE_HOME = 'admin:rescue-home', RESCUE_LOG = 'admin:rescue-log', RESCUE_POSTS = 'admin:rescue-posts', RESCUE_TODAY = 'admin:rescue-today'; // RESCUE (the open note) lives in localStorage so a closed or discarded tab keeps it
 const LOCAL_MS = Number(sessionStorage.getItem('admin:localAutosaveMs')) || 1500, SERVER_MS = Number(sessionStorage.getItem('admin:serverAutosaveMs')) || 60000; // test hooks, harmless
 const main = $('#app'), statusBox = $('#status');
 let ed = null;       // the open note: { kind: new|draft|note, slug, sha, f: fields, orig: snapshot, slugTouched }
@@ -37,7 +41,7 @@ let autoRun = null;  // the drafts-repo autosave in flight, if any
 let refreshButtons = () => {}; // the open tab's way to re-apply which of its buttons are enabled once an action ends
 let home = null;    // the open Home tab: { limits, site: { sha, list, orig }, readme: { sha, text, orig } or { problem } }
 let posts = null;   // the open Posts tab: { limits, sha, review, candidates, drafts: { id: unsaved answer, 'text:id': unsaved post, 'comment:id': unsaved first comment } }
-let log = null;     // the open Log tab: { types, limits, today, months, month, sha, entries, edit: id being edited, draft: { text, date } }
+let log = null;     // the open Full log screen: { types, limits, today, months, month, sha, entries, edit: id being edited, draft: { text, date } }
 let pj = null;      // the open projects tab: { sha, origin, list: working copy, orig: snapshot, open: Set of expanded slugs }
 
 /* ---------- phones: the page scrolls, not the text boxes ---------- */
@@ -103,26 +107,28 @@ function saveEdRescue() {
   try { localStorage.setItem(RESCUE, JSON.stringify({ space: ed.space, kind: ed.kind, slug: ed.slug, sha: ed.sha, f: ed.f, orig: ed.orig, slugTouched: ed.slugTouched })); } catch { /* storage full or blocked */ }
 }
 function savePostsRescue() { try { if (postsDirty()) sessionStorage.setItem(RESCUE_POSTS, JSON.stringify(posts.drafts)); } catch { /* storage full or blocked */ } }
+function saveTodayRescue() { try { if (todayScreen.dirty()) sessionStorage.setItem(RESCUE_TODAY, JSON.stringify(todayScreen.draft())); } catch { /* storage full or blocked */ } }
 function saveLogRescue() { try { if (logDirty()) sessionStorage.setItem(RESCUE_LOG, JSON.stringify(log.draft)); } catch { /* storage full or blocked */ } }
 function saveHomeRescue() { try { if (homeDirty()) sessionStorage.setItem(RESCUE_HOME, JSON.stringify({ site: home.site, readme: home.readme })); } catch { /* storage full or blocked */ } }
 function savePjRescue() { try { if (pjDirty()) sessionStorage.setItem(RESCUE_PJ, JSON.stringify({ sha: pj.sha, list: pj.list })); } catch { /* storage full or blocked */ } }
 const clearRescue = () => { try { localStorage.removeItem(RESCUE); } catch { /* ignore */ } };
 const clearRescuePosts = () => { try { sessionStorage.removeItem(RESCUE_POSTS); } catch { /* ignore */ } };
+const clearRescueToday = () => { try { sessionStorage.removeItem(RESCUE_TODAY); } catch { /* ignore */ } };
 const clearRescueLog = () => { try { sessionStorage.removeItem(RESCUE_LOG); } catch { /* ignore */ } };
 const clearRescueHome = () => { try { sessionStorage.removeItem(RESCUE_HOME); } catch { /* ignore */ } };
 const clearRescuePj = () => { try { sessionStorage.removeItem(RESCUE_PJ); } catch { /* ignore */ } };
 function sessionEnded() {
   if (ended) return;
   ended = true;
-  auto?.flushLocal(); savePjRescue(); saveHomeRescue(); saveLogRescue(); savePostsRescue();
-  notice('err keep', hasContent() || pjDirty() || homeDirty() || logDirty() || postsDirty() ? 'Your session ended. Your text is still on this screen and saved in this tab.' : 'Your session ended.',
+  auto?.flushLocal(); savePjRescue(); saveHomeRescue(); saveLogRescue(); saveTodayRescue(); savePostsRescue();
+  notice('err keep', hasContent() || pjDirty() || homeDirty() || logDirty() || todayScreen.dirty() || postsDirty() ? 'Your session ended. Your text is still on this screen and saved in this tab.' : 'Your session ended.',
     h('a', { class: 'btn primary', href: '/api/auth/login' }, 'Sign in again'));
   document.querySelectorAll('.actions button').forEach((b) => { b.disabled = true; });
 }
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); auto?.flushLocal(); savePjRescue(); saveHomeRescue(); saveLogRescue(); savePostsRescue(); return; } // phones discard background tabs
-  if (!ended && hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) request('/api/notes?op=me').catch(() => {}); // an app left open for hours: notice a finished session now, not on the next tap
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); auto?.flushLocal(); savePjRescue(); saveHomeRescue(); saveLogRescue(); saveTodayRescue(); savePostsRescue(); return; } // phones discard background tabs
+  if (!ended && hiddenAt && Date.now() - hiddenAt > AWAY_MS) request('/api/notes?op=me').then(reloadCurrent, () => {}); // an app left open for hours: notice a finished session now, not on the next tap, and show fresh data when the session is fine
 });
 
 /* ---------- unsaved text ---------- */
@@ -131,7 +137,7 @@ const pjSnap = (list) => JSON.stringify(list);
 const pjDirty = () => !!pj && pjSnap(pj.list) !== pj.orig;
 const logDirty = () => !!log && log.draft.text.trim() !== '';
 const postsDirty = () => !!posts && Object.keys(posts.drafts).length > 0;
-const isDirty = () => edDirty() || pjDirty() || homeDirty() || logDirty() || postsDirty();
+const isDirty = () => edDirty() || pjDirty() || homeDirty() || logDirty() || todayScreen.dirty() || postsDirty();
 window.addEventListener('beforeunload', (e) => { if (isDirty() && !ended) { e.preventDefault(); e.returnValue = ''; } });
 async function leaveEditor() {
   if (isDirty() && !(await confirmBox('You have unsaved changes. Leave and lose them?', 'Discard changes'))) return false;
@@ -148,7 +154,7 @@ const fromFields = (f) => ({ title: f.title, date: f.monthOnly ? f.date.slice(0,
 
 /* ---------- list ---------- */
 async function showList() {
-  closeEditor();
+  closeEditor(); mark('notes');
   main.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
   let d;
   try { d = await request('/api/notes?op=list'); } catch (e) { return showFail(e); }
@@ -158,23 +164,41 @@ async function showList() {
       h('span', { class: 'meta' }, n.date ? pretty(n.date) : 'Unreadable'), h('span', { class: 't' }, n.title))))) : h('p', { class: 'empty' }, kind === 'note' ? 'Nothing published yet.' : 'No drafts.'),
   ];
   main.replaceChildren(
-    sectionTabs('notes'),
     h('div', { class: 'bar' }, h('h1', {}, 'Notes'), h('div', { class: 'row' },
-      h('button', { class: 'btn', type: 'button', onclick: showList }, 'Refresh'),
       h('button', { class: 'btn primary', type: 'button', onclick: () => startEditor({ kind: 'new', title: '', date: today(), body: '' }) }, 'New note'))),
     ideaBox(new Set([...d.notes, ...d.drafts].map((n) => n.slug))),
     ...section('Published', d.notes, 'note'), ...section('Drafts', d.drafts, 'draft'));
 }
-const sectionTabs = (active) => h('nav', { class: 'sections', 'aria-label': 'Sections' },
-  ['Notes', 'Projects', 'Home', 'Log', 'Posts', 'Pipeline'].map((name) => h('button', { type: 'button', 'aria-current': active === name.toLowerCase() ? 'page' : null, onclick: () => goSection(name.toLowerCase()) }, name)));
+// pipeline.mjs still puts this where the old row of section buttons was; the shell (shell.mjs) is the navigation now, so it adds nothing
+const sectionTabs = () => document.createDocumentFragment();
+const current = { name: null }; // the screen on show
+const mark = (name) => { current.name = name; shell.mark(name); };
+const SCREENS = {
+  today: () => todayScreen.show(), pipeline: (view) => pipeline.show(view), search: (q) => { if (q === undefined) mapWasOpen = false; return searchScreen.show(q); }, menu: () => showMenu(), notifications: () => showNotifications(),
+  notes: () => showList(), projects: () => showProjects(), home: () => showHome(), log: (month) => showLog(month), posts: () => showPosts(),
+};
+// view: a Pipeline tab, a month of the log, or text to search for. Giving one (even '') opens the screen again when it is already showing.
 async function goSection(name, view) {
+  if (!SCREENS[name] || ended) return;
+  if (name === current.name && view === undefined && !ed) return; // already here
   if (ed && !(await leaveEditor())) return;
   if (pjDirty() && !(await confirmBox('You have unsaved project changes. Leave and lose them?', 'Discard changes'))) return;
   if (homeDirty() && !(await confirmBox('You have unsaved home page changes. Leave and lose them?', 'Discard changes'))) return;
   if (logDirty() && !(await confirmBox('You have an unsaved daily log. Leave and lose it?', 'Discard it'))) return;
   if (postsDirty() && !(await confirmBox('You have unsaved answers on Posts. Leave and lose them?', 'Discard them'))) return;
+  // Today's own box is not asked about: its text stays in the box (and in this tab's storage) while you look elsewhere
   pj = null; home = null; log = null; posts = null; refreshButtons = () => {}; clearRescuePj(); clearRescueHome(); clearRescueLog(); clearRescuePosts();
-  return name === 'notes' ? showList() : name === 'projects' ? showProjects() : name === 'home' ? showHome() : name === 'log' ? showLog() : name === 'pipeline' ? pipeline.show(view) : showPosts();
+  mark(name); window.scrollTo(0, 0);
+  return SCREENS[name](view);
+}
+// Back to the screen's own data after a long time away, unless that could cost anything you typed.
+function reloadCurrent() {
+  if (ended || busy || ed || isDirty() || document.querySelector('dialog[open]') || !SCREENS[current.name]) return;
+  const n = current.name;
+  if (n === 'pipeline') { const on = main.querySelector('.subtabs [aria-current=page]'); return pipeline.show(on ? on.textContent.toLowerCase() : undefined); }
+  if (n === 'log') return showLog(log && log.month);
+  if (n === 'today') return todayScreen.show();
+  if (['notes', 'projects', 'home', 'posts'].includes(n)) return SCREENS[n]();
 }
 function ideaBox(taken) {
   const input = h('input', { type: 'text', id: 'idea', maxlength: 120, autocomplete: 'off', enterkeyhint: 'done', placeholder: 'A line to remember' });
@@ -369,6 +393,11 @@ async function act(fn) {
 }
 function fail(e) {
   if (!(e instanceof ApiErr) || ended) { if (!ended) notice('err', 'Something went wrong. Your text is still here.'); return; }
+  if (e.code === 'conflict' && current.name === 'today') {
+    notice('warn keep', 'The log changed on GitHub since Today was loaded (the daily capture may have added entries). Nothing was overwritten, and what you typed is still here.',
+      h('button', { class: 'btn', type: 'button', onclick: (ev) => { ev.target.closest('.notice').remove(); todayScreen.load(); } }, 'Load latest'));
+    return;
+  }
   if (e.code === 'conflict' && posts) {
     notice('warn keep', 'The posts changed on GitHub since you opened them (a check may have just run). Nothing was overwritten, and what you typed is still here.',
       h('button', { class: 'btn', type: 'button', onclick: async (ev) => { ev.target.closest('.notice').remove(); await reloadPosts(); } }, 'Load latest'));
@@ -437,9 +466,10 @@ const remove = () => act(async () => {
 
 /* ---------- projects ---------- */
 async function showProjects() {
-  main.replaceChildren(sectionTabs('projects'), h('p', { class: 'meta' }, 'Loading…'));
+  mark('projects');
+  main.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
   let d;
-  try { d = await request('/api/projects'); } catch (e) { return main.replaceChildren(sectionTabs('projects'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: showProjects }, 'Try again')); }
+  try { d = await request('/api/projects'); } catch (e) { return main.replaceChildren(h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: showProjects }, 'Try again')); }
   pj = { sha: d.sha, origin: d.origin, list: d.projects, orig: pjSnap(d.projects), open: new Set([...d.projects.filter((p) => p.new).map((p) => p.slug), ...(focusProject ? [focusProject] : [])]) };
   ideasEl = ideasSection(d.ideas);
   drawProjects();
@@ -538,10 +568,8 @@ function drawProjects() {
   const stateEl = h('span', { class: 'meta', id: 'state' });
   const state = () => { stateEl.textContent = pjDirty() ? 'Unsaved changes' : ''; };
   main.replaceChildren(
-    sectionTabs('projects'),
     h('div', { class: 'bar' }, h('h1', {}, 'Projects'), h('div', { class: 'row' },
-      h('button', { class: 'btn', id: 'sync-now', type: 'button', disabled: syncBusy, onclick: syncNow }, syncBusy ? 'Syncing…' : 'Sync now'),
-      h('button', { class: 'btn', type: 'button', onclick: async () => { if (!pjDirty() || await confirmBox('Reload and lose your unsaved changes?', 'Reload')) showProjects(); } }, 'Refresh'))),
+      h('button', { class: 'btn', id: 'sync-now', type: 'button', disabled: syncBusy, onclick: syncNow }, syncBusy ? 'Syncing…' : 'Sync now'))),
     ...(newCount > 0 ? [h('p', { class: 'meta' }, `${newCount} new from the sync. Read the blurbs, fix anything, then click Reviewed and Save.`)] : []), // replaceChildren would print a bare false
     L.length ? h('div', { class: 'projects' }, L.map(card)) : h('p', { class: 'empty' }, 'No projects.'),
     h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', onclick: saveProjects }, 'Save changes'), h('span', { class: 'spacer' }), stateEl),
@@ -564,9 +592,10 @@ const saveProjects = () => act(async () => {
 
 /* ---------- home: the home page paragraphs and the README's Currently line ---------- */
 async function showHome() {
-  main.replaceChildren(sectionTabs('home'), h('p', { class: 'meta' }, 'Loading…'));
+  mark('home');
+  main.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
   let d;
-  try { d = await request('/api/home'); } catch (e) { return main.replaceChildren(sectionTabs('home'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: showHome }, 'Try again')); }
+  try { d = await request('/api/home'); } catch (e) { return main.replaceChildren(h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: showHome }, 'Try again')); }
   home = { limits: d.limits, site: { sha: d.site.sha, list: [...d.site.paragraphs], orig: JSON.stringify(d.site.paragraphs) },
     readme: d.readme.problem ? { problem: d.readme.problem } : { sha: d.readme.sha, text: d.readme.currently, orig: d.readme.currently } };
   drawHome();
@@ -603,15 +632,13 @@ function drawHome() {
       h('div', { class: 'actions' }, readmeSave, h('span', { class: 'spacer' }), readmeState)];
   }
   main.replaceChildren(
-    sectionTabs('home'),
-    h('div', { class: 'bar' }, h('h1', {}, 'Home')),
+    h('div', { class: 'bar' }, h('h1', {}, 'Home page text')),
     h('section', { class: 'home-section' },
-      h('h2', {}, 'Home page text'), h('p', { class: 'meta' }, `Plain text. Leave a blank line between paragraphs: up to ${L.maxParagraphs}, each up to ${L.maxParagraph} characters. This is exactly what the home page says.`),
+      h('p', { class: 'meta' }, `Plain text. Leave a blank line between paragraphs: up to ${L.maxParagraphs}, each up to ${L.maxParagraph} characters. This is exactly what the home page says.`),
       area, count,
       h('h2', {}, 'Preview'), sitePreview,
       h('div', { class: 'actions' }, siteSave, h('span', { class: 'spacer' }), siteState)),
-    h('section', { class: 'home-section' }, h('h2', {}, 'GitHub README'), readmePart),
-    notify.section());
+    h('section', { class: 'home-section' }, h('h2', {}, 'GitHub README'), readmePart));
   refreshButtons = refresh; refresh(); queueFit();
 }
 const saveHomeSite = () => act(async () => {
@@ -632,13 +659,14 @@ const saveHomeReadme = () => act(async () => {
 const TYPE_LABEL = { shipped: 'Shipped', fixed: 'Fixed', started: 'Started', released: 'Released', learned: 'Learned', competition: 'Competition', hackathon: 'Hackathon', event: 'Event', win: 'Win', daily: 'Daily log', note: 'Note', week: 'Weekly summary' };
 const prettyDate = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 async function showLog(month) {
-  main.replaceChildren(sectionTabs('log'), h('p', { class: 'meta' }, 'Loading…'));
-  let d; const briefReq = request(`/api/memory?brief=1&today=${today()}`).catch(() => null); // the start-of-day brief; the Log tab works without it
-  try { d = await request(`/api/memory${month ? `?month=${month}` : ''}`); } catch (e) { return main.replaceChildren(sectionTabs('log'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: () => showLog(month) }, 'Try again')); }
+  mark('log');
+  main.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
+  let d;
+  try { d = await request(`/api/memory${month ? `?month=${month}` : ''}`); } catch (e) { return main.replaceChildren(h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: () => showLog(month) }, 'Try again')); }
   d.today = today(); // your own date, not the server's (it is already tomorrow in UTC on a US evening)
   let draft = { text: '', date: d.today };
   try { const r = JSON.parse(sessionStorage.getItem(RESCUE_LOG) || 'null'); if (r && typeof r.text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date)) { draft = { text: r.text, date: r.date }; clearRescueLog(); notice('warn', 'Your unsaved daily log from before was restored. Save it to keep it.'); } } catch { /* ignore */ }
-  log = { ...d, edit: null, draft, brief: await briefReq };
+  log = { ...d, edit: null, draft };
   drawLog();
 }
 const reloadLog = async () => { const keep = log && log.draft; const m = log && log.month; await showLog(m); if (keep && log) { log.draft = keep; drawLog(); } };
@@ -649,7 +677,6 @@ function drawLog() {
   const date = h('input', { type: 'date', id: 'log-date', value: draft.date, max: log.today, 'aria-label': 'Date of the daily log', oninput: () => { draft.date = date.value; refresh(); } });
   const save = h('button', { class: 'btn primary', type: 'button', onclick: saveDaily }, 'Save daily log');
   const refresh = () => { save.disabled = !draft.text.trim() || !date.value; };
-  const speech = window.SpeechRecognition || window.webkitSpeechRecognition;
   const mic = speech ? h('button', { class: 'btn', type: 'button', id: 'log-mic', 'aria-pressed': 'false', onclick: () => toggleMic(mic, text, draft, refresh, speech) }, 'Speak') : null;
   const form = otherForm();
   refreshButtons = () => { refresh(); form.refresh(); };
@@ -659,10 +686,7 @@ function drawLog() {
     log.months.map((m) => h('option', { value: m, selected: m === log.month }, new Date(`${m}-15T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))));
   const days = [...new Set(log.entries.map((e) => e.date))];
   main.replaceChildren(
-    sectionTabs('log'),
-    h('div', { class: 'bar' }, h('h1', {}, 'Log'), h('div', { class: 'bar-actions' }, h('button', { class: 'btn', type: 'button', id: 'capture-now', onclick: (ev) => captureNow(ev.currentTarget, 'Capture now', async () => { if (log && !logDirty()) { await showLog(log.month); } return 'New entries are in the list.'; }) }, 'Capture now'), h('button', { class: 'btn', type: 'button', onclick: async () => { if (await leaveDraft()) showLog(log.month); } }, 'Refresh'))),
-    briefCard(log.brief),
-    searchBox(),
+    h('div', { class: 'bar' }, h('h1', {}, 'Log'), h('div', { class: 'bar-actions' }, h('button', { class: 'btn', type: 'button', id: 'capture-now', onclick: (ev) => captureNow(ev.currentTarget, 'Capture now', async () => { if (log && !logDirty()) { await showLog(log.month); } return 'New entries are in the list.'; }) }, 'Capture now'))),
     h('section', { class: 'log-daily' }, h('h2', {}, 'Daily log'), text,
       h('div', { class: 'row' }, date, ...(mic ? [mic] : [])),
       h('div', { class: 'actions' }, save)),
@@ -671,49 +695,6 @@ function drawLog() {
       log.entries.length ? days.map((day) => h('div', { class: 'log-day' }, h('h3', {}, prettyDate(day)), log.entries.filter((e) => e.date === day).map(entryCard)))
         : h('p', { class: 'meta' }, 'Nothing in this month yet. The daily capture will fill it, or press Capture now.')));
   refresh(); queueFit();
-}
-function searchBox() {
-  const out = h('div', { class: 'search-results', id: 'search-results', 'aria-live': 'polite' });
-  const input = h('input', { type: 'search', id: 'search-q', maxlength: 80, 'aria-label': 'Search your memory, notes and projects', placeholder: 'Search' });
-  const sel = (id, label, options) => h('select', { id, 'aria-label': label, onchange: () => { clearTimeout(input._t); go(); } }, options.map(([v, t]) => h('option', { value: v }, t)));
-  const kindSel = sel('search-kind', 'What to search', [['', 'Everything'], ['entry', 'Log'], ['note', 'Notes'], ['project', 'Projects'], ['pipeline', 'Pipeline']]);
-  const daysSel = sel('search-days', 'How far back', [['', 'Any time'], ['30', 'Past month'], ['90', 'Past 3 months'], ['365', 'Past year']]);
-  let n = 0;
-  const go = async () => {
-    const q = input.value.trim(); if (!q) { out.replaceChildren(); return; }
-    const mine = ++n; out.replaceChildren(h('p', { class: 'meta' }, 'Searching…'));
-    let d; try { d = await request(`/api/search?q=${encodeURIComponent(q)}${kindSel.value ? `&kind=${kindSel.value}` : ''}${daysSel.value ? `&days=${daysSel.value}` : ''}`); } catch (e) { if (mine === n) out.replaceChildren(h('p', { class: 'meta' }, e.message)); return; }
-    if (mine !== n) return;
-    const KIND = { entry: 'Log', note: 'Note', project: 'Project', pipeline: 'Pipeline' };
-    out.replaceChildren(d.results.length ? h('ul', { class: 'hits' }, d.results.map((r) => h('li', { class: 'hit' },
-      h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, r.kind === 'entry' ? TYPE_LABEL[r.type] : KIND[r.kind]), r.match === 'meaning' ? h('span', { class: 'meta' }, 'related') : null, r.date ? h('span', { class: 'meta' }, r.date.length === 10 ? prettyDate(r.date) : r.date) : null, r.repo ? h('span', { class: 'meta' }, r.repo.split('/')[1]) : null),
-      r.kind === 'entry' ? h('button', { class: 'linklike', type: 'button', onclick: async () => { if (await leaveDraft()) showLog(r.date.slice(0, 7)); } }, r.title) : h('p', { class: 'entry-title' }, r.title),
-      h('p', { class: 'meta hit-snippet' }, r.snippet), h('button', { class: 'linklike', type: 'button', onclick: () => showOnMap(r.kind, r.id) }, 'On the map')))) : h('p', { class: 'meta' }, 'Nothing found.'));
-  };
-  input.addEventListener('input', () => { clearTimeout(input._t); input._t = setTimeout(go, 300); });
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(input._t); go(); } });
-  const aq = h('input', { type: 'text', id: 'ask-q', maxlength: 300, 'aria-label': 'Ask your memory a question', placeholder: 'Ask a question' });
-  const aout = h('div', { class: 'ask-answer', id: 'ask-answer', 'aria-live': 'polite' });
-  let turns = []; // this conversation: what was asked and answered, newest last; the last three go along with each question
-  const SRC_KIND = { entry: 'Log', note: 'Note', project: 'Project', pipeline: 'Pipeline' };
-  const drawAsk = (problem) => {
-    const parts = turns.flatMap((t) => [
-      h('p', { class: 'meta ask-q' }, t.q), h('p', { class: 'ask-text' }, t.a),
-      t.sources.length ? h('ul', { class: 'ask-sources' }, t.sources.map((x) => h('li', { class: 'meta' }, `[${x.n}] ${SRC_KIND[x.kind]}${x.date ? ` · ${x.date.length === 10 ? prettyDate(x.date) : x.date}` : ''} · ${x.title} `, h('button', { class: 'linklike', type: 'button', onclick: () => showOnMap(x.kind, x.id) }, 'On the map')))) : null]);
-    if (problem) parts.push(h('p', { class: 'meta' }, problem));
-    if (turns.length) parts.push(h('button', { class: 'linklike', type: 'button', id: 'ask-new', onclick: () => { turns = []; drawAsk(); aq.focus(); } }, 'New conversation'));
-    aout.replaceChildren(...parts.filter(Boolean));
-  };
-  const askBtn = h('button', { class: 'btn', type: 'button', id: 'ask-go', onclick: async () => {
-    const question = aq.value.trim(); if (question.length < 3 || askBtn.disabled) return;
-    askBtn.disabled = true; askBtn.textContent = 'Thinking…';
-    try {
-      const d = await request('/api/ask', { question, history: turns.slice(-3).map((t) => ({ q: t.q, a: t.a })) });
-      turns.push({ q: question, a: d.answer, sources: d.sources }); aq.value = ''; drawAsk();
-    } catch (e) { drawAsk(e.message); } finally { if (askBtn.isConnected) { askBtn.disabled = false; askBtn.textContent = 'Ask'; } }
-  } }, 'Ask');
-  aq.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); askBtn.click(); } });
-  return h('section', { class: 'search' }, input, h('div', { class: 'search-filters' }, kindSel, daysSel), out, h('div', { class: 'row ask-row' }, aq, askBtn), aout, mapSection());
 }
 /* ---------- the map: how everything connects ---------- */
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -788,10 +769,18 @@ function flatBrain(g, pos, reg, pickNode, pickRegion, pickNothing) { // the same
 }
 // "On the map" links from anywhere: the Log tab opens with the map open and that one thing picked.
 let mapTarget = null, focusProject = null;
-async function showOnMap(kind, id) { mapTarget = { kind, id, at: Date.now() }; mapWasOpen = true; await goSection('log'); }
+async function showOnMap(kind, id) { mapTarget = { kind, id, at: Date.now() }; mapWasOpen = true; await goSection('search', ''); } // the map is on the Search screen
 const notify = createNotify({ h, request, act, notice, clearNotices });
+const speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+const showMenu = menuScreen({ h, main, request, go: (name) => goSection(name), signOut, notifyState: () => notify.state() });
+const showNotifications = () => { main.replaceChildren(h('div', { class: 'screen-head' }, h('h1', {}, 'Notifications')), notify.section()); };
+const todayScreen = createToday({ h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, queueFit, mark,
+  rescue: { read: () => { try { const r = JSON.parse(sessionStorage.getItem(RESCUE_TODAY) || 'null'); return r && typeof r.text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r : null; } catch { return null; } }, clear: clearRescueToday },
+  openPipeline: (view) => goSection('pipeline', view), openMenu: () => goSection('menu') });
+const searchScreen = createSearch({ h, main, request, typeLabel: TYPE_LABEL, prettyDate, showOnMap, openLog: (month) => goSection('log', month), mapSection });
+const shell = createShell({ h, go: (name, view) => goSection(name, view), signOut });
 const pipeline = createPipeline({ h, main, request, act, notice, clearNotices, confirmBox, sectionTabs, today, queueFit });
-let mapWasOpen = false; // saving rebuilds the Log tab; the map stays open and loads the new data
+let mapWasOpen = false; // an "On the map" link opens the map on the Search screen; a plain visit to Search leaves it closed
 function mapSection() {
   const box = h('div', { class: 'map-box' });
   let loaded = false;
@@ -807,7 +796,7 @@ function mapSection() {
       info.replaceChildren(
         h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, n.kind === 'entry' ? TYPE_LABEL[n.type] : n.kind === 'note' ? 'Note' : n.kind === 'pipeline' ? 'Pipeline' : 'Project'), h('span', { class: 'meta' }, REGIONS[reg[i]].name), n.date ? h('span', { class: 'meta' }, n.date.length === 10 ? prettyDate(n.date) : n.date) : null),
         h('p', { class: 'entry-title' }, n.label), n.snippet ? h('p', { class: 'meta' }, n.snippet) : null,
-        h('button', { class: 'btn', type: 'button', onclick: async () => { if (n.kind === 'entry') { if (await leaveDraft()) showLog(n.date.slice(0, 7)); } else if (n.kind === 'note') { if (await leaveDraft()) openExisting('note', n.id); } else if (n.kind === 'pipeline') { if (await leaveDraft()) goSection('pipeline'); } else { focusProject = n.id; goSection('projects'); } } }, n.kind === 'entry' ? 'Open in the log' : n.kind === 'note' ? 'Open the note' : n.kind === 'pipeline' ? 'Open the Pipeline' : 'Open the project'),
+        h('button', { class: 'btn', type: 'button', onclick: () => { if (n.kind === 'entry') goSection('log', n.date.slice(0, 7)); else if (n.kind === 'note') openExisting('note', n.id); else if (n.kind === 'pipeline') goSection('pipeline'); else { focusProject = n.id; goSection('projects'); } } }, n.kind === 'entry' ? 'Open in the log' : n.kind === 'note' ? 'Open the note' : n.kind === 'pipeline' ? 'Open the Pipeline' : 'Open the project'),
         near.length ? h('ul', { class: 'map-near' }, near.map((x) => h('li', {}, h('button', { class: 'linklike', type: 'button', onclick: () => pickNode(x.j) }, g.nodes[x.j].label), h('span', { class: 'meta' }, ` ${WHY[x.kind]}, ${REGIONS[reg[x.j]].name.toLowerCase()}`)))) : h('p', { class: 'meta' }, 'Nothing connects to this yet.'));
     };
     const pickRegion = (key) => {
@@ -845,7 +834,7 @@ function mapSection() {
   if (mapWasOpen) { el.open = true; load(); }
   return el;
 }
-const leaveDraft = async () => !logDirty() || confirmBox('You have an unsaved daily log. Leave and lose it?', 'Discard it').then((ok) => { if (ok) { log.draft.text = ''; clearRescueLog(); } return ok; });
+const leaveDraft = async () => !logDirty() || confirmBox('You have an unsaved daily log. Leave and lose it?', 'Discard it').then((ok) => { if (ok) { log.draft.text = ''; clearRescueLog(); } return ok; }); // Full log's month picker
 
 function toggleMic(btn, area, draft, refresh, Speech) {
   if (btn._rec) { btn._rec.stop(); return; }
@@ -882,22 +871,6 @@ function markLines(m) { // what was pulled out of a daily recap: decisions, bloc
   if (!m) return null;
   const rows = [...['decisions', 'blockers', 'lessons'].flatMap((k) => m[k].map((t) => [MARK_LABEL[k], t])), ...m.todos.map((t) => [t.done ? 'Done' : 'To do', t.text])];
   return rows.length ? h('ul', { class: 'entry-marks' }, rows.map(([k, t]) => h('li', {}, h('span', { class: 'meta' }, `${k} `), t))) : null;
-}
-// the start-of-day brief: the last day you logged, what is still open (tick to finish), what blocked you, where you left off
-function briefCard(b) {
-  if (!b || !(b.yesterday.length || b.open.length || b.blocked.length || b.left.length || b.coming.length)) return null;
-  const when = b.day === ((t) => { t.setDate(t.getDate() - 1); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; })(new Date()) ? 'Yesterday' : b.day ? prettyDate(b.day) : '';
-  const block = (title, list) => (list.length ? h('div', { class: 'brief-block' }, h('h3', {}, title), h('ul', {}, list)) : null);
-  const tick = (it) => h('li', {}, h('label', { class: 'brief-todo' }, h('input', { type: 'checkbox', 'aria-label': `Finished: ${it.text}`, onchange: (ev) => act(async () => {
-    try { await request('/api/memory', { action: 'mark', month: it.month, sha: it.sha, id: it.id, index: it.i, done: true }); } catch (e) { ev.target.checked = false; throw e; }
-    await reloadLog();
-  }) }), ' ', it.text));
-  return h('section', { class: 'brief' },
-    block(when, b.yesterday.map((e) => h('li', {}, e.title, e.repo ? h('span', { class: 'meta' }, ` · ${e.repo}`) : null))),
-    block('Still open', b.open.map(tick)),
-    block('Blocked on', b.blocked.map((x) => h('li', {}, x.text))),
-    block('Coming up', b.coming.map(pipeline.comingLine)),
-    block('Where you left off', b.left.map((x) => h('li', {}, h('strong', {}, x.repo), ` ${x.title}`))));
 }
 function entryCard(e) {
   if (log.edit === e.id) return editCard(e);
@@ -954,9 +927,10 @@ async function captureNow(btn, idle, onDone) {
 const POST_BADGE = { new: 'Worth a post', answered: 'Answered', drafted: 'Draft ready' };
 const CHECK_NOTE = { none: 'Nothing worth posting', 'below-bar': 'Nothing strong enough yet', candidate: 'Found a story worth a post' };
 async function showPosts() {
-  main.replaceChildren(sectionTabs('posts'), h('p', { class: 'meta' }, 'Loading…'));
+  mark('posts');
+  main.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
   let d;
-  try { d = await request('/api/posts'); } catch (e) { return main.replaceChildren(sectionTabs('posts'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: showPosts }, 'Try again')); }
+  try { d = await request('/api/posts'); } catch (e) { return main.replaceChildren(h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: showPosts }, 'Try again')); }
   let drafts = {};
   try { const r = JSON.parse(sessionStorage.getItem(RESCUE_POSTS) || 'null'); if (r && typeof r === 'object') { drafts = Object.fromEntries(Object.entries(r).filter(([id, t]) => typeof t === 'string' && d.candidates.some((c) => c.id === id.replace(/^(text|comment):/, '') && c.status !== 'skipped' && c.status !== 'posted'))); clearRescuePosts(); if (Object.keys(drafts).length) notice('warn', 'Your unsaved answers from before were restored. Save them to keep them.'); } } catch { /* ignore */ }
   posts = { ...d, drafts };
@@ -1035,8 +1009,7 @@ function drawPosts() {
       h('div', { class: 'actions' }, save, c.status === 'answered' ? h('button', { class: 'btn', type: 'button', id: `write-${c.id}`, onclick: (ev) => captureNow(ev.currentTarget, 'Write draft', async () => { if (posts && !postsDirty()) await showPosts(); return 'The draft is ready.'; }) }, 'Write draft') : null, skip));
   };
   main.replaceChildren(
-    sectionTabs('posts'),
-    h('div', { class: 'bar' }, h('h1', {}, 'Posts'), h('div', { class: 'bar-actions' }, h('button', { class: 'btn', type: 'button', id: 'check-now', onclick: (ev) => captureNow(ev.currentTarget, 'Check now', async () => { if (posts && !postsDirty()) await showPosts(); return 'The list is up to date.'; }) }, 'Check now'), h('button', { class: 'btn', type: 'button', onclick: async () => { if (!postsDirty() || await confirmBox('You have unsaved answers. Refresh and lose them?', 'Discard them')) { posts.drafts = {}; showPosts(); } } }, 'Refresh'))),
+    h('div', { class: 'bar' }, h('h1', {}, 'Posts'), h('div', { class: 'bar-actions' }, h('button', { class: 'btn', type: 'button', id: 'check-now', onclick: (ev) => captureNow(ev.currentTarget, 'Check now', async () => { if (posts && !postsDirty()) await showPosts(); return 'The list is up to date.'; }) }, 'Check now'))),
     status,
     ...(live.length ? live.map(card) : [h('p', { class: 'meta empty' }, 'No stories right now.')]),
     ...(posted.length ? [h('details', { class: 'entry-detail skipped posted-list' }, h('summary', {}, `Posted (${posted.length})`), posted.map((c) => h('div', { class: 'entry' }, h('p', { class: 'entry-title' }, c.title), h('p', { class: 'meta' }, `Posted ${prettyDate(c.postedAt.slice(0, 10))}`), h('details', { class: 'entry-detail' }, h('summary', {}, 'The post'), h('p', { class: 'post-copy' }, c.draft.text)), h('div', { class: 'entry-actions' }, copyBtn('Copy post', () => c.draft.text, 'Post copied.'), h('button', { class: 'btn', type: 'button', onclick: () => run({ action: 'unpost', id: c.id }) }, 'Not posted after all')))))] : []),
@@ -1129,39 +1102,40 @@ function track(j) {
 }
 
 /* ---------- sign out ---------- */
-$('#signout').addEventListener('click', async () => {
+async function signOut() {
   if (isDirty() && !ended && !(await confirmBox('You have unsaved changes. Sign out and lose them?', 'Sign out'))) return;
   let revoked = false;
   try { revoked = (await request('/api/auth/logout', {})).revoked; } catch { /* cookie is cleared server side when reachable */ }
-  closeEditor(); pj = null; home = null; log = null; posts = null; ended = true; clearRescuePj(); clearRescueHome(); clearRescueLog(); clearRescuePosts(); clearNotices();
-  $('#who').textContent = '';
+  closeEditor(); pj = null; home = null; log = null; posts = null; todayScreen.close(); ended = true; clearRescuePj(); clearRescueHome(); clearRescueLog(); clearRescueToday(); clearRescuePosts(); clearNotices();
+  shell.who(''); shell.out();
   main.replaceChildren(h('h1', {}, 'Signed out'),
     h('p', { class: 'lead' }, revoked ? 'The GitHub token was revoked and this browser was signed out.' : 'This browser was signed out, but GitHub did not confirm the revoke. You can remove the app at github.com/settings/apps/authorizations.'),
     h('a', { class: 'btn primary', href: '/api/auth/login' }, 'Sign in'));
-});
+}
 
 /* ---------- start ---------- */
-// Where a link, a notification or the Share menu sends you: go is a section ("posts", "pipeline", "pipeline:hackathons") or "capture", the daily log with the cursor in it
+// Where a link, a notification or the Share menu sends you: go is a screen ("posts", "pipeline", "pipeline:hackathons") or "capture", Today with the cursor in the log box
 async function launch(go, shared) {
   const [section, view] = String(go).split(':');
   if (section === 'capture') {
-    await goSection('log'); const box = $('#log-text'); if (!box || !log) return;
-    if (shared) { log.draft.text = log.draft.text ? `${log.draft.text}\n\n${shared}` : shared; box.value = log.draft.text; box.dispatchEvent(new Event('input')); }
-    box.focus(); box.setSelectionRange(box.value.length, box.value.length); return;
+    if (current.name !== 'today' || ed) await goSection('today');
+    if (current.name === 'today') todayScreen.focus(shared); // not when you chose to stay where you were
+    return;
   }
-  if (['notes', 'projects', 'home', 'log', 'posts', 'pipeline'].includes(section)) return goSection(section, view);
+  if (section !== 'menu') return goSection(section, view);
 }
 (async function boot() {
   try {
     const me = await request('/api/notes?op=me');
-    $('#who').textContent = me.user.login;
-  } catch { main.replaceChildren(h('h1', {}, 'Signed out'), h('p', { class: 'lead' }, 'Your session ended.'), h('a', { class: 'btn primary', href: '/api/auth/login' }, 'Sign in')); return; }
+    shell.who(me.user.login);
+  } catch { shell.out(); main.replaceChildren(h('h1', {}, 'Signed out'), h('p', { class: 'lead' }, 'Your session ended.'), h('a', { class: 'btn primary', href: '/api/auth/login' }, 'Sign in')); return; }
   let rescue = null;
   try { rescue = JSON.parse(localStorage.getItem(RESCUE) || 'null'); } catch { /* ignore */ }
+  const restoring = !!(rescue && rescue.f) || [RESCUE_LOG, RESCUE_POSTS, RESCUE_HOME, RESCUE_PJ].some((k) => sessionStorage.getItem(k)); // text kept from before: its own screen opens, not Today
   if (rescue && rescue.f) {
     startEditor(rescue, true);
     notice('warn', 'Your unsaved text from before was restored. Save or publish it to keep it.');
-  } else showList();
+  } else if (!restoring) await todayScreen.show(); // Today restores its own unsaved log text
   if (sessionStorage.getItem(RESCUE_LOG)) { await showLog(); return; } // restores the unsaved daily log
   if (sessionStorage.getItem(RESCUE_POSTS)) { await showPosts(); return; }
   try {
