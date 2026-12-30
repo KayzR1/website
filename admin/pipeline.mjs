@@ -1,4 +1,5 @@
 // The Pipeline tab: applications, funding and hackathons, read live from your Google Sheet and edited straight in it, plus a calendar.
+import { groupItems, isOverdue, nextDateOf } from '/admin/pipeline-groups.mjs';
 const DAY = 86400000;
 const GROUP_LABEL = { jobs: 'Jobs', funding: 'Funding', hackathons: 'Hackathons' };
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -7,7 +8,6 @@ const shift = (s, n) => iso(new Date(at(s).getTime() + n * DAY));
 const gap = (a, b) => Math.round((at(a) - at(b)) / DAY);
 const short = (s) => at(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const full = (s) => at(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-const APPLYING = ['Not started', 'Not confirmed']; // a hackathon's apply-by date is only a deadline until you have applied (same rule as api/_lib/pipeline-format.js)
 const KIND = { followup: 'Follow up', deadline: 'Deadline', hackathon: 'Hackathon' };
 
 export function createPipeline({ h, main, request, act, notice, clearNotices, confirmBox, sectionTabs, today, queueFit }) {
@@ -21,7 +21,7 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
     pl = null; main.replaceChildren(sectionTabs('pipeline'), h('p', { class: 'meta' }, 'Loading…'));
     let r; try { r = await request('/api/projects?pipeline=1'); } catch (e) { return main.replaceChildren(sectionTabs('pipeline'), h('p', { class: 'lead' }, e.message), h('button', { class: 'btn', type: 'button', onclick: show }, 'Try again')); }
     if (r.pipeline.setup) return main.replaceChildren(sectionTabs('pipeline'), h('p', { class: 'lead' }, `Not connected. Missing in Vercel: ${r.pipeline.setup.join(', ')}.`));
-    pl = { d: r.pipeline, view: GROUP_LABEL[view] ? view : 'jobs', month: today().slice(0, 7), day: null }; draw();
+    pl = { d: r.pipeline, view: GROUP_LABEL[view] ? view : 'jobs', month: today().slice(0, 7), day: null, open: null, dirty: false, cards: new Map() }; draw();
   }
   const send = (body, ok) => act(async () => { clearNotices(); const r = await request('/api/projects', { action: 'pipeline', ...body }); pl.d = r.pipeline; draw(); if (r.pipeline.calendarFailed) notice('warn', 'Saved to the sheet, but the calendar could not be updated. Try Sync calendar.'); else if (ok) notice('ok', ok); });
 
@@ -49,46 +49,65 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
     return h('div', { class: 'pipe-form' }, ...body.flat(2), ...lists, h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', onclick: () => onSave(get()) }, 'Save'), lookUp, extra), found);
   }
 
-  // ---- a card
+  // ---- a row: closed it is name, one short line and the next date; tap it and it opens (one at a time) into the full card
   const line = (cls, ...kids) => h('p', { class: `meta pipe-line ${cls || ''}` }, ...kids);
+  const QUIET = ['No reply yet', 'Any reply?']; // said by the sheet on almost every sent row, so never worth a line
+  const shortLine = (it, sentWord) => { const nx = QUIET.includes(it.next) ? '' : it.next; return nx || (it.sent ? `${sentWord} ${short(it.sent)}` : '') || it.role || ''; };
   function card(it) {
     const d = pl.d, hack = it.group === 'hackathons', closed = d.closed.includes(it.status);
-    const box = h('article', { class: `entry pipe${closed ? ' closed' : ''}`, 'data-id': it.id });
-    const sel = h('select', { 'aria-label': `Status of ${it.name}`, onchange: () => send({ op: 'update', id: it.id, was: it.name, fields: { status: sel.value } }) }, d.lists.status.map((s) => h('option', { value: s }, s)));
-    sel.value = it.status;
-    const sentWord = hack ? 'Applied' : 'Sent', canMark = !closed && !it.sent && it.status !== sentWord && d.lists.status.includes(sentWord); // one tap: status and today's date
-    const edit = () => box.replaceChildren(form(it.group, it, (fields) => send({ op: 'update', id: it.id, was: it.name, fields }, 'Saved to the sheet.'),
-      h('button', { class: 'btn', type: 'button', onclick: draw }, 'Cancel'),
-      h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox(`Clear "${it.name}" from the sheet?`, 'Clear row')) send({ op: 'delete', id: it.id, was: it.name }, 'Cleared.'); } }, 'Clear row')));
-    const lines = hack ? [
-      it.role ? line('', it.role) : null,
-      line('', `${short(it.starts)}${it.ends !== it.starts ? `–${short(it.ends)}` : ''}, ${at(it.starts).getFullYear()}`, ` · ${when(it.starts)}`),
-      it.sent || it.due ? line(it.due && gap(it.due, today()) < 0 && APPLYING.includes(it.status) ? 'overdue' : '', [it.sent && `Applied ${short(it.sent)}`, it.due && `Apply by ${short(it.due)}`].filter(Boolean).join(' · ')) : null,
-    ] : [
-      it.role ? line('', it.role) : null,
-      line('', [it.type, it.via].filter(Boolean).join(' · ')),
-      it.sent || it.due ? line(it.due && gap(it.due, today()) < 0 && !closed ? 'overdue' : '', [it.sent && `Sent ${short(it.sent)} (${when(it.sent)})`, it.due && `Follow up ${short(it.due)} (${when(it.due)})`].filter(Boolean).join(' · ')) : null,
-    ];
-    box.append(...[h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, it.status), it.contact ? h('span', { class: 'meta' }, it.contact) : null),
-      h('p', { class: 'entry-title' }, it.name), ...lines,
-      it.next ? line('', `Next: ${it.next}`) : null, it.notes ? h('p', { class: 'pipe-notes' }, it.notes) : null,
-      hack && it.travel ? line('', `Travel: ${it.travel}`) : null, hack && it.team ? line('', `Team: ${it.team}`) : null,
-      it.check ? line('pipe-check', `Check: ${it.check}`) : null,
-      h('div', { class: 'actions' }, sel, canMark ? h('button', { class: 'btn', type: 'button', onclick: () => send({ op: 'update', id: it.id, was: it.name, fields: { status: sentWord, sent: today() } }, `${sentWord} today.`) }, `${sentWord} today`) : null, h('button', { class: 'btn', type: 'button', onclick: edit }, 'Edit'), it.link ? h('a', { class: 'btn', href: it.link, target: '_blank', rel: 'noopener' }, 'Open') : null)].filter(Boolean)); // append would print a bare null
+    const sentWord = hack ? 'Applied' : 'Sent', nd = nextDateOf(it);
+    const box = h('article', { class: `pipe${closed ? ' closed' : ''}`, 'data-id': it.id });
+    const head = h('button', { class: 'pipe-head', type: 'button', 'aria-expanded': 'false', onclick: () => toggle(it.id) },
+      h('span', { class: 'pipe-name' }, it.name),
+      h('span', { class: 'pipe-line2' }, it.status !== 'Sent' && it.status !== sentWord ? h('span', { class: 'pipe-st' }, it.status) : null, h('span', { class: 'pipe-sub' }, shortLine(it, sentWord))),
+      nd ? h('span', { class: `pipe-when${isOverdue(it, today(), d.closed) ? ' overdue' : ''}` }, short(nd)) : null);
+    const body = () => {
+      const sel = h('select', { 'aria-label': `Status of ${it.name}`, onchange: () => send({ op: 'update', id: it.id, was: it.name, fields: { status: sel.value } }) }, d.lists.status.map((s) => h('option', { value: s }, s)));
+      sel.value = it.status;
+      const canMark = !closed && !it.sent && it.status !== sentWord && d.lists.status.includes(sentWord); // one tap: status and today's date
+      const edit = () => { pl.dirty = false; panel.replaceChildren(form(it.group, it, (fields) => send({ op: 'update', id: it.id, was: it.name, fields }, 'Saved to the sheet.'),
+        h('button', { class: 'btn', type: 'button', onclick: draw }, 'Cancel'),
+        h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox(`Clear "${it.name}" from the sheet?`, 'Clear row')) send({ op: 'delete', id: it.id, was: it.name }, 'Cleared.'); } }, 'Clear row'))); panel.querySelector('.pipe-form').addEventListener('input', () => { pl.dirty = true; }); };
+      const lines = hack ? [
+        it.role ? line('', it.role) : null,
+        line('', `${short(it.starts)}${it.ends !== it.starts ? `–${short(it.ends)}` : ''}, ${at(it.starts).getFullYear()}`, ` · ${when(it.starts)}`),
+        it.sent || it.due ? line(isOverdue(it, today(), d.closed) ? 'overdue' : '', [it.sent && `Applied ${short(it.sent)}`, it.due && `Apply by ${short(it.due)}`].filter(Boolean).join(' · ')) : null,
+      ] : [
+        it.role ? line('', it.role) : null,
+        line('', [it.type, it.via].filter(Boolean).join(' · ')),
+        it.sent || it.due ? line(isOverdue(it, today(), d.closed) ? 'overdue' : '', [it.sent && `Sent ${short(it.sent)} (${when(it.sent)})`, it.due && `Follow up ${short(it.due)} (${when(it.due)})`].filter(Boolean).join(' · ')) : null,
+      ];
+      return [h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, it.status), it.contact ? h('span', { class: 'meta' }, it.contact) : null), ...lines,
+        it.next ? line('', `Next: ${it.next}`) : null, it.notes ? h('p', { class: 'pipe-notes' }, it.notes) : null,
+        hack && it.travel ? line('', `Travel: ${it.travel}`) : null, hack && it.team ? line('', `Team: ${it.team}`) : null,
+        it.check ? line('pipe-check', `Check: ${it.check}`) : null,
+        h('div', { class: 'actions' }, sel, canMark ? h('button', { class: 'btn', type: 'button', onclick: () => send({ op: 'update', id: it.id, was: it.name, fields: { status: sentWord, sent: today() } }, `${sentWord} today.`) }, `${sentWord} today`) : null, h('button', { class: 'btn', type: 'button', onclick: edit }, 'Edit'), it.link ? h('a', { class: 'btn', href: it.link, target: '_blank', rel: 'noopener' }, 'Open') : null)].filter(Boolean); // append would print a bare null
+    };
+    const panel = h('div', { class: 'pipe-body', hidden: true });
+    box.append(head, panel);
+    pl.cards.set(it.id, (on) => { head.setAttribute('aria-expanded', String(on)); box.classList.toggle('open', on); panel.hidden = !on; panel.replaceChildren(...(on ? body() : [])); });
     return box;
+  }
+  // Open this row and close the one that was open; asks first if the open row has an edit you have typed in.
+  async function toggle(id) {
+    if (pl.dirty && !(await confirmBox('Discard what you typed in this row?', 'Discard'))) return;
+    pl.dirty = false; const was = pl.open; pl.open = was === id ? null : id;
+    if (was) pl.cards.get(was)?.(false);
+    if (pl.open) pl.cards.get(id)(true);
   }
 
   // ---- a list tab
   function list(group) {
-    const d = pl.d, items = d.items.filter((i) => i.group === group);
-    const open = items.filter((i) => !d.closed.includes(i.status)), shut = items.filter((i) => d.closed.includes(i.status));
-    const key = group === 'hackathons' ? (i) => i.starts : (i) => i.due || '9999';
-    open.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : a.name < b.name ? -1 : 1));
-    const counts = {}; for (const i of items) counts[i.status] = (counts[i.status] || 0) + 1;
+    const d = pl.d, items = d.items.filter((i) => i.group === group), g = groupItems(items, today(), d.closed);
+    pl.cards = new Map();
     const adding = h('details', { class: 'pipe-add', id: 'pipe-add' }, h('summary', {}, 'Add'));
     adding.append(form(group, { status: d.lists.status.includes('Not started') ? 'Not started' : d.lists.status[0] }, (fields) => send({ op: 'add', group, fields }, 'Added to the sheet.')));
-    return [h('p', { class: 'meta pipe-counts' }, d.lists.status.filter((s) => counts[s]).map((s) => `${s} ${counts[s]}`).join(' · ') || 'Nothing here yet.'), adding,
-      ...open.map(card), shut.length ? h('details', { class: 'pipe-closed' }, h('summary', {}, `Closed (${shut.length})`), ...shut.map(card)) : null];
+    const section = (title, rows) => rows.length ? h('section', { class: 'pipe-group' }, h('h2', {}, title), ...rows.map(card)) : null;
+    const out = [adding, section('Needs you', g.needs), section(`Waiting on them (${g.waiting.length})`, g.waiting),
+      g.closed.length ? h('details', { class: 'pipe-closed' }, h('summary', {}, `Closed (${g.closed.length})`), ...g.closed.map(card)) : null];
+    if (!items.length) out.push(h('p', { class: 'meta' }, 'Nothing here yet.'));
+    if (pl.open && !pl.cards.has(pl.open)) pl.open = null;
+    return out;
   }
 
   // ---- the calendar
@@ -118,12 +137,14 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
   }
 
   function draw() {
+    pl.dirty = false;
     const open = main.querySelector('#pipe-add')?.open;
     main.replaceChildren(sectionTabs('pipeline'),
-      h('div', { class: 'bar' }, h('h1', {}, 'Pipeline'), h('div', { class: 'row' }, pl.d.calendar ? h('button', { class: 'btn', type: 'button', onclick: () => act(async () => { clearNotices(); try { const r = await request('/api/projects', { action: 'calendar' }); notice('ok', `Calendar: ${r.calendar.created} added, ${r.calendar.updated} changed, ${r.calendar.removed} removed.`); } catch (e) { notice('warn', e.message); } }) }, 'Sync calendar') : null, h('button', { class: 'btn', type: 'button', onclick: () => show(pl.view) }, 'Refresh'))),
-      h('nav', { class: 'subtabs', 'aria-label': 'Pipeline' }, [...Object.keys(GROUP_LABEL), 'calendar'].map((v) => h('button', { type: 'button', 'aria-current': pl.view === v ? 'page' : null, onclick: () => { pl.view = v; draw(); } }, v === 'calendar' ? 'Calendar' : GROUP_LABEL[v]))),
+      h('div', { class: 'bar pipe-bar' }, h('h1', {}, 'Pipeline'), h('div', { class: 'row' }, pl.d.calendar ? h('button', { class: 'btn', type: 'button', onclick: () => act(async () => { clearNotices(); try { const r = await request('/api/projects', { action: 'calendar' }); notice('ok', `Calendar: ${r.calendar.created} added, ${r.calendar.updated} changed, ${r.calendar.removed} removed.`); } catch (e) { notice('warn', e.message); } }) }, 'Sync calendar') : null, h('button', { class: 'btn', type: 'button', onclick: () => show(pl.view) }, 'Refresh'))),
+      h('nav', { class: 'subtabs', 'aria-label': 'Pipeline' }, [...Object.keys(GROUP_LABEL), 'calendar'].map((v) => h('button', { type: 'button', 'aria-current': pl.view === v ? 'page' : null, onclick: () => { pl.view = v; pl.open = null; draw(); } }, v === 'calendar' ? 'Calendar' : GROUP_LABEL[v]))),
       ...(pl.view === 'calendar' ? calendar() : list(pl.view)).filter(Boolean)); // replaceChildren would print a bare null
     const add = main.querySelector('#pipe-add'); if (open && add) add.open = true;
+    if (pl.open) pl.cards.get(pl.open)?.(true);
     queueFit();
   }
   return { show, comingLine };

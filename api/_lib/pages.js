@@ -16,7 +16,7 @@ const head = (title) => `<!DOCTYPE html>
   <link rel="manifest" href="/admin/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/admin/apple-touch-icon.png">
   <title>${esc(title)}</title>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500&amp;display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600&amp;display=swap">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/admin/app.css">
 </head>`;

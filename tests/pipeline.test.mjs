@@ -7,6 +7,7 @@ import { startMock, startSite, startSheets, signIn, api, serial } from './suppor
 
 const require = createRequire(import.meta.url);
 const pf = require('../api/_lib/pipeline-format.js');
+import { groupOf, groupItems, nextDateOf, isOverdue, APPLYING as UI_APPLYING, CLOSED as UI_CLOSED } from '../admin/pipeline-groups.mjs';
 
 describe('pipeline-format', () => {
   const head = [3, 'Role / program', 'Type', 'Applied via', 'Status', 'Date sent', 'Days since sent', 'Follow up by', 'Contact'];
@@ -143,4 +144,43 @@ describe('the pipeline endpoint', () => {
     assert.equal(sheets.tokens, reads, 'no second look at Google within half a minute'); assert.equal((await find('lasers')).length, 0, 'the remembered rows');
     assert.equal((await change({ op: 'update', id: 'jobs-3', was: 'Birch Labs', fields: { next: 'Call back' } })).status, 200); assert.equal((await find('lasers')).length, 1, 'a change made here forgets them');
   });
+});
+
+// The Pipeline screen's groups (admin/pipeline-groups.mjs, a pure module the browser also loads). Fictional companies only.
+describe('pipeline groups', () => {
+  const T = '2027-01-10', plus = (n) => new Date(Date.parse(`${T}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+  const job = (o) => ({ id: 'jobs-2', group: 'jobs', name: 'Fernhill Labs', status: 'Sent', due: '', sent: '', ...o });
+  const hack = (o) => ({ id: 'hackathons-2', group: 'hackathons', name: 'MapleHack', status: 'Not started', starts: plus(30), ends: plus(31), due: '', sent: '', ...o });
+  const g = (it) => groupOf(it, T);
+  it('keeps the browser copy of the rules the same as the server\'s', () => { assert.deepEqual(UI_APPLYING, pf.APPLYING); assert.deepEqual(UI_CLOSED, pf.CLOSED); });
+  it('follow-up dates: overdue, today and 7 days need you; 8 days and no date wait', () => {
+    assert.equal(g(job({ due: plus(-30) })), 'needs'); assert.equal(g(job({ due: plus(-1) })), 'needs'); assert.equal(g(job({ due: T })), 'needs');
+    assert.equal(g(job({ due: plus(7) })), 'needs'); assert.equal(g(job({ due: plus(8) })), 'waiting'); assert.equal(g(job({ due: '' })), 'waiting');
+  });
+  it('each status', () => {
+    for (const s of ['Interview', 'Offer', 'In talks']) assert.equal(g(job({ status: s })), 'needs', s);
+    for (const s of ['Sent', 'Not confirmed']) assert.equal(g(job({ status: s })), 'waiting', s);
+    for (const s of ['Rejected', 'Withdrawn']) { assert.equal(g(job({ status: s })), 'closed', s); assert.equal(g(job({ status: s, due: plus(-3) })), 'closed', `${s} with a late date`); }
+  });
+  it('Not started needs you only with a due date', () => { assert.equal(g(job({ status: 'Not started' })), 'waiting'); assert.equal(g(job({ status: 'Not started', due: plus(60) })), 'needs'); });
+  it('overdue is only for dates in the past, never for due soon, today or closed rows', () => {
+    assert.equal(isOverdue(job({ due: plus(-1) }), T), true); assert.equal(isOverdue(job({ due: T }), T), false); assert.equal(isOverdue(job({ due: plus(3) }), T), false);
+    assert.equal(isOverdue(job({ status: 'Rejected', due: plus(-9) }), T), false);
+  });
+  it('a hackathon apply-by date only counts until you have applied', () => {
+    assert.equal(g(hack({ due: plus(2) })), 'needs'); assert.equal(g(hack({ due: plus(20) })), 'needs'); // Not started with an apply-by date
+    assert.equal(g(hack({ status: 'Not confirmed', due: plus(5) })), 'needs'); assert.equal(g(hack({ status: 'Not confirmed', due: plus(20) })), 'waiting');
+    for (const s of ['Applied', 'Accepted']) { const it = hack({ status: s, due: plus(-4) }); assert.equal(g(it), 'waiting', s); assert.equal(isOverdue(it, T), false, `${s} is not overdue`); assert.equal(nextDateOf(it), it.starts); }
+    assert.equal(isOverdue(hack({ due: plus(-4) }), T), true);
+  });
+  it('a hackathon you have not dropped needs you when it starts within 7 days', () => {
+    assert.equal(g(hack({ status: 'Applied', starts: T, ends: plus(1) })), 'needs'); assert.equal(g(hack({ status: 'Applied', starts: plus(7), ends: plus(8) })), 'needs');
+    assert.equal(g(hack({ status: 'Applied', starts: plus(8), ends: plus(9) })), 'waiting'); assert.equal(g(hack({ status: 'Applied', starts: plus(-1), ends: plus(1) })), 'waiting');
+    assert.equal(g(hack({ status: 'Withdrawn', starts: plus(2), ends: plus(3) })), 'closed'); assert.equal(g(hack({ status: 'Rejected', starts: plus(2), ends: plus(3) })), 'closed');
+  });
+  it('sorts each group by next date, undated last, then by name', () => {
+    const r = groupItems([job({ name: 'B', due: plus(5) }), job({ name: 'A', status: 'In talks' }), job({ name: 'C', due: plus(-2) }), job({ name: 'D', due: plus(1) }), job({ name: 'E', due: plus(40) }), job({ name: 'F', status: 'Rejected' }), job({ name: 'G', due: plus(20) })], T);
+    assert.deepEqual(r.needs.map((i) => i.name), ['C', 'D', 'B', 'A']); assert.deepEqual(r.waiting.map((i) => i.name), ['G', 'E']); assert.deepEqual(r.closed.map((i) => i.name), ['F']);
+  });
+  it('uses the closed statuses the server sends', () => { assert.equal(groupOf(job({ status: 'Declined' }), T, ['Declined']), 'closed'); assert.equal(groupOf(job({ status: 'Rejected' }), T, ['Declined']), 'waiting'); });
 });
