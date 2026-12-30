@@ -447,18 +447,16 @@ test('Today shows a Writing section: post drafts ready, stories waiting, unfinis
   await page.locator('#w-ready').click(); await page.waitForSelector('h1:has-text("Posts")'); await ctx.close();
   seed(); const o = await open(PHONE, { mobile: true }); await o.page.waitForSelector('.t-due'); assert.equal(await o.page.locator('.t-writing').count(), 0); await o.ctx.close();
 });
-test('Mac Today: a right-hand column holds the mount point and Where you left off; a project lights its history; Save to log and Ask announce themselves; a phone has no column', { skip }, async () => {
-  seed(); const { page, ctx } = await open(MAC, { init: () => { window.__ev = []; window.__mounted = 0; for (const n of ['saved', 'light-project', 'light-sources']) window.addEventListener(`cortex:${n}`, (e) => window.__ev.push([n, e.detail])); window.addEventListener('cortex:mount-brain', () => { window.__mounted++; }); } });
-  await page.waitForSelector('.t-brain .t-left'); assert.equal(await page.evaluate(() => window.__mounted), 1); assert.equal(await page.locator('.t-brain .t-brain-mount').count(), 1);
-  const col = await page.locator('.t-brain').boundingBox(), box = await page.locator('.today-log').boundingBox(); assert.ok(col.x > box.x + box.width - 5, 'the column sits to the right of the box');
-  await page.locator('.t-proj').first().click(); const proj = await page.evaluate(() => window.__ev.at(-1)); assert.equal(proj[0], 'light-project'); assert.equal(proj[1].repo, 'skylane'); assert.equal(await page.locator('.t-proj.on').count(), 1);
+test('Mac Today events: a project in Where you left off lights its history; Save to log sends the new entry id; Ask sends its sources; a phone keeps plain text rows', { skip }, async () => {
+  seed(); const { page, ctx } = await open(MAC, { init: () => { window.__ev = []; for (const n of ['saved', 'light-project', 'light-sources']) window.addEventListener(`cortex:${n}`, (e) => window.__ev.push([n, e.detail])); } });
+  await page.waitForSelector('.t-proj'); await page.locator('.t-proj').first().click(); const proj = await page.evaluate(() => window.__ev.at(-1)); assert.equal(proj[0], 'light-project'); assert.equal(proj[1].repo, 'skylane'); assert.equal(await page.locator('.t-proj.on').count(), 1);
   await page.locator('#log-text').fill('Fixed the grid'); await page.locator('#log-save').click(); await page.waitForFunction(() => window.__ev.some((e) => e[0] === 'saved'));
+  const saved = await page.evaluate(() => window.__ev.find((e) => e[0] === 'saved')[1]); assert.ok(typeof saved.id === 'string' && saved.id.length > 0, 'the id of the entry that was added');
   await page.route('**/api/ask', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ answer: 'A grid [1].', sources: [{ n: 1, kind: 'entry', id: 'x', date: day, title: 'T' }] }) }));
   await page.locator('#log-text').fill('What changed?'); await page.locator('#log-ask').click(); await page.waitForFunction(() => window.__ev.some((e) => e[0] === 'light-sources'));
-  assert.equal((await page.evaluate(() => window.__ev.find((e) => e[0] === 'light-sources')[1].sources[0].id)), 'x');
+  assert.deepEqual(await page.evaluate(() => window.__ev.find((e) => e[0] === 'light-sources')[1].sources.map((x) => [x.kind, x.id])), [['entry', 'x']]);
   await ctx.close();
-  const p = await open(PHONE, { mobile: true, init: () => { window.__m = 0; window.addEventListener('cortex:mount-brain', () => { window.__m++; }); } }); await p.page.waitForSelector('.t-due');
-  assert.equal(await p.page.locator('.t-brain').count(), 0); assert.equal(await p.page.evaluate(() => window.__m), 0); assert.equal(await p.page.locator('.t-left').count(), 1, 'Where you left off stays in the list'); await p.ctx.close();
+  const p = await open(PHONE, { mobile: true }); await p.page.waitForSelector('.t-due'); assert.equal(await p.page.locator('.t-proj').count(), 0); assert.equal(await p.page.locator('.t-left .t-text').count(), 1); await p.ctx.close();
 });
 test('Today shows New after Due soon: the first item and "See all 4"; one item has no "See all"; none draws nothing; both open the New screen', { skip }, async () => {
   seed(); seedOpps(four()); const { page, ctx } = await open(PHONE, { mobile: true });
@@ -543,6 +541,22 @@ test('Pipeline: a follow-up due within a week has Followed up on its row; it mov
   assert.equal(await row.locator('.pipe-step').innerText(), 'Followed up'); await row.locator('.pipe-step').click(); await page.waitForSelector('.notice.ok:has-text("followed up.")');
   assert.equal(await row.locator('.pipe-step').count(), 0, 'not offered again until it is due'); assert.notEqual(await row.locator('.pipe-when').innerText(), before); assert.equal(sheets.writes.length, writes); assert.match(mock.files.drafts.get('memory/followups.json'), /acme robotics/);
   await page.locator('.notice.ok').getByRole('button', { name: 'Undo' }).click(); await row.locator('.pipe-step').waitFor(); assert.equal(await row.locator('.pipe-when').innerText(), before); await ctx.close();
+});
+
+test('Today brain: which dots a project, a saved entry and an answer light', async () => {
+  const { dotsFor } = await import('../admin/today-brain.mjs');
+  const nodes = [{ kind: 'project', id: 'sky', repo: 'KayzR1/Skylane' }, { kind: 'entry', id: 'a', repo: 'KayzR1/skylane' }, { kind: 'entry', id: 'b', repo: null }, { kind: 'note', id: 'a', repo: null }];
+  assert.deepEqual(dotsFor(nodes, { kind: 'project', repo: 'skylane' }), [0, 1]); assert.deepEqual(dotsFor(nodes, { kind: 'project', repo: '' }), []);
+  assert.deepEqual(dotsFor(nodes, { kind: 'saved', id: 'a' }), [1]); assert.deepEqual(dotsFor(nodes, { kind: 'sources', sources: [{ kind: 'note', id: 'a' }] }), [3]); assert.deepEqual(dotsFor(nodes, null), []);
+});
+test('Today brain: beside the lists on a wide screen only, and a slow or failed read of it never holds up a save', { skip }, async () => {
+  const count = async (vp, opts) => { seed(); const { page, ctx } = await open(vp, opts); let n = 0; page.on('request', (r) => { if (/\/api\/links|brain\.bin/.test(r.url())) n++; }); await page.reload(); await page.waitForSelector('.t-sec'); await page.waitForTimeout(600); const shown = await page.locator('.t-brain').isVisible(); await ctx.close(); return [n > 0, shown]; };
+  assert.deepEqual(await count(PHONE, { mobile: true }), [false, false]); assert.deepEqual(await count({ width: 1100, height: 800 }), [false, false]);
+  seed(); const { page, ctx } = await open(MAC); await page.waitForSelector('.tb-stage canvas, .tb-stage svg');
+  let free; const held = new Promise((r) => { free = r; }); await page.route('**/api/links', async (r) => { await held; await r.fulfill({ status: 502, json: { error: 'x', message: 'down' } }); });
+  await page.reload(); await page.waitForSelector('.t-sec'); await page.fill('#log-text', 'Saved while the brain loads'); await page.click('#log-save'); await page.waitForSelector('.notice.ok');
+  assert.ok(dailyOf().some((e) => e.detail === 'Saved while the brain loads')); free(); await page.waitForTimeout(300);
+  assert.equal(await page.locator('.notice.err, .notice.error').count(), 0); assert.ok(await page.locator('.t-due').isVisible()); await ctx.close();
 });
 
 test('Log: weeks with their summary on top; Add takes a daily log for another day, or a titled entry', { skip }, async () => {
