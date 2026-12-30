@@ -235,7 +235,7 @@ test('Full log: leaving with an unsaved daily log still asks first', { skip }, a
 test('coming back after five minutes reloads the screen, unless there is unsaved text', { skip }, async () => {
   seed(); const { page, ctx } = await open(MAC, { init: () => sessionStorage.setItem('admin:awayMs', '50') });
   await page.waitForSelector('.t-due'); const before = mock.log.length;
-  await hidden(page); await page.waitForTimeout(120); await visible(page); await page.waitForTimeout(600);
+  await hidden(page); await page.waitForTimeout(120); await visible(page); for (let i = 0; i < 100 && mock.log.length <= before; i++) await page.waitForTimeout(50); /* drawing the brain without a graphics chip slows the page down here */ await page.waitForTimeout(600);
   assert.ok(mock.log.length > before, 'the screen asked for fresh data');
   await page.locator('#log-text').fill('keep me'); const mid = mock.log.length;
   await hidden(page); await page.waitForTimeout(120); await visible(page); await page.waitForTimeout(600);
@@ -560,6 +560,18 @@ test('Today brain: beside the lists on a wide screen only, and a slow or failed 
   await page.reload(); await page.waitForSelector('.t-sec'); await page.fill('#log-text', 'Saved while the brain loads'); await page.click('#log-save'); await page.waitForSelector('.notice.ok');
   assert.ok(dailyOf().some((e) => e.detail === 'Saved while the brain loads')); free(); await page.waitForTimeout(300);
   assert.equal(await page.locator('.notice.err, .notice.error').count(), 0); assert.ok(await page.locator('.t-due').isVisible()); await ctx.close();
+});
+
+test('Today: what a saved log has to do with something older shows under the box with the shared name, and opens it; nothing related shows nothing; a slow read holds nothing up', { skip }, async () => {
+  for (const [vp, opts] of [[PHONE, { mobile: true }], [MAC, {}]]) {
+    seed(); const { page, ctx } = await open(vp, opts); await page.waitForSelector('.t-sec'); let list = [{ kind: 'entry', id: 'pr:KayzR1/skylane#7', title: 'Grid collision check in Skylane', date: day, why: 'Skylane' }], wait = 1500;
+    await page.route('**/api/memory?related=*', async (r) => { await new Promise((x) => setTimeout(x, wait)); await r.fulfill({ json: { related: list } }); });
+    const save = async (t) => { await page.locator('#log-text').click(); await page.fill('#log-text', t); await page.click('#log-save'); await page.waitForSelector('.notice.ok'); };
+    await save('More on the grid'); assert.equal(await page.locator('#today-related .ask-src').count(), 0);
+    await page.waitForSelector('#today-related .ask-src'); assert.match(await page.locator('#today-related').innerText(), /Grid collision check in Skylane\s+Skylane · /); assert.ok(await page.locator('#today-related .ask-src').isVisible());
+    list = []; wait = 0; await save('A quiet day'); await page.waitForFunction(() => !document.querySelector('#today-related .ask-src')); 
+    list = [{ kind: 'entry', id: 'pr:KayzR1/skylane#7', title: 'Grid collision check in Skylane', date: day, why: 'Skylane' }]; await save('Grid again'); await page.locator('#today-related .ask-src').click(); await page.waitForSelector('.log-week'); await ctx.close();
+  }
 });
 
 test('Log: weeks with their summary on top; Add takes a daily log for another day, or a titled entry', { skip }, async () => {

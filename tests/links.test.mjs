@@ -112,6 +112,20 @@ describe('new things are linked by meaning straight away', () => {
     assert.equal(g.meaning, true); assert.ok(similar(g).includes('aa1-aa2')); assert.ok(!similar(g).some((k) => /aa3|aa4/.test(k) && /aa1|aa2/.test(k)));
     assert.equal(calls.length, 1); assert.equal(calls[0].key, 'k'); assert.ok(calls[0].texts.some((t) => /Radar noise/.test(t))); assert.equal(mock.writes().length, 0);
   });
+  it('a saved entry is matched only to something close in meaning that names the same project; nothing named: the model is not asked', async () => {
+    const was = mock.files.site.get('projects.json'); mock.files.site.set('projects.json', JSON.stringify({ projects: [{ slug: 'skylane', name: 'Skylane', repo: 'KayzR1/skylane', website: 'Drones' }] }));
+    const list = [E({ id: 'new1', detail: 'More radar work in skylane today' }), E({ id: 'old1', title: 'Radar noise', repo: 'KayzR1/skylane', type: 'shipped' }), E({ id: 'old2', title: 'Radar at home' }), E({ id: 'old3', title: 'Gardening for Skylane' }), E({ id: 'new2', detail: 'More radar work today' }), E({ id: 'aa4', title: 'Cooking' }), ...[1, 2, 3, 4].map((i) => E({ id: `zz${i}`, title: 'w'.repeat(i * 7) }))];
+    four(list); const ask = async (id) => (await (await api(site, jar, `/api/memory?related=${id}`)).json()).related;
+    assert.deepEqual(await ask('new1'), [{ kind: 'entry', id: 'old1', title: 'Radar noise', date: '2026-12-08', why: 'Skylane' }, { kind: 'note', id: 'no-one-is-flying-the-drones', title: 'No one is flying the drones', date: '2026-12', why: 'Skylane' }]); // the note is about Skylane and radar too; not old2 (names nothing), not old3 (another subject)
+    assert.equal(mock.writes().length, 0); calls.length = 0; assert.deepEqual(await ask('new2'), []); assert.deepEqual(await ask('nope'), []); assert.equal(calls.length, 0);
+    require('../api/_lib/live-vectors').forget(); behave = () => ({ status: 503, body: {} }); assert.deepEqual(await ask('new1'), []); // an outage: silence
+    if (was === undefined) mock.files.site.delete('projects.json'); else mock.files.site.set('projects.json', was);
+  });
+  it('names: a short project name must be written with its capital, a long one or a repo need not', () => {
+    const { namesIn } = require('../api/_lib/related.js'), ps = [P('project', 'e', 'Ember', ''), P('project', 's', 'Skylane', '', { repo: 'K/skylane' }), P('project', 'd', 'skylaneDAA', ''), P('pipeline', 'x', 'Acme Robotics (YC S25)', '')];
+    const n = (t, x) => namesIn(P('entry', 'q', 'Daily log', t, x), ps);
+    assert.deepEqual(n('an ember in the fire'), []); assert.deepEqual(n('worked on Ember'), ['Ember']); assert.deepEqual(n('skylanedaa bench'), ['skylaneDAA']); assert.deepEqual(n('x', { repo: 'K/Skylane' }), ['Skylane']); assert.deepEqual(n('Wrote to Acme Robotics'), ['Acme Robotics']);
+  });
   it('only sends what has no vector: pieces the daily run already embedded are not sent again', async () => {
     const list = entries(); four(list); const done = vf.describe(sf.fromEntry(list[2])); // Gardening was embedded by the daily run
     mock.put('drafts', 'memory/vectors.json', vf.serialize({ model: require('../scripts/config.json').embeddingModel, dims: embeddingDims, items: new Map([[done.key, { h: done.h, b64: vf.pack(one([5, 1])) }]]) }));
