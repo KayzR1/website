@@ -5,7 +5,7 @@ import { scrub } from '/scripts/image-scrub.mjs';
 import { createAutosaver } from '/admin/autosave.mjs';
 import { createPipeline } from '/admin/pipeline.mjs';
 import { createNotify } from '/admin/notify.mjs';
-import { createShell, menuScreen } from '/admin/shell.mjs';
+import { createShell, menuScreen, postsWaiting } from '/admin/shell.mjs';
 import { createToday } from '/admin/today.mjs';
 import { createNew } from '/admin/new.mjs';
 import { createSearch } from '/admin/search.mjs';
@@ -203,7 +203,7 @@ function reloadCurrent() {
   if (['notes', 'projects', 'home', 'posts'].includes(n)) return SCREENS[n]();
 }
 function ideaBox(taken) {
-  const input = h('input', { type: 'text', id: 'idea', maxlength: 120, autocomplete: 'off', enterkeyhint: 'done', placeholder: 'A line to remember' });
+  const input = h('input', { type: 'text', id: 'idea', maxlength: 120, autocomplete: 'off', enterkeyhint: 'done' });
   let working = false;
   const save = async (ev) => {
     ev.preventDefault(); if (working || ended) return;
@@ -294,13 +294,13 @@ function drawEditor() {
   const tabPrev = h('button', { type: 'button', id: 'tab-preview', role: 'tab', 'aria-selected': 'false', onclick: () => tab('preview') }, 'Preview');
   const wrap = h('div', { class: 'editor', 'data-tab': 'edit' },
     h('div', { class: 'bar' }, h('button', { class: 'linklike', type: 'button', onclick: async () => { if (await leaveEditor()) (isPage ? showProjects : showList)(); } }, isPage ? '← Projects' : '← All notes'),
-      ed.kind === 'note' && !isPage ? h('button', { class: 'linklike', type: 'button', onclick: () => showOnMap('note', ed.slug) }, 'On the map') : null,
+      ed.kind === 'note' && !isPage ? h('button', { class: 'linklike', type: 'button', onclick: () => showOnMap('note', ed.slug) }, 'In the brain') : null,
       h('span', { class: 'meta', id: 'state' })),
     h('div', { class: 'fields' },
       h('div', {}, h('label', { for: 'f-title' }, 'Title'), title),
       h('div', { class: 'two' }, h('div', {}, h('label', { for: 'f-date' }, 'Date'), date), h('label', { class: 'check', for: 'f-month' }, month, 'Month only')),
       ed.kind === 'new' && ed.space === 'notes' // a project page has its project's address
-        ? h('div', {}, h('label', { for: 'f-slug' }, 'Address (cannot change after saving)'), slug, h('div', { class: 'slug', id: 'slug-hint' }))
+        ? h('div', {}, h('label', { for: 'f-slug' }, 'Address'), slug, h('div', { class: 'slug', id: 'slug-hint' }))
         : h('div', { class: 'slug' }, `/${ed.space}/${ed.slug}.html`)),
     h('div', { class: 'tabs', role: 'tablist' }, tabEdit, tabPrev),
     h('div', { class: 'panes' }, paneEdit, prev),
@@ -499,8 +499,8 @@ function ideasSection(first) {
   let cur = first; const STATUS_LABEL = { idea: 'Idea', building: 'Building', parked: 'Parked', done: 'Done' };
   const el = h('details', { class: 'entry-detail ideas', id: 'ideas-details' });
   const save = (items, ok) => act(async () => { clearNotices(); const r = await request('/api/projects', { action: 'ideas', sha: cur.sha, ideas: items }); cur = r.ideas; draw(true); if (ok) notice('ok', ok); });
-  const title = h('input', { type: 'text', id: 'idea-title', maxlength: cur.limits.title, placeholder: 'A project idea', 'aria-label': 'Idea title', autocomplete: 'off' });
-  const note = h('textarea', { id: 'idea-note', rows: 3, maxlength: cur.limits.note, placeholder: 'Note', 'aria-label': 'Idea note' });
+  const title = h('input', { type: 'text', id: 'idea-title', maxlength: cur.limits.title, 'aria-label': 'Idea title', autocomplete: 'off' });
+  const note = h('textarea', { id: 'idea-note', rows: 3, maxlength: cur.limits.note, 'aria-label': 'Idea note' });
   const add = h('button', { class: 'btn primary', type: 'button', onclick: () => { if (!title.value.trim()) return notice('warn', 'Give the idea a title.'); const items = [{ title: title.value, note: note.value, status: 'idea' }, ...cur.items]; title.value = ''; note.value = ''; save(items, 'Added.'); } }, 'Add idea');
   const row = (it, i) => {
     const sel = h('select', { 'aria-label': `Status of ${it.title}`, onchange: () => save(cur.items.map((x, j) => (j === i ? { ...x, status: sel.value } : x))) }, cur.statuses.map((s) => h('option', { value: s, selected: s === it.status }, STATUS_LABEL[s])));
@@ -516,7 +516,7 @@ function ideasSection(first) {
     const open = keepOpen ? el.open : false;
     el.replaceChildren(h('summary', {}, `Ideas (${cur.items.length})`),
       ...(cur.problem ? [h('p', { class: 'meta' }, cur.problem)] : [
-        title, note, h('div', { class: 'actions' }, add),
+        h('label', { for: 'idea-title' }, 'Title'), title, h('label', { for: 'idea-note' }, 'Note'), note, h('div', { class: 'actions' }, add),
         ...(cur.items.length ? cur.items.map(row) : [])]));
     el.open = open;
   };
@@ -541,7 +541,7 @@ function drawProjects() {
         h('div', { class: 'row page-row' },
           h('span', { class: 'meta' }, p.page === 'published' ? ['Page: ', h('a', { href: `/projects/${p.slug}.html`, target: '_blank', rel: 'noopener' }, `/projects/${p.slug}.html`)] : p.page ? 'Page: draft, not on the site' : 'No page yet'),
           h('span', { class: 'spacer' }),
-          p.hidden ? null : h('button', { class: 'btn', type: 'button', onclick: () => showOnMap('project', p.slug) }, 'On the map'),
+          p.hidden ? null : h('button', { class: 'btn', type: 'button', onclick: () => showOnMap('project', p.slug) }, 'In the brain'),
           h('button', { class: 'btn', type: 'button', onclick: () => openPage(p) }, p.page ? 'Edit page' : 'Write page')),
         h('div', { class: 'row' },
           h('button', { class: 'btn', type: 'button', disabled: i === 0, 'aria-label': `Move ${p.name} up`, onclick: () => move(i, -1) }, '↑ Up'),
@@ -630,13 +630,12 @@ function drawHome() {
     const input = h('input', { type: 'text', id: 'home-currently', maxlength: L.maxCurrently, autocomplete: 'off', oninput: () => { readme.text = input.value; count.textContent = `${input.value.length} / ${L.maxCurrently}`; refresh(); } });
     input.value = readme.text;
     const count = h('span', { class: 'meta' }, `${readme.text.length} / ${L.maxCurrently}`);
-    readmePart = [h('div', {}, h('label', { for: 'home-currently' }, 'Currently'), input, count), h('p', { class: 'meta' }, 'This is the line on github.com/KayzR1. Plain text: no links or formatting characters.'), readmePreview,
+    readmePart = [h('div', {}, h('label', { for: 'home-currently' }, 'Currently'), input, count), readmePreview,
       h('div', { class: 'actions' }, readmeSave, h('span', { class: 'spacer' }), readmeState)];
   }
   main.replaceChildren(
     h('div', { class: 'bar' }, h('h1', {}, 'Home page text')),
     h('section', { class: 'home-section' },
-      h('p', { class: 'meta' }, `Plain text. Leave a blank line between paragraphs: up to ${L.maxParagraphs}, each up to ${L.maxParagraph} characters. This is exactly what the home page says.`),
       area, count,
       h('h2', {}, 'Preview'), sitePreview,
       h('div', { class: 'actions' }, siteSave, h('span', { class: 'spacer' }), siteState)),
@@ -668,35 +667,31 @@ async function showLog(month) {
   d.today = today(); // your own date, not the server's (it is already tomorrow in UTC on a US evening)
   let draft = { text: '', date: d.today };
   try { const r = JSON.parse(sessionStorage.getItem(RESCUE_LOG) || 'null'); if (r && typeof r.text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date)) { draft = { text: r.text, date: r.date }; clearRescueLog(); notice('warn', 'Your unsaved daily log from before was restored. Save it to keep it.'); } } catch { /* ignore */ }
-  log = { ...d, edit: null, draft };
+  log = { ...d, edit: null, draft, addOpen: false };
   drawLog();
 }
 const reloadLog = async () => { const keep = log && log.draft; const m = log && log.month; await showLog(m); if (keep && log) { log.draft = keep; drawLog(); } };
+const WEEK_NAME = (monday) => { // "This week", "Dec 21–27" or "Dec 28 – Jan 3"
+  const d = (n) => new Date(new Date(`${monday}T12:00:00`).getTime() + n * 86400000), short = (x) => x.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), a = d(0), b = d(6);
+  return monday === mondayOf(log.today) ? 'This week' : a.getMonth() === b.getMonth() ? `${short(a)}–${b.getDate()}` : `${short(a)} – ${short(b)}`;
+};
+const mondayOf = (day) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); };
 function drawLog() {
-  const { limits: L, draft } = log;
-  const text = h('textarea', { id: 'log-text', maxlength: L.detail, spellcheck: 'true', 'aria-label': 'Daily log', oninput: () => { draft.text = text.value; refresh(); } });
-  text.value = draft.text;
-  const date = h('input', { type: 'date', id: 'log-date', value: draft.date, max: log.today, 'aria-label': 'Date of the daily log', oninput: () => { draft.date = date.value; refresh(); } });
-  const save = h('button', { class: 'btn primary', type: 'button', onclick: saveDaily }, 'Save daily log');
-  const refresh = () => { save.disabled = !draft.text.trim() || !date.value; };
-  const mic = speech ? h('button', { class: 'btn', type: 'button', id: 'log-mic', 'aria-pressed': 'false', onclick: () => toggleMic(mic, text, draft, refresh, speech) }, 'Speak') : null;
-  const form = otherForm();
-  refreshButtons = () => { refresh(); form.refresh(); };
-
-  const other = h('details', { class: 'log-other' }, h('summary', {}, 'Extras'), form.el);
+  const form = addForm();
+  refreshButtons = form.refresh;
+  const add = h('details', { class: 'log-other', id: 'log-add', open: log.addOpen || logDirty(), ontoggle: (ev) => { if (log) log.addOpen = ev.currentTarget.open; } }, h('summary', {}, 'Add'), form.el);
   const monthSel = h('select', { id: 'log-month', 'aria-label': 'Month', onchange: async () => { if (!(await leaveDraft())) { monthSel.value = log.month; return; } showLog(monthSel.value); } },
     log.months.map((m) => h('option', { value: m, selected: m === log.month }, new Date(`${m}-15T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))));
-  const days = [...new Set(log.entries.map((e) => e.date))];
+  // newest week first: its summary, then its days
+  const weeks = [...new Set(log.entries.map((e) => mondayOf(e.date)))].map((monday) => {
+    const all = log.entries.filter((e) => mondayOf(e.date) === monday), rest = all.filter((e) => e.type !== 'week');
+    return h('section', { class: 'log-week' }, h('h2', {}, WEEK_NAME(monday)), all.filter((e) => e.type === 'week').map(entryCard),
+      [...new Set(rest.map((e) => e.date))].map((day) => h('div', { class: 'log-day' }, h('h3', {}, new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })), h('div', { class: 'log-list' }, rest.filter((e) => e.date === day).map(entryCard)))));
+  });
   main.replaceChildren(
-    h('div', { class: 'bar' }, h('h1', {}, 'Log'), h('div', { class: 'bar-actions' }, h('button', { class: 'btn', type: 'button', id: 'capture-now', onclick: (ev) => captureNow(ev.currentTarget, 'Capture now', async () => { if (log && !logDirty()) { await showLog(log.month); } return 'New entries are in the list.'; }) }, 'Capture now'))),
-    h('section', { class: 'log-daily' }, h('h2', {}, 'Daily log'), text,
-      h('div', { class: 'row' }, date, ...(mic ? [mic] : [])),
-      h('div', { class: 'actions' }, save)),
-    other,
-    h('section', {}, h('div', { class: 'row log-head' }, h('h2', {}, 'Entries'), monthSel),
-      log.entries.length ? days.map((day) => h('div', { class: 'log-day' }, h('h3', {}, prettyDate(day)), log.entries.filter((e) => e.date === day).map(entryCard)))
-        : h('p', { class: 'meta' }, 'Nothing in this month yet. The daily capture will fill it, or press Capture now.')));
-  refresh(); queueFit();
+    h('div', { class: 'bar' }, h('h1', {}, 'Log'), h('div', { class: 'bar-actions' }, monthSel, h('button', { class: 'btn', type: 'button', id: 'capture-now', onclick: (ev) => captureNow(ev.currentTarget, 'Capture now', async () => { if (log && !logDirty()) { await showLog(log.month); } return 'New entries are in the list.'; }) }, 'Capture now'))),
+    add, ...(weeks.length ? weeks : [h('p', { class: 'meta' }, 'Nothing this month.')]));
+  form.refresh(); queueFit();
 }
 /* ---------- the map: how everything connects ---------- */
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -764,14 +759,15 @@ function flatBrain(g, pos, reg, pickNode, pickRegion, pickNothing) { // the same
       lines.forEach((l, k) => { const e = g.edges[k]; l.classList.toggle('dim', e.a !== i && e.b !== i); l.classList.toggle('hot', e.a === i || e.b === i); });
       shapes.forEach((r) => r.classList.toggle('sel', r.classList.contains(reg[i])));
     },
+    light(ids) { const on = new Set(ids); dots.forEach((d, k) => { d.classList.toggle('sel', on.has(k)); d.classList.toggle('dim', on.size > 0 && !on.has(k)); }); lines.forEach((l, k) => { const e = g.edges[k]; l.classList.toggle('hot', on.has(e.a) && on.has(e.b)); l.classList.toggle('dim', on.size > 0 && !(on.has(e.a) && on.has(e.b))); }); },
     region(key) {
       dots.forEach((d, k) => d.classList.toggle('dim', reg[k] !== key)); lines.forEach((l, k) => { const e = g.edges[k]; l.classList.toggle('dim', reg[e.a] !== key && reg[e.b] !== key); l.classList.toggle('hot', reg[e.a] === key || reg[e.b] === key); });
       shapes.forEach((r) => { r.classList.toggle('sel', r.classList.contains(key)); r.classList.toggle('dim', !r.classList.contains(key)); });
     } };
 }
-// "On the map" links from anywhere: the Log tab opens with the map open and that one thing picked.
+// "In the brain" links from anywhere: the Ask screen opens with the brain open and that one thing picked.
 let mapTarget = null, focusProject = null;
-async function showOnMap(kind, id) { mapTarget = { kind, id, at: Date.now() }; mapWasOpen = true; await goSection('search', ''); } // the map is on the Search screen
+async function showOnMap(kind, id) { mapTarget = { kind, id, at: Date.now() }; mapWasOpen = true; await goSection('search', ''); }
 const notify = createNotify({ h, request, act, notice, clearNotices });
 const speech = window.SpeechRecognition || window.webkitSpeechRecognition;
 const showMenu = menuScreen({ h, main, request, go: (name) => goSection(name), signOut, notifyState: () => notify.state() });
@@ -787,13 +783,16 @@ async function openHit(r, how = {}) {
   if (r.kind === 'note') { if (await goSection('notes')) await openExisting('note', r.id); return; }
   focusProject = r.id; if (!(await goSection('projects'))) focusProject = null;
 }
-const searchScreen = createSearch({ h, main, request, typeLabel: TYPE_LABEL, prettyDate, showOnMap, openHit, openLog: () => goSection('log'), goSearch: () => goSection('search', ''), mapSection });
-const shell = createShell({ h, go: (name, view) => goSection(name, view), signOut, openSearch: () => searchScreen.overlay() });
+const searchScreen = createSearch({ h, main, request, typeLabel: TYPE_LABEL, prettyDate, openHit, goSearch: () => goSection('search', ''), mapSection });
+const shell = createShell({ h, go: (name, view) => goSection(name, view), signOut });
 const pipeline = createPipeline({ h, main, request, act, notice, clearNotices, confirmBox, sectionTabs, today, queueFit });
-let mapWasOpen = false; // an "On the map" link opens the map on the Search screen; a plain visit to Search leaves it closed
+let graph = null; // { at, data }: what the brain shows, kept for a minute so opening Ask again is instant
+let mapWasOpen = false; // an "In the brain" link opens it on the Ask screen; otherwise it is open beside the answer from 1200px wide, and closed under it below that
+const BESIDE = matchMedia('(min-width:1200px)');
+// -> { el, pick(kind, id): show that one thing, light(sources): light what an answer came from ([] for nothing) }
 function mapSection() {
   const box = h('div', { class: 'map-box' });
-  let loaded = false;
+  let loaded = false, now = null, lit = []; // now: what is drawn, { g, view, pickNode }
   const WHY = { project: 'same project', mention: 'mentions', week: 'same week', similar: 'similar meaning' };
   const draw = async (g) => {
     if (!g.nodes.length) { box.replaceChildren(h('p', { class: 'meta' }, 'Nothing to connect yet.')); return; }
@@ -823,26 +822,33 @@ function mapSection() {
       board = h('div', { class: 'brain3d-wrap' }, canvas); box.replaceChildren(board);
       const api = await createBrain(canvas, { nodes: nodes3, edges: g.edges, onNode: pickNode, onRegion: pickRegion, onClear: pickNothing });
       if (!api) throw new Error('no webgl');
-      view = { el: board, clear: () => api.clear(), node: (i) => api.select(i), region: (k) => api.focus(k) };
+      view = { el: board, clear: () => api.clear(), node: (i) => api.select(i), region: (k) => api.focus(k), light: (ids) => api.light(ids) };
       let cut = false; tools = h('div', { class: 'brain-tools' },
         h('button', { class: 'btn', type: 'button', onclick: (ev) => { cut = !cut; api.cut(cut); ev.currentTarget.textContent = cut ? 'Close it' : 'Cut open'; if (cut) pickRegion('hippocampus'); } }, 'Cut open'),
         h('button', { class: 'btn', type: 'button', onclick: () => { cut = false; api.cut(false); tools.firstChild.textContent = 'Cut open'; api.reset(); pickNothing(); } }, 'Reset view'));
     } catch { board = null; }
     if (!board) { const flat = flatBrain(g, pos, reg, pickNode, pickRegion, () => { if (view) pickNothing(); }); view = flat; box.replaceChildren(flat.el); }
-    box.append(...[tools, chips, info, h('p', { class: 'meta map-key' }, `${g.nodes.length} things, ${g.edges.filter((e) => e.main).length} main connections of ${g.edges.length}. ${tools ? 'Drag to turn it, pinch to zoom, tap a dot.' : 'Tap a region or a dot.'}`)].filter(Boolean));
-    const want = mapTarget; mapTarget = null; // sent here by an "On the map" link
+    box.append(...[tools, chips, info, h('p', { class: 'meta map-key' }, `${g.nodes.length} things, ${g.edges.length} connections`)].filter(Boolean));
+    now = { g, view, pickNode }; applyLight();
+    find();
+  };
+  const applyLight = () => { if (now) now.view.light(lit.map((s) => now.g.nodes.findIndex((n) => n.kind === s.kind && n.id === s.id)).filter((i) => i >= 0)); };
+  const find = () => {
+    const want = mapTarget; mapTarget = null; const { g, pickNode } = now;
     if (want && Date.now() - want.at < 15000) {
       const i = g.nodes.findIndex((n) => n.kind === want.kind && n.id === want.id);
-      if (i >= 0) { pickNode(i); el.scrollIntoView({ block: 'start' }); } else notice('warn', 'That is not on the map: it shows your 120 newest log entries, published notes, your projects and your applications.');
+      if (i >= 0) { pickNode(i); if (!BESIDE.matches) el.scrollIntoView({ block: 'start' }); } else notice('warn', 'That is not in the brain: it holds your 120 newest log entries, published notes, your projects and your applications.');
     }
   };
   const load = async () => {
     loaded = true; box.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
-    try { await draw(await request('/api/links')); } catch (e) { loaded = false; box.replaceChildren(h('p', { class: 'meta' }, e.message)); }
+    try { if (!graph || mapTarget || Date.now() - graph.at > 60000) graph = { at: Date.now(), data: await request('/api/links') }; await draw(graph.data); } catch (e) { loaded = false; box.replaceChildren(h('p', { class: 'meta' }, e.message)); }
   };
-  const el = h('details', { class: 'map-details', ontoggle: (ev) => { mapWasOpen = ev.currentTarget.open; if (mapWasOpen && !loaded) load(); } }, h('summary', {}, 'Map of connections'), box);
-  if (mapWasOpen) { el.open = true; load(); }
-  return el;
+  const el = h('details', { class: 'map-details', ontoggle: (ev) => { mapWasOpen = ev.currentTarget.open; if (mapWasOpen && !loaded) load(); } }, h('summary', {}, 'Brain'), box);
+  if (mapWasOpen || BESIDE.matches) { el.open = true; load(); }
+  return { el,
+    pick(kind, id) { mapTarget = { kind, id, at: Date.now() }; if (now) { el.open = true; find(); } else if (!el.open) el.open = true; }, // still loading: draw() picks it
+    light(sources) { lit = sources; applyLight(); } };
 }
 const leaveDraft = async () => !logDirty() || confirmBox('You have an unsaved daily log. Leave and lose it?', 'Discard it').then((ok) => { if (ok) { log.draft.text = ''; clearRescueLog(); } return ok; }); // Full log's month picker
 
@@ -859,20 +865,25 @@ function toggleMic(btn, area, draft, refresh, Speech) {
   try { rec.start(); } catch { done(); }
 }
 
-function otherForm() {
-  const f = { type: 'competition', date: log.today, title: '', facts: '', detail: '' };
-  const type = h('select', { id: 'other-type', 'aria-label': 'Type', onchange: () => { f.type = type.value; } }, log.types.filter((t) => t !== 'daily' && t !== 'week').map((t) => h('option', { value: t, selected: t === f.type }, TYPE_LABEL[t])));
-  const date = h('input', { type: 'date', id: 'other-date', value: f.date, max: log.today, 'aria-label': 'Date', oninput: () => { f.date = date.value; refresh(); } });
-  const title = h('input', { type: 'text', id: 'other-title', maxlength: log.limits.title, autocomplete: 'off', placeholder: 'What happened, in one line', 'aria-label': 'Title', oninput: () => { f.title = title.value; refresh(); } });
-  const facts = h('textarea', { id: 'other-facts', 'aria-label': 'Facts, one per line', oninput: () => { f.facts = facts.value; } });
-  const add = h('button', { class: 'btn primary', type: 'button', onclick: () => act(async () => {
+// Add: a daily log for any day (Today only writes today's), or something no tool can see, like a competition. The daily text is log.draft, which is what is kept and asked about.
+function addForm() {
+  const { limits: L, draft } = log, f = { type: 'daily', title: '', facts: '' };
+  const type = h('select', { id: 'other-type', onchange: () => { f.type = type.value; swap(); refresh(); } }, log.types.filter((t) => t !== 'week').sort((a, b) => (b === 'daily') - (a === 'daily')).map((t) => h('option', { value: t }, TYPE_LABEL[t])));
+  const date = h('input', { type: 'date', id: 'log-date', value: draft.date, max: log.today, oninput: () => { draft.date = date.value; refresh(); } });
+  const text = h('textarea', { id: 'log-text', maxlength: L.detail, spellcheck: 'true', oninput: () => { draft.text = text.value; refresh(); } }); text.value = draft.text;
+  const mic = speech ? h('button', { class: 'btn', type: 'button', id: 'log-mic', 'aria-pressed': 'false', onclick: () => toggleMic(mic, text, draft, refresh, speech) }, 'Speak') : null;
+  const title = h('input', { type: 'text', id: 'other-title', maxlength: L.title, autocomplete: 'off', oninput: () => { f.title = title.value; refresh(); } });
+  const facts = h('textarea', { id: 'other-facts', oninput: () => { f.facts = facts.value; } });
+  const save = h('button', { class: 'btn primary', type: 'button', id: 'log-save', onclick: () => (f.type === 'daily' ? saveDaily() : act(async () => {
     clearNotices();
-    const r = await request('/api/memory', { action: 'add', entry: { type: f.type, date: f.date, title: f.title, facts: splitFacts(f.facts) } });
+    const r = await request('/api/memory', { action: 'add', entry: { type: f.type, date: draft.date, title: f.title, facts: splitFacts(f.facts) } });
     notice('ok', `Added to ${r.month}.`); await reloadLog();
-  }) }, 'Add');
-  const refresh = () => { add.disabled = !f.title.trim() || !date.value; };
-  refresh();
-  return { refresh, el: h('div', { class: 'log-form' }, h('label', { for: 'other-type' }, 'Type'), type, h('label', { for: 'other-date' }, 'Date'), date, h('label', { for: 'other-title' }, 'Title'), title, h('label', { for: 'other-facts' }, 'Facts (optional)'), facts, h('div', { class: 'actions' }, add)) };
+  })) }, 'Save');
+  const daily = h('div', { class: 'log-part' }, h('label', { for: 'log-text' }, 'Text'), text), other = h('div', { class: 'log-part' }, h('label', { for: 'other-title' }, 'Title'), title, h('label', { for: 'other-facts' }, 'Facts'), facts);
+  const swap = () => { daily.hidden = f.type !== 'daily'; other.hidden = f.type === 'daily'; if (mic) mic.hidden = daily.hidden; };
+  const refresh = () => { save.disabled = !date.value || !(f.type === 'daily' ? draft.text : f.title).trim(); };
+  swap(); refresh();
+  return { refresh, el: h('div', { class: 'log-form' }, h('div', { class: 'two' }, h('div', {}, h('label', { for: 'other-type' }, 'Type'), type), h('div', {}, h('label', { for: 'log-date' }, 'Date'), date)), daily, other, h('div', { class: 'actions' }, save, mic)) };
 }
 const splitFacts = (t) => t.split('\n').map((l) => l.trim()).filter(Boolean);
 
@@ -894,7 +905,7 @@ function entryCard(e) {
     e.links.length ? h('p', { class: 'entry-links' }, e.links.map((l, i) => h('a', { href: l, target: '_blank', rel: 'noopener' }, e.links.length > 1 ? `Link ${i + 1}` : 'Link'))) : null,
     h('div', { class: 'entry-actions' },
       h('button', { class: 'btn', type: 'button', onclick: () => { log.edit = e.id; drawLog(); } }, 'Edit'),
-      h('button', { class: 'btn', type: 'button', onclick: () => showOnMap('entry', e.id) }, 'On the map'),
+      h('button', { class: 'btn', type: 'button', onclick: () => showOnMap('entry', e.id) }, 'In the brain'),
       h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox('Delete this entry? It is hidden here and the daily capture will not add it back.', 'Delete')) act(async () => { clearNotices(); const r = await request('/api/memory', { action: 'delete', month: log.month, sha: log.sha, id: e.id }); log.sha = r.sha; log.entries = r.entries; drawLog(); }); } }, 'Delete')));
 }
 function editCard(e) {
@@ -939,6 +950,7 @@ const findNow = (btn, idle, onDone) => runNow('find', 'Search', btn, idle, onDon
 /* ---------- posts: stories the memory thinks are worth a post ---------- */
 const POST_BADGE = { new: 'Worth a post', answered: 'Answered', drafted: 'Draft ready' };
 const CHECK_NOTE = { none: 'Nothing worth posting', 'below-bar': 'Nothing strong enough yet', candidate: 'Found a story worth a post' };
+const postsCount = (candidates) => window.dispatchEvent(new CustomEvent('cortex:posts-count', { detail: postsWaiting(candidates) }));
 async function showPosts() {
   mark('posts');
   main.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
@@ -954,7 +966,7 @@ const reloadPosts = async () => { const keep = posts && posts.drafts; await show
 function linkedinCard() {
   const LL = posts.linkedinLimits, saved = posts.linkedin; let list = [...saved.posts];
   const profile = h('textarea', { id: 'li-profile', rows: 6, maxlength: LL.profile, 'aria-label': 'Your LinkedIn profile: headline and About' }); profile.value = saved.profile;
-  const date = h('input', { type: 'date', id: 'li-date', max: today(), 'aria-label': 'Date you posted' }), text = h('textarea', { id: 'li-text', rows: 5, maxlength: LL.text, 'aria-label': 'The post, as you posted it', placeholder: 'The post, as you posted it' }), note = h('input', { type: 'text', id: 'li-note', maxlength: LL.note, 'aria-label': 'The story behind it (optional)', placeholder: 'The story behind it (optional)' });
+  const date = h('input', { type: 'date', id: 'li-date', max: today(), 'aria-label': 'Date you posted' }), text = h('textarea', { id: 'li-text', rows: 5, maxlength: LL.text, 'aria-label': 'The post, as you posted it' }), note = h('input', { type: 'text', id: 'li-note', maxlength: LL.note, 'aria-label': 'The story behind it (optional)' });
   const rows = h('div'), save = h('button', { class: 'btn primary', type: 'button', onclick: () => act(async () => { clearNotices(); const r = await request('/api/posts', { action: 'linkedin', sha: saved.sha, profile: profile.value, posts: list.map(({ date: d, text: t, note: n }) => ({ date: d, text: t, note: n })) }); posts.linkedin = r.linkedin; drawPosts(); document.getElementById('li-details').open = true; notice('ok', 'Saved your LinkedIn notes.'); }) }, 'Save');
   const add = h('button', { class: 'btn', type: 'button', onclick: () => { if (!date.value || !text.value.trim()) return notice('warn', 'A past post needs a date and its text.'); list = [{ date: date.value, text: text.value.trim(), note: note.value.trim() }, ...list].sort((x, y) => (x.date < y.date ? 1 : -1)); text.value = ''; note.value = ''; draw(); } }, 'Add this post');
   const draw = () => {
@@ -963,17 +975,18 @@ function linkedinCard() {
   };
   draw();
   return h('details', { class: 'entry-detail', id: 'li-details' }, h('summary', {}, `Your LinkedIn (${saved.posts.length} past ${saved.posts.length === 1 ? 'post' : 'posts'})`),
-    h('label', { class: 'story-q', for: 'li-profile' }, 'Your profile: headline and About, pasted from LinkedIn.'), profile,
-    h('p', { class: 'story-q' }, 'Posts you already made.'), rows,
-    h('label', { class: 'story-q', for: 'li-date' }, 'Add one'), date, text, note, h('div', { class: 'actions' }, add),
+    h('label', { class: 'story-q', for: 'li-profile' }, 'Profile'), profile,
+    h('p', { class: 'story-q' }, 'Past posts'), rows,
+    h('label', { class: 'story-q', for: 'li-date' }, 'Date'), date, h('label', { class: 'story-q', for: 'li-text' }, 'Post'), text, h('label', { class: 'story-q', for: 'li-note' }, 'Story'), note, h('div', { class: 'actions' }, add),
     h('div', { class: 'actions' }, save));
 }
 function drawPosts() {
   const { review, candidates, limits: L } = posts;
+  postsCount(candidates);
   const live = candidates.filter((c) => c.status !== 'skipped' && c.status !== 'posted'), skipped = candidates.filter((c) => c.status === 'skipped'), posted = candidates.filter((c) => c.status === 'posted');
   const r = review.result;
   const status = r ? h('p', { class: 'meta' }, h('strong', {}, `${CHECK_NOTE[r.kind]}. `), `Last checked ${prettyDate(r.at.slice(0, 10))}. `, r.kind === 'candidate' ? '' : r.reason)
-    : h('p', { class: 'meta' }, 'Not checked yet. It runs after each daily capture, or press Check now.');
+    : h('p', { class: 'meta' }, 'Not checked yet.');
   const refreshers = [];
   refreshButtons = () => refreshers.forEach((f) => f());
   const run = (body, ok) => act(async () => { clearNotices(); const res = await request('/api/posts', { sha: posts.sha, ...body }); posts.sha = res.sha; posts.candidates = res.candidates; for (const k of ['text', 'comment']) delete posts.drafts[`${k}:${body.id}`]; drawPosts(); if (ok) notice('ok', ok); });
@@ -995,9 +1008,9 @@ function drawPosts() {
     const el = h('article', { class: 'entry story drafted', 'data-id': c.id },
       h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, 'Draft ready'), h('span', { class: 'meta' }, `${d.edited ? 'edited by you' : 'first draft'}, ${prettyDate(d.created.slice(0, 10))}`)),
       h('h3', { class: 'story-title' }, c.title),
-      h('label', { class: 'story-q', for: `post-${c.id}` }, 'The post. Change anything: it is yours.'), post, count,
+      h('label', { class: 'story-q', for: `post-${c.id}` }, 'Post'), post, count,
       pic,
-      h('label', { class: 'story-q', for: `comment-${c.id}` }, 'First comment. Your links go here, never in the post.'), comment,
+      h('label', { class: 'story-q', for: `comment-${c.id}` }, 'First comment'), comment,
       h('div', { class: 'actions' }, save, copyBtn('Copy post', () => post.value, 'Post copied.'), copyBtn('Copy first comment', () => comment.value, 'First comment copied.'), done),
       h('div', { class: 'actions' }, again, skip));
     refresh(); return el;
@@ -1149,6 +1162,7 @@ async function launch(go, shared) {
     startEditor(rescue, true);
     notice('warn', 'Your unsaved text from before was restored. Save or publish it to keep it.');
   } else if (!restoring) await todayScreen.show(); // Today restores its own unsaved log text
+  if (matchMedia('(min-width:900px)').matches) request('/api/posts').then((d) => postsCount(d.candidates)).catch(() => {}); // the sidebar's count; a phone reads it when Menu opens
   if (sessionStorage.getItem(RESCUE_LOG)) { await showLog(); return; } // restores the unsaved daily log
   if (sessionStorage.getItem(RESCUE_POSTS)) { await showPosts(); return; }
   try {

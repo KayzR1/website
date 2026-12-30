@@ -133,7 +133,7 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
   const eData = new Float32Array(ev), eBuf = buf(gl, eData, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW), eCount = eData.length / 10;
 
   // ---------- camera and interaction ----------
-  let yaw = 0, pitch = 0.1, dist = 3.35, cut = 0, focus = -1, selNode = -1, time = 0, spins = !matchMedia('(prefers-reduced-motion: reduce)').matches, touched = -Infinity, alive = true, tween = null, near = new Set();
+  let yaw = 0, pitch = 0.1, dist = 3.35, cut = 0, focus = -1, selNode = -1, time = 0, glow = new Set(), spins = !matchMedia('(prefers-reduced-motion: reduce)').matches, touched = -Infinity, alive = true, tween = null, near = new Set();
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   let W = 1, H = 1, mvp = new Float32Array(16), rot = new Float32Array(16);
   const resize = () => { const r = canvas.getBoundingClientRect(); W = Math.max(1, Math.round(r.width * dpr)); H = Math.max(1, Math.round(r.height * dpr)); if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; } };
@@ -142,17 +142,18 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
   const faces = (i) => { const n = place[i].n, r = xform(rot, n), o = xform(rot, [0, 0, 0]); return nodes[i].region === 'hippocampus' ? !!cut : (r[2] - o[2]) > 0.02; };
 
   function setStates() {
-    for (let i = 0; i < nodes.length; i++) state[i] = selNode < 0 ? (focus < 0 || REG_ID[nodes[i].region] === focus ? 0 : 2) : (i === selNode ? 1 : near.has(i) ? 0 : 2);
+    for (let i = 0; i < nodes.length; i++) state[i] = selNode < 0 ? (glow.size && focus < 0 ? (glow.has(i) ? 1 : 2) : focus < 0 || REG_ID[nodes[i].region] === focus ? 0 : 2) : (i === selNode ? 1 : near.has(i) ? 0 : 2);
     gl.bindBuffer(gl.ARRAY_BUFFER, ptState); gl.bufferSubData(gl.ARRAY_BUFFER, 0, state);
     // only the main connections show until a dot or a region is picked; then everything touching it appears, and the main ones fade behind
-    edges.forEach((e, k) => { const lit = selNode >= 0 ? e.a === selNode || e.b === selNode : focus >= 0 ? REG_ID[nodes[e.a].region] === focus || REG_ID[nodes[e.b].region] === focus : false;
-      const s = lit ? 1 : e.main ? (selNode >= 0 || focus >= 0 ? 2 : 0) : 3; for (let v = eRange[k][0]; v < eRange[k][1]; v++) eData[v * 10 + 9] = s; });
+    edges.forEach((e, k) => { const lit = selNode >= 0 ? e.a === selNode || e.b === selNode : focus >= 0 ? REG_ID[nodes[e.a].region] === focus || REG_ID[nodes[e.b].region] === focus : glow.has(e.a) && glow.has(e.b);
+      const s = lit ? 1 : e.main ? (selNode >= 0 || focus >= 0 || glow.size ? 2 : 0) : 3; for (let v = eRange[k][0]; v < eRange[k][1]; v++) eData[v * 10 + 9] = s; });
     gl.bindBuffer(gl.ARRAY_BUFFER, eBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, eData);
   }
   const api = {
     select(i) { selNode = i; near = new Set(i < 0 ? [] : [i, ...edges.filter((e) => e.a === i || e.b === i).map((e) => (e.a === i ? e.b : e.a))]); if (i >= 0) focus = -1; setStates(); },
     focus(key) { focus = key ? REG_ID[key] : -1; if (key) { selNode = -1; near = new Set(); turnTo(key); } setStates(); },
     clear() { selNode = -1; focus = -1; near = new Set(); setStates(); },
+    light(ids) { glow = new Set(ids); selNode = -1; focus = -1; near = new Set(); setStates(); }, // several dots at once: what an answer came from. They stay lit until light([]), through picking and clearing
     cut(on) { cut = on ? 1 : 0; },
     reset() { touched = -Infinity; tween = { y: 0, p: 0.1, d: 3.35, t: 0 }; api.clear(); },
     destroy() { alive = false; ro.disconnect(); },
