@@ -5,10 +5,16 @@ const range = (a, b) => (a === b ? short(a) : a.slice(0, 7) === b.slice(0, 7) ? 
 
 // The second line of an item: the role and where, or where a hackathon is.
 export const subOf = (it) => (it.kind === 'hackathon' ? it.place : [it.role, it.place].filter(Boolean).join(', '));
-// The right-hand side of the first line, and the small line under the reason (deadline and class year; an unread deadline says to check the listing).
+// The right-hand side of the first line, and the small line under the reason (deadline and class year; an unread deadline says so).
 export function factsOf(it) {
-  const deadline = it.kind !== 'internship' ? '' : it.deadline === 'rolling' ? 'Rolling' : it.deadline && it.deadline !== 'check' ? `Apply by ${short(it.deadline)}` : 'Check the listing for the deadline';
+  const deadline = it.kind !== 'internship' ? '' : it.deadline === 'rolling' ? 'Rolling' : it.deadline && it.deadline !== 'check' ? `Apply by ${short(it.deadline)}` : 'Deadline unknown';
   return { when: it.kind === 'hackathon' ? range(it.starts, it.ends) : it.posted ? `Posted ${short(it.posted)}` : '', meta: [deadline, it.standing].filter(Boolean).join(' · ') };
+}
+
+// Listings Gemini never ranked go newest first, in the places they hold; everything else stays where it is.
+export function ordered(items) {
+  const raw = items.filter((i) => i.unranked).sort((a, b) => (a.posted < b.posted ? 1 : a.posted > b.posted ? -1 : 0));
+  return items.map((i) => (i.unranked ? raw.shift() : i));
 }
 
 export function createNew({ h, main, request, notice, clearNotices, fail, mark, go, findNow }) {
@@ -28,7 +34,11 @@ export function createNew({ h, main, request, notice, clearNotices, fail, mark, 
     const countEl = h('span', { class: 'n-count' }, d.count ? String(d.count) : ''), working = new Set();
     st = { left: d.count, countEl }; window.dispatchEvent(new CustomEvent('cortex:new-count', { detail: d.count }));
     const setLeft = (k) => { st.left = k; countEl.textContent = k ? String(k) : ''; window.dispatchEvent(new CustomEvent('cortex:new-count', { detail: k })); };
-    const find = h('button', { type: 'button', class: 'btn', id: 'find-now', onclick: (ev) => findNow(ev.currentTarget, 'Find now', async () => { const before = new Set(d.items.map((i) => i.id)); const r = await load(true); if (!r) return ''; if (r.run && r.run.problem) return ''; const k = r.items.filter((i) => !before.has(i.id)).length; return k ? `${k} new.` : 'Nothing new.'; }) }, 'Find now');
+    const search = (id, cls, label) => h('button', { type: 'button', class: cls, id, onclick: (ev) => findNow(ev.currentTarget, label, async () => {
+      const before = new Set(d.items.map((i) => i.id)), raw = d.items.some((i) => i.unranked), r = await load(true); if (!r || (r.run && r.run.problem)) return '';
+      const k = r.items.filter((i) => !before.has(i.id)).length; return k ? `${k} new.` : raw && !r.items.some((i) => i.unranked) ? 'Ranked.' : 'Nothing new.';
+    }) }, label);
+    const find = search('find-now', 'btn', 'Find now'), trouble = d.run && d.run.problem ? `Search failed. ${d.run.problem}` : d.items.some((i) => i.unranked) ? 'Ranking failed' : '';
     const list = h('ul', { class: 'n-list' });
     const paint = (li, it, state) => {
       li.className = `n-item${state === 'new' ? '' : ' n-after'}`;
@@ -48,11 +58,11 @@ export function createNew({ h, main, request, notice, clearNotices, fail, mark, 
       catch (e) { li.classList.remove('n-busy'); fail(e); if (e.code === 'not_found' || e.code === 'conflict') load(true); }
       finally { working.delete(it.id); li.classList.remove('n-busy'); }
     }
-    for (const it of d.items) { const li = h('li', { 'data-id': it.id }); paint(li, it, 'new'); list.append(li); }
+    for (const it of ordered(d.items)) { const li = h('li', { 'data-id': it.id }); paint(li, it, 'new'); list.append(li); }
     main.replaceChildren(h('div', { class: 'new-screen' }, back(),
       h('div', { class: 'screen-head' }, h('h1', {}, 'New ', countEl), find),
-      d.run && d.run.problem ? h('p', { class: 'meta n-problem' }, `The last search did not finish: ${d.run.problem} This is the earlier list.`) : null,
-      d.items.length ? list : h('p', { class: 'meta n-none' }, 'Nothing new right now.'),
+      trouble ? h('div', { class: 'n-problem', role: 'status' }, h('p', {}, trouble), search('find-again', 'linklike', 'Try again')) : null,
+      d.items.length ? list : h('p', { class: 'meta n-none' }, 'Nothing new.'),
       h('p', { class: 'n-foot' }, h('a', { href: 'https://devpost.com/hackathons', target: '_blank', rel: 'noopener' }, 'Devpost'))));
   }
 

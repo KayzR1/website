@@ -411,7 +411,7 @@ test('Today shows New after Due soon: the first item and "See all 4"; one item h
   await ctx.close();
 });
 
-test('New: name opens the listing in a new tab without an opener; role or place, date, reason and class year show; an unread deadline says to check the listing; the Devpost link is plain', { skip }, async () => {
+test('New: name opens the listing in a new tab without an opener; role or place, date, reason and class year show; an unread deadline says unknown; the Devpost link is plain', { skip }, async () => {
   seed(); seedOpps(four(), { at: new Date().toISOString(), kind: 'manual', added: 0, problem: 'Gemini could not rank the listings.' });
   const { page, ctx } = await open(PHONE, { mobile: true }); await page.waitForSelector('.t-new'); await page.locator('#new-all').click(); await page.waitForSelector('.n-item');
   assert.equal((await page.locator('h1').innerText()).replace(/\s+/g, ' ').trim(), 'New 4');
@@ -420,9 +420,9 @@ test('New: name opens the listing in a new tab without an opener; role or place,
   assert.equal(await first.locator('.n-sub').innerText(), 'Simulation intern, remote in the US'); assert.match(await first.locator('.n-when').innerText(), /^Posted /); assert.equal(await first.locator('.n-why').innerText(), 'Simulation work.');
   assert.match(await first.locator('.n-meta').innerText(), /^Apply by .* · open to 2031 grads$/);
   assert.equal(await page.locator('.n-item').nth(1).locator('.n-when').innerText(), 'Mar 6–7'); assert.equal(await page.locator('.n-item').nth(1).locator('.n-meta').count(), 0, 'a hackathon has no deadline line');
-  assert.equal(await page.locator('.n-item').nth(2).locator('.n-meta').innerText(), 'Check the listing for the deadline', 'unknown: nothing about a class year, and not "not found"');
+  assert.equal(await page.locator('.n-item').nth(2).locator('.n-meta').innerText(), 'Deadline unknown', 'unknown: nothing about a class year, and not "not found"');
   assert.doesNotMatch(await page.locator('.new-screen').innerText(), /not found|null|undefined/i);
-  assert.match(await page.locator('.n-problem').innerText(), /did not finish: Gemini could not rank the listings\./);
+  assert.match(await page.locator('.n-problem').innerText(), /Search failed\. Gemini could not rank the listings\./);
   const dev = page.locator('.n-foot a'); assert.equal(await dev.innerText(), 'Devpost'); assert.equal(await dev.getAttribute('href'), 'https://devpost.com/hackathons'); assert.match(await dev.getAttribute('rel'), /noopener/);
   for (const sel of ['.n-add', '.n-dismiss', '#find-now', 'a.n-name', '.n-foot a', '#new-back']) for (const el of await page.locator(sel).all()) assert.ok((await el.boundingBox()).height >= 43.5, `${sel} is a tap target`);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
@@ -451,6 +451,17 @@ test('New: Find now starts the search, a second tap follows the running one, and
   await page.waitForFunction(() => /Search finished\. 2 new\./.test(document.querySelector('.notice')?.textContent || ''), null, { timeout: 8000 }); assert.equal(await page.locator('.n-item').count(), 3);
   mock.runs.at(-1).status = 'in_progress'; // a run is going (say, the weekly one): a tap follows it and starts no second
   await page.locator('#find-now').click(); await page.waitForFunction(() => [...document.querySelectorAll('.notice')].some((n) => /already running/.test(n.textContent))); assert.equal(mock.dispatches.length, 1);
+  await ctx.close();
+});
+
+test('New: listings that were never ranked show newest first with Try again, which starts the same search', { skip }, async () => {
+  seed(); seedOpps([opp(1, { unranked: true, posted: plus(-9) }), opp(2, { unranked: true, posted: plus(-1) }), opp(3), opp(4, { unranked: true, posted: plus(-4) })]);
+  const { page, ctx } = await open(PHONE, { mobile: true, url: '/admin?go=new', ready: '.new-screen .n-item' });
+  assert.deepEqual(await page.locator('a.n-name').allInnerTexts(), [2, 4, 3, 1].map((n) => `Orbit Robotics ${n}`));
+  assert.equal(await page.locator('.n-problem p').innerText(), 'Ranking failed'); assert.ok((await page.locator('#find-again').boundingBox()).height >= 43.5);
+  await page.locator('#find-again').click(); await page.waitForFunction(() => document.querySelector('.notice')?.textContent.includes('Search')); assert.deepEqual(mock.dispatches, ['KayzR1/website-drafts/find.yml']);
+  seedOpps([opp(1), opp(2)]); mock.runs.at(-1).status = 'completed'; mock.runs.at(-1).conclusion = 'success';
+  await page.waitForFunction(() => /Search finished\. Ranked\./.test(document.querySelector('.notice')?.textContent || ''), null, { timeout: 8000 }); assert.equal(await page.locator('.n-problem').count(), 0);
   await ctx.close();
 });
 

@@ -556,3 +556,7 @@ dialog.palette[open] { display:flex; flex-direction:column; }
 .side-item .nbadge { position:absolute; right:14px; top:50%; transform:translateY(-50%); line-height:20px; }
 .side-item[aria-current=page] .nbadge { background:var(--bg); color:var(--ink); }
 
+/* redesign: ask-log-pipeline */
+.n-problem { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:0 14px; min-height:48px; background:var(--surface); border:1px solid var(--line); font-size:1rem; }
+.n-problem p { margin:0; padding:10px 0; }
+.n-problem .linklike { flex:none; min-height:44px; }
