@@ -68,17 +68,6 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
     return box;
   }
 
-  // ---- what is waiting on you: anything open with a "Check this" note, and follow-ups past their date
-  function waiting() {
-    const d = pl.d, rows = d.items.filter((i) => !d.closed.includes(i.status)).map((i) => ({ it: i, late: i.group !== 'hackathons' && i.due && i.due < today(), check: i.check })).filter((r) => r.late || r.check);
-    if (!rows.length) return null;
-    rows.sort((a, b) => (a.it.due || '9999') < (b.it.due || '9999') ? -1 : 1);
-    return h('section', { class: 'pipe-wait' }, h('h2', {}, `Waiting on you (${rows.length})`), h('ul', {}, rows.map(({ it, late, check }) => h('li', {},
-      h('button', { class: 'linklike', type: 'button', onclick: () => { pl.view = it.group; draw(); } }, it.name),
-      h('span', { class: 'meta' }, ` ${[late && `follow up was due ${short(it.due)}`, check && `check: ${check}`].filter(Boolean).join(' · ')} `),
-      check ? h('button', { class: 'linklike', type: 'button', onclick: () => send({ op: 'update', id: it.id, was: it.name, fields: { check: '' } }, 'Cleared the check.') }, 'Done') : null))));
-  }
-
   // ---- a list tab
   function list(group) {
     const d = pl.d, items = d.items.filter((i) => i.group === group);
@@ -123,7 +112,7 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
     main.replaceChildren(sectionTabs('pipeline'),
       h('div', { class: 'bar' }, h('h1', {}, 'Pipeline'), h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: show }, 'Refresh'))),
       h('nav', { class: 'subtabs', 'aria-label': 'Pipeline' }, [...Object.keys(GROUP_LABEL), 'calendar'].map((v) => h('button', { type: 'button', 'aria-current': pl.view === v ? 'page' : null, onclick: () => { pl.view = v; draw(); } }, v === 'calendar' ? 'Calendar' : GROUP_LABEL[v]))),
-      ...[waiting(), ...(pl.view === 'calendar' ? calendar() : list(pl.view))].filter(Boolean)); // replaceChildren would print a bare null
+      ...(pl.view === 'calendar' ? calendar() : list(pl.view)).filter(Boolean)); // replaceChildren would print a bare null
     const add = main.querySelector('#pipe-add'); if (open && add) add.open = true;
     queueFit();
   }

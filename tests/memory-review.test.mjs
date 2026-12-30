@@ -112,3 +112,35 @@ test('your LinkedIn profile and past posts go into the prompt, so it does not su
   fs.rmSync(path.join(tmp, 'memory', 'candidates.json'), { force: true }); fs.rmSync(path.join(tmp, 'memory', 'review.json'), { force: true }); prompts.length = 0; fs.writeFileSync(path.join(tmp, 'memory', 'linkedin.json'), '{broken');
   const r2 = await run(); assert.equal(r2.code, 0, r2.out); assert.match(r2.out, /::warning::linkedin\.json was not used/); assert.doesNotMatch(prompts[0], /ALREADY MADE ON LINKEDIN/);
 });
+
+// ---- notes and the Pipeline sheet as extra places a story can come from
+import { startSheets, FIXTURE_NOTES } from './support.mjs';
+const codeWithNotes = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'code-')); fs.cpSync(FIXTURE_NOTES, path.join(d, 'notes'), { recursive: true }); return d; };
+
+test('a published note can be the story: its own sentences are the facts, and it is saved in the candidate', async () => {
+  const code = codeWithNotes(); behave = () => ({ status: 200, body: YES({ entry_ids: ['note:no-one-is-flying-the-drones'], title: 'No one is flying the drones' }) });
+  try { const r = await run({ CODE: code }); assert.equal(r.code, 0, r.out); assert.match(prompts[0], /id: note:no-one-is-flying-the-drones/); assert.match(prompts[0], /no air traffic controller/);
+    const [c] = cands(); assert.deepEqual(c.entries.map((e) => e.id), ['note:no-one-is-flying-the-drones']); assert.equal(c.entries[0].type, 'note'); assert.ok(c.entries[0].facts.length >= 2); assert.ok(c.entries[0].facts.every((f) => !/\]\(|https?:/.test(f)), 'links are reduced to their words');
+    assert.ok(!fs.readdirSync(path.join(tmp, 'memory')).some((f) => /note/.test(f)), 'nothing but the candidate is saved'); } finally { fs.rmSync(code, { recursive: true, force: true }); }
+});
+
+test('without CODE or with no notes folder the check still runs on the log alone', async () => {
+  const r = await run(); assert.equal(r.code, 0); assert.doesNotMatch(prompts[0], /note:/);
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'code-')); try { assert.equal((await run({ CODE: empty })).code, 0); } finally { fs.rmSync(empty, { recursive: true, force: true }); }
+});
+
+test('the Pipeline sheet adds what is in it without contacts, notes or emails, and a sheet failure only warns', async () => {
+  const sheets = await startSheets(); sheets.env();
+  const grid = sheets.grids.get('Hackathons'); grid[1][4] = 'Accepted'; // AlphaHack: accepted
+  const jobs = sheets.grids.get('Internships and jobs'); jobs[2][4] = 'In talks'; // Birch Labs
+  try {
+    behave = () => ({ status: 200, body: YES({ entry_ids: ['pipeline:hackathons-2:accepted'], title: 'Getting into AlphaHack' }) });
+    const r = await run(); assert.equal(r.code, 0, r.out); const p = prompts[0];
+    assert.match(p, /Hackathon: AlphaHack/); assert.match(p, /Status: Accepted/); assert.match(p, /Alpha University/); assert.match(p, /Application: Birch Labs/); assert.match(p, /applications tracked/);
+    assert.doesNotMatch(p, /Prof\. Lee|Dana|team@alpha|a\.b@example|Up to|Wait for a reply|Any reply|Email linked/, 'nothing personal from the sheet reaches the model');
+    assert.doesNotMatch(p, /BetaHack|Acme Robotics|Fund One|Cedar AI/, 'rows that have not moved past Sent, and closed ones, are left out');
+    assert.deepEqual(cands()[0].entries.map((e) => e.id), ['pipeline:hackathons-2:accepted']);
+    fs.rmSync(path.join(tmp, 'memory', 'candidates.json')); fs.rmSync(path.join(tmp, 'memory', 'review.json')); prompts.length = 0; sheets.deny = true;
+    const bad = await run(); assert.equal(bad.code, 0); assert.match(bad.out, /::warning::Could not read the Pipeline sheet/); assert.doesNotMatch(prompts[0], /Hackathon: AlphaHack/);
+  } finally { await sheets.close(); for (const k of ['ADMIN_GOOGLE_API', 'ADMIN_GOOGLE_TOKEN', 'GOOGLE_SERVICE_ACCOUNT_JSON', 'PIPELINE_SHEET_ID']) delete process.env[k]; }
+});

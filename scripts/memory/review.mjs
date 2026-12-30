@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { GeminiError, generateJson, replyJson } from '../gemini.mjs';
+import { extraEntries } from './sources.mjs';
 
 const require = createRequire(import.meta.url);
 const mf = require('../../api/_lib/memory-format.js');
@@ -91,7 +92,8 @@ async function main() {
 
   const used = new Set(cands.flatMap((c) => c.entries.map((e) => e.id)));
   const since = localday.dayIn(cfg.timezone, new Date(now.getTime() - WINDOW * DAY));
-  const pool = loadEntries().filter((e) => !e.deleted && e.type !== 'week' && e.date >= since && !used.has(e.id)); // a weekly summary only repeats entries that are already here
+  const extra = await extraEntries({ code: process.env.CODE, today: localday.dayIn(cfg.timezone, now) }); // notes and the Pipeline sheet, as entries
+  const pool = [...loadEntries(), ...extra].filter((e) => !e.deleted && e.type !== 'week' && e.date >= since && !used.has(e.id)); // a weekly summary only repeats entries that are already here
   const fresh = pool.filter((e) => !review.lastReviewed || e.created > review.lastReviewed);
   if (!fresh.length) return console.log('Nothing new since the last check. Nothing to do.');
   if (DRY) console.log(`${fresh.length} new entries among ${pool.length} in the window.`);

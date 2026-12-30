@@ -264,10 +264,6 @@ select { font:inherit; font-size:1rem; color:var(--ink); background:#fbf9f4; bor
 @media (max-width:720px) { .subtabs button { font-size:.82rem; } }
 .subtabs button[aria-current=page] { border-color:var(--accent); color:var(--accent); font-weight:600; }
 .pipe-counts { margin:0 0 10px; }
-.pipe-wait { margin:0 0 16px; padding:12px 14px; border:1px solid var(--line, #d9d4c7); }
-.pipe-wait h2 { font-size:1rem; margin:0 0 6px; }
-.pipe-wait ul { margin:0; padding:0; list-style:none; }
-.pipe-wait li { padding:4px 0; }
 .pipe-add, .pipe-closed { margin:0 0 14px; }
 .pipe-add summary, .pipe-closed summary { cursor:pointer; min-height:44px; display:flex; align-items:center; }
 .pipe-form label { display:block; margin:12px 0 4px; font-size:.95rem; color:var(--muted); }
