@@ -1,0 +1,8 @@
+{
+  "name": "website",
+  "private": true,
+  "description": "kartavyahirani.com and Cortex. The only package is MiniSearch, used by api/_lib/search-engine.js.",
+  "dependencies": {
+    "minisearch": "7.3.0"
+  }
+}

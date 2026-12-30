@@ -48,7 +48,7 @@ Each run, `scripts/memory/weekly.mjs` looks at the last four finished weeks (Mon
 
 ### Search
 
-The box at the top of the Log tab searches everything you have: all months of log entries, your notes and your public project descriptions (`/api/search`, read only, owner only). Every word must appear; title matches rank first; deleted entries and hidden projects never show. Clicking a log hit opens its month.
+The box at the top of the Log tab searches everything you have: all months of log entries, your notes and your public project descriptions (`/api/search`, read only, owner only). It matches in two ways and merges the two lists by rank (`api/_lib/search-engine.js`). **Words:** MiniSearch (the site's only package) forgives typos and half-typed words, puts pieces with every word first and, if none has them all, shows the ones with some; a title counts for more than the text. **Meaning:** the question is embedded by Gemini and compared with the same vectors as the map and Ask, so "drone crash" finds "grid collision check"; those hits are tagged "related" when no word matched. Your Pipeline rows are searched both ways too (embedded when asked, remembered while the server is warm). With no key, no vectors or a slow model (over four seconds) it is the words alone. Deleted entries and hidden projects never show. Clicking a log hit opens its month.
 
 ### The map of connections
 

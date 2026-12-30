@@ -4,7 +4,7 @@
 const vf = require('./vectors-format');
 
 const LIMITS = { all: 60, top: 30, recent: 6, unknown: 8 }; // all: up to this many pieces, nothing is left out
-const keyOf = (p) => `${p.kind[0]}:${p.id}`;
+const keyOf = (p) => `${p.kind === 'pipeline' ? 'x' : p.kind[0]}:${p.id}`;
 
 // pieces: memory-pieces; vectors: { dims, items } or null; question: the question's vector or null. -> the pieces to read
 function pick(pieces, vectors, question) {

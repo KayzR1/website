@@ -101,7 +101,7 @@ describe('new things are linked by meaning straight away', () => {
     process.env.GEMINI_API_BASE = `http://127.0.0.1:${gem.address().port}`; process.env.GEMINI_API_KEY = 'k'; process.env.GEMINI_TIMEOUT_MS = '1500';
   });
   after(async () => { await site.close(); await mock.close(); gem.closeAllConnections(); gem.close(); delete process.env.GEMINI_API_BASE; delete process.env.GEMINI_API_KEY; delete process.env.GEMINI_TIMEOUT_MS; });
-  beforeEach(async () => { calls = []; behave = (reqs) => ({ status: 200, body: { embeddings: reqs.map((x) => ({ values: by(x.content.parts[0].text) })) } }); for (const k of [...mock.files.drafts.keys()]) if (k.startsWith('memory/')) mock.files.drafts.delete(k); mock.log.length = 0; jar = (await signIn(site, mock)).jar; });
+  beforeEach(async () => { require('../api/_lib/live-vectors').forget(); calls = []; behave = (reqs) => ({ status: 200, body: { embeddings: reqs.map((x) => ({ values: by(x.content.parts[0].text) })) } }); for (const k of [...mock.files.drafts.keys()]) if (k.startsWith('memory/')) mock.files.drafts.delete(k); mock.log.length = 0; jar = (await signIn(site, mock)).jar; });
   const E = (o) => mf.cleanEntry({ id: `m-${Math.random().toString(36).slice(2, 10)}`, source: 'manual', created: '2026-12-01T00:00:00Z', repo: null, links: [], detail: '', facts: [], type: 'daily', date: '2026-12-08', title: 'x', ...o });
   const entries = () => [E({ id: 'aa1', title: 'Radar noise' }), E({ id: 'aa2', title: 'Sensor uncertainty' }), E({ id: 'aa3', title: 'Gardening' }), E({ id: 'aa4', title: 'Cooking' })];
   const four = (list = entries()) => mock.put('drafts', 'memory/2026-12.json', mf.serializeMonth(list));
@@ -121,7 +121,7 @@ describe('new things are linked by meaning straight away', () => {
     four(); behave = () => ({ status: 503, body: {} }); let g = await (await api(site, jar, '/api/links')).json(); assert.equal(g.meaning, false); assert.ok(g.nodes.length >= 4);
     behave = () => ({ status: 200, body: { embeddings: [{ values: [1, 2] }] } }); g = await (await api(site, jar, '/api/links')).json(); assert.equal(g.meaning, false);
     delete process.env.GEMINI_API_KEY; calls.length = 0; g = await (await api(site, jar, '/api/links')).json(); assert.equal(g.meaning, false); assert.equal(calls.length, 0); process.env.GEMINI_API_KEY = 'k';
-    mock.put('drafts', 'memory/2026-12.json', mf.serializeMonth(Array.from({ length: 40 }, (_, i) => E({ id: `bb${String(i).padStart(2, '0')}`, title: `Thing ${i}` })))); calls.length = 0; g = await (await api(site, jar, '/api/links')).json(); assert.equal(calls.length, 0); assert.ok(g.nodes.length >= 40);
+    mock.put('drafts', 'memory/2026-12.json', mf.serializeMonth(Array.from({ length: 100 }, (_, i) => E({ id: `bb${String(i).padStart(3, '0')}`, title: `Thing ${i}` })))); calls.length = 0; g = await (await api(site, jar, '/api/links')).json(); assert.equal(calls.length, 0); assert.ok(g.nodes.length >= 100);
   });
 });
 

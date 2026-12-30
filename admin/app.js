@@ -683,7 +683,7 @@ function searchBox() {
     if (mine !== n) return;
     const KIND = { entry: 'Log', note: 'Note', project: 'Project', pipeline: 'Pipeline' };
     out.replaceChildren(d.results.length ? h('ul', { class: 'hits' }, d.results.map((r) => h('li', { class: 'hit' },
-      h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, r.kind === 'entry' ? TYPE_LABEL[r.type] : KIND[r.kind]), r.date ? h('span', { class: 'meta' }, r.date.length === 10 ? prettyDate(r.date) : r.date) : null, r.repo ? h('span', { class: 'meta' }, r.repo.split('/')[1]) : null),
+      h('div', { class: 'entry-top' }, h('span', { class: 'badge' }, r.kind === 'entry' ? TYPE_LABEL[r.type] : KIND[r.kind]), r.match === 'meaning' ? h('span', { class: 'meta' }, 'related') : null, r.date ? h('span', { class: 'meta' }, r.date.length === 10 ? prettyDate(r.date) : r.date) : null, r.repo ? h('span', { class: 'meta' }, r.repo.split('/')[1]) : null),
       r.kind === 'entry' ? h('button', { class: 'linklike', type: 'button', onclick: async () => { if (await leaveDraft()) showLog(r.date.slice(0, 7)); } }, r.title) : h('p', { class: 'entry-title' }, r.title),
       h('p', { class: 'meta hit-snippet' }, r.snippet), h('button', { class: 'linklike', type: 'button', onclick: () => showOnMap(r.kind, r.id) }, 'On the map')))) : h('p', { class: 'meta' }, 'Nothing found. Every word has to appear, so try fewer words.'));
   };

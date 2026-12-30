@@ -31,7 +31,8 @@ function score(piece, ws) {
 }
 function snippet(text, ws) {
   const flat = text.replace(/\s+/g, ' ').trim(); const low = flat.toLowerCase();
-  const at = Math.max(0, Math.min(...ws.map((w) => low.indexOf(w)).filter((i) => i >= 0)) - 40);
+  const found = ws.map((w) => low.indexOf(w)).filter((i) => i >= 0); // a meaning-match may contain none of the words: then it starts at the beginning
+  const at = found.length ? Math.max(0, Math.min(...found) - 40) : 0;
   const out = flat.slice(at, at + LIMITS.snippet);
   return `${at > 0 ? '…' : ''}${out}${at + LIMITS.snippet < flat.length ? '…' : ''}`;
 }
@@ -65,4 +66,4 @@ function forAsk(pieces, { budget = 150000, text = 1500 } = {}) {
   return out;
 }
 
-module.exports = { forAsk, LIMITS, SearchError, words, find, fromEntry, fromNote, fromProject, visible: mf.visible };
+module.exports = { forAsk, LIMITS, SearchError, words, find, snippetFor: snippet, fromEntry, fromNote, fromProject, visible: mf.visible };
