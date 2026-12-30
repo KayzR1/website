@@ -1,6 +1,6 @@
 ---
 title: What if Kalshi wasn't built for humans.
-date: 2026-12-27
+date: 2026-12-29
 ---
 
 Humans are the slowest part of a prediction market. Take them out, and markets could open and close within seconds.
