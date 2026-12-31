@@ -7,7 +7,6 @@ import { createPipeline } from '/admin/pipeline.mjs';
 import { createNotify } from '/admin/notify.mjs';
 import { createShell, menuScreen, postsWaiting } from '/admin/shell.mjs';
 import { createToday } from '/admin/today.mjs';
-import { createTodayBrain } from '/admin/today-brain.mjs';
 import { createNew } from '/admin/new.mjs';
 import { createSearch } from '/admin/search.mjs';
 import { slugify, ideaDraft } from '/admin/idea.mjs';
@@ -780,9 +779,7 @@ async function quietGraph(fresh) {
   const data = await quiet('/api/links');
   graph = { at: Date.now(), data }; return data;
 }
-const todayBrain = createTodayBrain({ h, prettyDate, graph: quietGraph, regions: (g) => layout(g.nodes, g.edges).reg, open: (n) => openHit(n),
-  flat: (g, onNode, onClear) => { const { pos, reg } = layout(g.nodes, g.edges); return flatBrain(g, pos, reg, onNode, onClear, onClear); } });
-const todayScreen = createToday({ mountBrain: todayBrain.mount, related: (id) => quiet(`/api/memory?related=${encodeURIComponent(id)}`), openHit: (r) => openHit(r), h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, queueFit, mark,
+const todayScreen = createToday({ related: (id) => quiet(`/api/memory?related=${encodeURIComponent(id)}`), openHit: (r) => openHit(r), h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, queueFit, mark,
   rescue: { read: () => { try { const r = JSON.parse(sessionStorage.getItem(RESCUE_TODAY) || 'null'); return r && typeof r.text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r : null; } catch { return null; } }, clear: clearRescueToday },
   openPipeline: (view) => goSection('pipeline', view), openMenu: () => goSection('menu'), openNew: () => goSection('new'), openPosts: () => goSection('posts'), openNotes: () => goSection('notes') });
 const newScreen = createNew({ h, main, request, notice, clearNotices, fail, mark, go: (name) => goSection(name), findNow: (...a) => findNow(...a) });

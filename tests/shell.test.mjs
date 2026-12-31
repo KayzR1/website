@@ -60,7 +60,7 @@ test('Cortex opens on Today: the log box first, then Needs you with the overdue 
   assert.equal(await page.locator('h1').innerText(), 'Today');
   const order = await page.locator('.today > *, .today .t-sec').evaluateAll((els) => els.map((e) => e.className.split(' ')[0]));
   assert.deepEqual(order.filter((c) => ['today-log', 't-sec'].includes(c)).slice(0, 2), ['today-log', 't-sec']);
-  assert.deepEqual(await page.locator('.t-due .t-name').allInnerTexts(), ['EpsilonHack', 'DeltaHack', 'Acme Robotics (YC S25)', 'Birch Labs']);
+  assert.deepEqual(await page.locator('.t-due .t-name').allInnerTexts(), ['EpsilonHack', 'DeltaHack', 'Acme Robotics (YC S25)', 'See all 4']);
   assert.ok(!(await page.locator('.t-due').innerText()).includes('null'), 'a row with no button shows no stray word'); // overdue first, then by date, then conversations going on (no date)
   assert.deepEqual(await page.locator('.t-when.overdue').allInnerTexts(), ['3 days overdue']);
   assert.equal(await page.locator('.overdue').count(), 1);
@@ -78,11 +78,11 @@ test('empty sections are not drawn: nothing due and nothing logged leaves only t
   await ctx.close();
 });
 
-test('Needs you shows at most five rows then See all N, and tapping a row opens that Pipeline tab', { skip }, async () => {
+test('Needs you shows at most three rows then See all N, and tapping a row opens that Pipeline tab', { skip }, async () => {
   seed(); const g = sheets.grids.get('Hackathons'); for (let i = 0; i < 6; i++) g[6 + i] = hack(`ExtraHack ${i}`, plus(90 + i), 'Not started', plus(1 + (i % 3)));
   const { page, ctx } = await open(MAC);
   await page.waitForSelector('.t-due');
-  assert.equal(await page.locator('.t-due-item .t-row').count(), 5); assert.match(await page.locator('#needs-all').innerText(), /See all \d+/);
+  assert.equal(await page.locator('.t-due-item .t-row').count(), 3); assert.match(await page.locator('#needs-all').innerText(), /See all \d+/);
   await page.locator('.t-due .t-row').first().click(); await page.waitForSelector('.subtabs');
   assert.equal(await page.locator('.subtabs [aria-current=page]').innerText(), 'Hackathons');
   await ctx.close();
@@ -448,36 +448,31 @@ test('Today shows a Writing section: post drafts ready, stories waiting, unfinis
   await page.locator('#w-ready').click(); await page.waitForSelector('h1:has-text("Posts")'); await ctx.close();
   seed(); const o = await open(PHONE, { mobile: true }); await o.page.waitForSelector('.t-due'); assert.equal(await o.page.locator('.t-writing').count(), 0); await o.ctx.close();
 });
-test('Mac Today events: a project in Where you left off lights its history; Save to log sends the new entry id; Ask sends its sources; a phone keeps plain text rows', { skip }, async () => {
-  seed(); const { page, ctx } = await open(MAC, { init: () => { window.__ev = []; for (const n of ['saved', 'light-project', 'light-sources']) window.addEventListener(`cortex:${n}`, (e) => window.__ev.push([n, e.detail])); } });
-  await page.waitForSelector('.t-proj'); await page.locator('.t-proj').first().click(); const proj = await page.evaluate(() => window.__ev.at(-1)); assert.equal(proj[0], 'light-project'); assert.equal(proj[1].repo, 'skylane'); assert.equal(await page.locator('.t-proj.on').count(), 1);
-  await page.locator('#log-text').fill('Fixed the grid'); await page.locator('#log-save').click(); await page.waitForFunction(() => window.__ev.some((e) => e[0] === 'saved'));
-  const saved = await page.evaluate(() => window.__ev.find((e) => e[0] === 'saved')[1]); assert.ok(typeof saved.id === 'string' && saved.id.length > 0, 'the id of the entry that was added');
+test('Today: an answer shows its sources, a source opens that memory, Clear empties the answer; Where you left off is plain text', { skip }, async () => {
+  seed(); const { page, ctx } = await open(MAC);
   await page.route('**/api/ask', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ answer: 'A grid [1].', sources: [{ n: 1, kind: 'entry', id: 'x', date: day, title: 'T' }] }) }));
-  await page.locator('#log-text').fill('What changed?'); await page.locator('#log-ask').click(); await page.waitForFunction(() => window.__ev.some((e) => e[0] === 'light-sources'));
-  assert.deepEqual(await page.evaluate(() => window.__ev.find((e) => e[0] === 'light-sources')[1].sources.map((x) => [x.kind, x.id])), [['entry', 'x']]);
-  await page.locator('#today-answer .ask-src').click(); assert.deepEqual(await page.evaluate(() => window.__ev.at(-1)[1].sources.map((x) => x.id)), ['x'], 'a source line lights just that source');
-  await page.locator('#today-answer-clear').click(); assert.deepEqual(await page.evaluate(() => window.__ev.at(-1)), ['light-sources', { sources: [] }], 'Clear switches the dots off');
-  await page.locator('.t-proj').first().click(); await page.locator('.t-proj').first().click(); assert.equal(await page.locator('.t-proj.on').count(), 0, 'the same project twice: off again');
+  await page.locator('#log-text').fill('What changed?'); await page.locator('#log-ask').click(); await page.waitForSelector('#today-answer .ask-src');
+  await page.locator('#today-answer-clear').click(); assert.equal(await page.locator('#today-answer .ask-src').count(), 0);
+  assert.equal(await page.locator('.t-proj').count(), 0); assert.equal(await page.locator('.brain3d, .t-brain, .tb-stage').count(), 0, 'no brain on Today');
   await ctx.close();
-  const p = await open(PHONE, { mobile: true }); await p.page.waitForSelector('.t-due'); assert.equal(await p.page.locator('.t-proj').count(), 0); assert.equal(await p.page.locator('.t-left .t-text').count(), 1); await p.ctx.close();
 });
-test('Today shows New after Due soon: the first item and "See all 4"; one item has no "See all"; none draws nothing; both open the New screen', { skip }, async () => {
+
+test('Today shows New after Needs you as one row: the first item and "and 3 more"; one item has no "more"; none draws nothing; it opens the New screen', { skip }, async () => {
   seed(); seedOpps(four()); const { page, ctx } = await open(PHONE, { mobile: true });
   await page.waitForSelector('.t-new');
   assert.deepEqual(await page.locator('.t-sec h2').allInnerTexts(), ['Needs you', 'New', 'Still open', 'Where you left off']);
-  assert.equal(await page.locator('#new-first .t-name').innerText(), 'Orbit Robotics 1'); assert.equal(await page.locator('#new-first .t-sub').innerText(), 'Simulation intern, remote in the US'); assert.equal(await page.locator('#new-all').innerText(), 'See all 4');
+  assert.equal(await page.locator('#new-first .t-name').innerText(), 'Orbit Robotics 1'); assert.equal(await page.locator('#new-first .t-sub').innerText(), 'Simulation intern, remote in the US · and 3 more'); assert.equal(await page.locator('#new-all').count(), 0);
   await page.locator('#new-first').click(); await page.waitForSelector('.new-screen .n-item'); assert.equal(await page.locator('.n-item').count(), 4);
   assert.match(await page.locator('#tabbar .tab[aria-current=page]').innerText(), /New/, 'the New screen lights the New tab');
   await page.locator('#new-back').click(); await page.waitForSelector('.today');
-  seedOpps([opp(1)]); await page.getByRole('button', { name: 'Refresh' }).click(); await page.waitForFunction(() => document.querySelector('#new-first') && !document.querySelector('#new-all'));
+  seedOpps([opp(1)]); await page.getByRole('button', { name: 'Refresh' }).click(); await page.waitForFunction(() => document.querySelector('#new-first') && !/more/.test(document.querySelector('#new-first .t-sub').textContent));
   seedOpps([]); await page.getByRole('button', { name: 'Refresh' }).click(); await page.waitForFunction(() => !document.querySelector('.t-new') && document.querySelector('.t-due'));
   await ctx.close();
 });
 
 test('New: name opens the listing in a new tab without an opener; role or place, date, reason and class year show; an unread deadline says unknown; the Devpost link is plain', { skip }, async () => {
   seed(); seedOpps(four(), { at: new Date().toISOString(), kind: 'manual', added: 0, problem: 'Gemini could not rank the listings.' });
-  const { page, ctx } = await open(PHONE, { mobile: true }); await page.waitForSelector('.t-new'); await page.locator('#new-all').click(); await page.waitForSelector('.n-item');
+  const { page, ctx } = await open(PHONE, { mobile: true }); await page.waitForSelector('.t-new'); await page.locator('#new-first').click(); await page.waitForSelector('.n-item');
   assert.equal((await page.locator('h1').innerText()).replace(/\s+/g, ' ').trim(), 'New 4');
   const first = page.locator('.n-item').nth(0), link = first.locator('a.n-name');
   assert.equal(await link.getAttribute('href'), 'https://jobs.orbit1.example/apply'); assert.equal(await link.getAttribute('target'), '_blank'); assert.match(await link.getAttribute('rel'), /noopener/);
@@ -494,7 +489,7 @@ test('New: name opens the listing in a new tab without an opener; role or place,
 });
 
 test('New: Add sends only the id and the row appears in the sheet; Dismiss; Undo after each; the count follows', { skip }, async () => {
-  seed(); seedOpps(four()); const { page, ctx } = await open(PHONE, { mobile: true }); await page.waitForSelector('.t-new'); await page.locator('#new-all').click(); await page.waitForSelector('.n-item');
+  seed(); seedOpps(four()); const { page, ctx } = await open(PHONE, { mobile: true }); await page.waitForSelector('.t-new'); await page.locator('#new-first').click(); await page.waitForSelector('.n-item');
   const bodies = []; page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/projects/.test(r.url())) bodies.push(JSON.parse(r.postData())); });
   const count = async () => (await page.locator('h1 .n-count').innerText()).trim(), rows = () => sheets.grids.get('Internships and jobs').filter((r) => r[0] === 'Orbit Robotics 1').length;
   await page.locator('.n-item').nth(0).locator('.n-add').click(); await page.waitForSelector('.n-item.n-after');
@@ -503,7 +498,7 @@ test('New: Add sends only the id and the row appears in the sheet; Dismiss; Undo
   await page.locator('.n-item').nth(2).locator('.n-dismiss').click(); await page.waitForSelector('.n-item.n-after'); assert.equal(await count(), '3'); assert.match(await page.locator('.n-after').innerText(), /Orbit Robotics 3\s+dismissed\.\s+Undo/);
   await page.locator('.n-after .n-undo').click(); await page.waitForFunction(() => !document.querySelector('.n-after')); assert.equal(await count(), '4');
   await page.locator('.n-item').nth(1).locator('.n-add').click(); await page.waitForSelector('.n-item.n-after'); assert.equal(sheets.grids.get('Hackathons').filter((r) => r[0] === 'Example Hacks').length, 1, 'a hackathon goes on the Hackathons tab');
-  await page.reload(); await page.waitForSelector('.today'); await page.locator('#new-all').click(); await page.waitForSelector('.n-item'); assert.equal(await page.locator('.n-item').count(), 3, 'what you added is gone from the list');
+  await page.reload(); await page.waitForSelector('.today'); await page.locator('#new-first').click(); await page.waitForSelector('.n-item'); assert.equal(await page.locator('.n-item').count(), 3, 'what you added is gone from the list');
   await ctx.close();
 });
 
@@ -547,12 +542,6 @@ test('Pipeline: a follow-up due within a week has Followed up on its row; it mov
   await page.locator('.notice.ok').getByRole('button', { name: 'Undo' }).click(); await row.locator('.pipe-step').waitFor(); assert.equal(await row.locator('.pipe-when').innerText(), before); await ctx.close();
 });
 
-test('Today brain: which dots a project, a saved entry and an answer light', async () => {
-  const { dotsFor } = await import('../admin/today-brain.mjs');
-  const nodes = [{ kind: 'project', id: 'sky', repo: 'KayzR1/Skylane' }, { kind: 'entry', id: 'a', repo: 'KayzR1/skylane' }, { kind: 'entry', id: 'b', repo: null }, { kind: 'note', id: 'a', repo: null }];
-  assert.deepEqual(dotsFor(nodes, { kind: 'project', repo: 'skylane' }), [0, 1]); assert.deepEqual(dotsFor(nodes, { kind: 'project', repo: '' }), []);
-  assert.deepEqual(dotsFor(nodes, { kind: 'saved', id: 'a' }), [1]); assert.deepEqual(dotsFor(nodes, { kind: 'sources', sources: [{ kind: 'note', id: 'a' }] }), [3]); assert.deepEqual(dotsFor(nodes, null), []);
-});
 test('Speak keeps listening when the browser ends a recognition on its own, and says so when it will not start', { skip }, async () => {
   const fake = (mode) => `window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { window.__recs = (window.__recs || 0) + 1; const n = window.__recs, m = ${JSON.stringify(mode)}; setTimeout(() => { if (m === 'works' && n >= 2) { this.onresult && this.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'spoken words' }], { isFinal: true })] }); } else if (m === 'works' || m === 'dead') { this.onend && this.onend(); } }, m === 'dead' ? 10 : 600); } stop() { this.onend && this.onend(); } };`;
   seed(); let { page, ctx } = await open(PHONE, { mobile: true }); await page.addInitScript(fake('works')); await page.reload(); await page.click('#log-text'); await page.waitForSelector('#log-mic');
@@ -561,16 +550,6 @@ test('Speak keeps listening when the browser ends a recognition on its own, and 
   ({ page, ctx } = await open(PHONE, { mobile: true })); await page.addInitScript(fake('dead')); await page.reload(); await page.click('#log-text'); await page.waitForSelector('#log-mic'); await page.click('#log-mic');
   await page.waitForSelector('.notice.warn', { timeout: 8000 }); assert.match(await page.locator('.notice.warn').innerText(), /keeps stopping/); assert.equal(await page.locator('#log-mic').innerText(), 'Speak'); await ctx.close();
 });
-test('Today brain: beside the lists on a wide screen only, and a slow or failed read of it never holds up a save', { skip }, async () => {
-  const count = async (vp, opts) => { seed(); const { page, ctx } = await open(vp, opts); let n = 0; page.on('request', (r) => { if (/\/api\/links|brain\.bin/.test(r.url())) n++; }); await page.reload(); await page.waitForSelector('.t-sec'); await page.waitForTimeout(600); const shown = await page.locator('.t-brain').isVisible(); await ctx.close(); return [n > 0, shown]; };
-  assert.deepEqual(await count(PHONE, { mobile: true }), [false, false]); assert.deepEqual(await count({ width: 1100, height: 800 }), [false, false]);
-  seed(); const { page, ctx } = await open(MAC); await page.waitForSelector('.tb-stage canvas, .tb-stage svg');
-  let free; const held = new Promise((r) => { free = r; }); await page.route('**/api/links', async (r) => { await held; await r.fulfill({ status: 502, json: { error: 'x', message: 'down' } }); });
-  await page.reload(); await page.waitForSelector('.t-sec'); await page.fill('#log-text', 'Saved while the brain loads'); await page.click('#log-save'); await page.waitForSelector('.notice.ok');
-  assert.ok(dailyOf().some((e) => e.detail === 'Saved while the brain loads')); free(); await page.waitForTimeout(300);
-  assert.equal(await page.locator('.notice.err, .notice.error').count(), 0); assert.ok(await page.locator('.t-due').isVisible()); await ctx.close();
-});
-
 test('Today: what a saved log has to do with something older shows under the box with the shared name, and opens it; nothing related shows nothing; a slow read holds nothing up', { skip }, async () => {
   for (const [vp, opts] of [[PHONE, { mobile: true }], [MAC, {}]]) {
     seed(); const { page, ctx } = await open(vp, opts); await page.waitForSelector('.t-sec'); let list = [{ kind: 'entry', id: 'pr:KayzR1/skylane#7', title: 'Grid collision check in Skylane', date: day, why: 'Skylane' }], wait = 1500;
@@ -610,7 +589,7 @@ test('a notification link "new" opens the New screen', { skip }, async () => {
 });
 
 test('Mac: the New screen is a readable column with Add and Dismiss side by side', { skip }, async () => {
-  seed(); seedOpps(four()); const { page, ctx } = await open(MAC); await page.waitForSelector('.t-new'); await page.locator('#new-all').click(); await page.waitForSelector('.n-item');
+  seed(); seedOpps(four()); const { page, ctx } = await open(MAC); await page.waitForSelector('.t-new'); await page.locator('#new-first').click(); await page.waitForSelector('.n-item');
   const box = await page.locator('.new-screen').boundingBox(); assert.ok(box.width <= 641); const a = await page.locator('.n-add').first().boundingBox(), d = await page.locator('.n-dismiss').first().boundingBox(); assert.ok(Math.abs(a.y - d.y) < 2 && d.x > a.x);
   await ctx.close();
 });

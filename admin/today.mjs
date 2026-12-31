@@ -4,7 +4,7 @@ import { subOf } from '/admin/new.mjs';
 const DAY = 86400000;
 const at = (s) => new Date(`${s}T12:00:00`);
 const gap = (a, b) => Math.round((at(a) - at(b)) / DAY);
-const DUE_ROWS = 5, VIEW = { jobs: 'jobs', funding: 'funding', hackathons: 'hackathons' };
+const DUE_ROWS = 3, VIEW = { jobs: 'jobs', funding: 'funding', hackathons: 'hackathons' };
 
 // One Needs you row, from an item of the brief's `coming` list: its name, a line saying what it is, and when.
 export function dueRow(e, now) {
@@ -14,7 +14,7 @@ export function dueRow(e, now) {
   return { name: e.name, what, when: word, overdue: n < 0, view: VIEW[e.group] || (e.kind === 'followup' ? 'jobs' : 'hackathons'), id: e.id, act: e.act || null, to: e.to || null, was: e.was || e.name, prev: e.prev || null };
 }
 
-export function createToday({ mountBrain = () => {}, related = null, openHit = () => {}, h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, rescue, openPipeline, openMenu, openNew, openPosts = () => {}, openNotes = () => {}, queueFit, mark }) {
+export function createToday({ related = null, openHit = () => {}, h, main, request, act, notice, clearNotices, today, prettyDate, toggleMic, speech, rescue, openPipeline, openMenu, openNew, openPosts = () => {}, openNotes = () => {}, queueFit, mark }) {
   let st = null; // the open screen: { draft: { text, date, restored }, box, sections, n: the newest load }
   const mac = /Mac/.test(navigator.platform);
 
@@ -72,14 +72,10 @@ export function createToday({ mountBrain = () => {}, related = null, openHit = (
     return [
       block('due', 'Needs you', [...due.map(dueItem), all.length > due.length ? h('li', {}, h('button', { type: 'button', class: 't-row t-go', id: 'needs-all', onclick: () => openPipeline() }, h('span', { class: 't-name t-plain' }, `See all ${all.length}`), h('span', { class: 't-chev', 'aria-hidden': 'true' }))) : null].filter(Boolean)),
       b.fresh ? h('section', { class: 't-sec t-new' }, h('h2', {}, 'New'), h('ul', { class: 't-list' },
-        h('li', {}, h('button', { type: 'button', class: 't-row t-go', id: 'new-first', onclick: openNew }, h('span', { class: 't-main' }, h('span', { class: 't-name' }, b.fresh.first.name), h('span', { class: 't-sub' }, subOf(b.fresh.first))), h('span', { class: 't-chev', 'aria-hidden': 'true' }))),
-        b.fresh.count > 1 ? h('li', {}, h('button', { type: 'button', class: 't-row t-go', id: 'new-all', onclick: openNew }, h('span', { class: 't-name t-plain' }, `See all ${b.fresh.count}`), h('span', { class: 't-chev', 'aria-hidden': 'true' }))) : null)) : null,
+        h('li', {}, h('button', { type: 'button', class: 't-row t-go', id: 'new-first', onclick: openNew }, h('span', { class: 't-main' }, h('span', { class: 't-name' }, b.fresh.first.name), h('span', { class: 't-sub' }, b.fresh.count > 1 ? `${subOf(b.fresh.first)} · and ${b.fresh.count - 1} more` : subOf(b.fresh.first))), h('span', { class: 't-chev', 'aria-hidden': 'true' }))))) : null,
       writingSection(b.writing),
-      block('open', 'Still open', (b.open || []).map(tick)),
-      block('left', 'Where you left off', (b.left || []).map((x) => h('li', {}, st && st.wide
-        ? h('button', { type: 'button', class: 't-row t-text t-go t-proj', onclick: (ev) => { const was = ev.currentTarget.classList.contains('on'); for (const e of ev.currentTarget.closest('ul').querySelectorAll('.on')) e.classList.remove('on'); if (!was) ev.currentTarget.classList.add('on'); // the same project again switches it off
-          window.dispatchEvent(new CustomEvent('cortex:light-project', { detail: { repo: x.repo } })); } }, h('span', { class: 't-main' }, h('strong', {}, x.repo), h('span', { class: 't-sub' }, x.title)))
-        : h('p', { class: 't-row t-text' }, h('strong', {}, x.repo), ` ${x.title}`)))),
+      block('open', 'Still open', (b.open || []).slice(0, 3).map(tick)),
+      block('left', 'Where you left off', (b.left || []).slice(0, 2).map((x) => h('li', {}, h('p', { class: 't-row t-text' }, h('strong', {}, x.repo), ` ${x.title}`)))),
     ].filter(Boolean);
   }
 
@@ -88,7 +84,6 @@ export function createToday({ mountBrain = () => {}, related = null, openHit = (
     const { text } = st.draft, date = st.draft.restored ? st.draft.date : today(); // a text brought back from before keeps its own day
     const added = await request('/api/memory', { action: 'add', entry: { type: 'daily', date, detail: text } });
     st.draft.text = ''; st.draft.restored = false; st.box.value = ''; rescue.clear(); notice('ok', `Saved to your log for ${prettyDate(date)}.`);
-    window.dispatchEvent(new CustomEvent('cortex:saved', { detail: { id: added && added.entry ? added.entry.id : null, date } })); // the brain shows a pulse
     if (added && added.entry) showRelated(added.entry.id);
     refresh(); await load();
   });
@@ -103,14 +98,13 @@ export function createToday({ mountBrain = () => {}, related = null, openHit = (
 
   // Ask: the question goes to Cortex's memory (the same /api/ask as the Ask screen) and the answer shows under the box with its numbered sources. The box is
   // emptied only when an answer came; if Gemini is busy the words stay where they are and a short line says so.
-  const lightSources = (sources) => window.dispatchEvent(new CustomEvent('cortex:light-sources', { detail: { sources } })); // the brain lights these (none: switches them off)
   const KIND = { entry: 'Log', note: 'Note', project: 'Project', pipeline: 'Pipeline' };
   function paintAnswer(problem) {
     const s = st; if (!s) return;
     const parts = s.turns.slice(-1).flatMap((t) => [h('p', { class: 'meta ask-q' }, t.q), h('p', { class: 'ask-text' }, t.a),
-      t.sources.length ? h('ul', { class: 'ask-sources' }, t.sources.map((x) => h('li', {}, h('button', { class: 'ask-src', type: 'button', onclick: () => lightSources([x]) }, h('span', { class: 'ask-n' }, x.n), h('span', { class: 'ask-t' }, x.title), h('span', { class: 'sr-sub' }, `${KIND[x.kind] || x.kind}${x.date ? ` · ${x.date.length === 10 ? prettyDate(x.date) : x.date}` : ''}`))))) : null]);
+      t.sources.length ? h('ul', { class: 'ask-sources' }, t.sources.map((x) => h('li', {}, h('button', { class: 'ask-src', type: 'button', onclick: () => openHit(x) }, h('span', { class: 'ask-n' }, x.n), h('span', { class: 'ask-t' }, x.title), h('span', { class: 'sr-sub' }, `${KIND[x.kind] || x.kind}${x.date ? ` · ${x.date.length === 10 ? prettyDate(x.date) : x.date}` : ''}`))))) : null]);
     if (problem) parts.push(h('p', { class: 'meta' }, problem));
-    if (s.turns.length) parts.push(h('button', { class: 'linklike', type: 'button', id: 'today-answer-clear', onclick: () => { s.turns.length = 0; paintAnswer(); lightSources([]); } }, 'Clear'));
+    if (s.turns.length) parts.push(h('button', { class: 'linklike', type: 'button', id: 'today-answer-clear', onclick: () => { s.turns.length = 0; paintAnswer(); } }, 'Clear'));
     s.answer.replaceChildren(...parts.filter(Boolean));
   }
   const ask = () => {
@@ -119,7 +113,7 @@ export function createToday({ mountBrain = () => {}, related = null, openHit = (
       clearNotices(); s.askBtn.disabled = true; s.answer.setAttribute('aria-busy', 'true');
       try {
         const d = await request('/api/ask', { question: q, history: s.turns.slice(-3).map((t) => ({ q: t.q, a: t.a })) });
-        s.turns.push({ q, a: d.answer, sources: d.sources || [] }); lightSources(d.sources || []);
+        s.turns.push({ q, a: d.answer, sources: d.sources || [] });
         if (st === s && s.draft.text.trim() === q) { s.draft.text = ''; s.draft.restored = false; s.box.value = ''; rescue.clear(); }
         paintAnswer();
       } catch (e) { paintAnswer(e && e.message ? e.message : 'Could not answer right now.'); }
@@ -153,9 +147,8 @@ export function createToday({ mountBrain = () => {}, related = null, openHit = (
     main.replaceChildren(h('div', { class: 'today' },
       h('div', { class: 'screen-head' }, h('div', {}, h('h1', {}, 'Today'), h('p', { class: 'meta screen-date' }, h('span', { class: 'd-short' }, short), h('span', { class: 'd-long' }, long))),
         h('div', { class: 'screen-tools' }, h('button', { type: 'button', class: 'linklike refresh-small', onclick: () => { clearNotices(); load(); } }, 'Refresh'), h('button', { type: 'button', class: 'menu-btn', id: 'menu-open', 'aria-label': 'Menu', onclick: openMenu }, h('span', { 'aria-hidden': 'true' }, '•••')))),
-      wrap, sections, h('div', { class: 't-brain' }),));
-    mountBrain(main.querySelector('.t-brain')); // the brain beside the lists on a Mac (admin/today-brain.mjs)
-    st = { draft, box, sections, answer, related: rel, askBtn, turns: [], wide: matchMedia('(min-width: 1200px)').matches, root: main.firstChild, n: st ? st.n : 0 };
+      wrap, sections));
+    st = { draft, box, sections, answer, related: rel, askBtn, turns: [], root: main.firstChild, n: st ? st.n : 0 };
     refresh(); queueFit();
     load(); // the sections fill in when the brief arrives; the box is usable at once
   }
