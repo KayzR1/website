@@ -73,7 +73,7 @@ export function createToday({ h, main, request, act, notice, clearNotices, today
     box.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (!saveBtn.disabled) save(); } });
     // on a phone the box starts as one line and opens up (with its buttons) when tapped
     box.addEventListener('focus', () => wrap.classList.add('open'));
-    box.addEventListener('blur', () => setTimeout(() => { if (!draft.text.trim() && !wrap.contains(document.activeElement)) wrap.classList.remove('open'); }, 300));
+    box.addEventListener('blur', () => setTimeout(() => { if (!draft.text.trim() && !wrap.contains(document.activeElement) && !(mic && mic.getAttribute('aria-pressed') === 'true')) wrap.classList.remove('open'); }, 300)); // tapping Speak blurs the box (a button takes no focus on an iPhone): the tools must not fold away while it listens
     const sections = h('div', { class: 't-sections' });
     const long = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }), short = new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
     main.replaceChildren(h('div', { class: 'today' },

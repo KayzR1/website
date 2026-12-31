@@ -847,16 +847,34 @@ function mapSection() {
 const leaveDraft = async () => !logDirty() || confirmBox('You have an unsaved daily log. Leave and lose it?', 'Discard it').then((ok) => { if (ok) { log.draft.text = ''; clearRescueLog(); } return ok; }); // Full log's month picker
 
 function toggleMic(btn, area, draft, refresh, Speech) {
-  if (btn._rec) { btn._rec.stop(); return; }
-  const rec = new Speech(); rec.lang = navigator.language || 'en-US'; rec.continuous = true; rec.interimResults = false;
-  rec.onresult = (ev) => {
-    for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) { const t = ev.results[i][0].transcript.trim(); if (t) area.value = `${area.value}${area.value && !/\s$/.test(area.value) ? ' ' : ''}${t}`; }
-    draft.text = area.value; refresh(); queueFit();
+  if (btn._stop) { btn._stop(); return; }
+  // Safari and Chrome end a recognition on their own after a pause, or at once; keep listening until Stop is tapped, and say why if it will not start
+  let on = true, rec = null, quick = 0, began = 0;
+  const done = () => { on = false; btn._stop = null; btn.setAttribute('aria-pressed', 'false'); btn.textContent = 'Speak'; };
+  const start = () => {
+    rec = new Speech(); rec.lang = navigator.language || 'en-US'; rec.continuous = true; rec.interimResults = false;
+    rec.onresult = (ev) => {
+      for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) { const t = ev.results[i][0].transcript.trim(); if (t) area.value = `${area.value}${area.value && !/\s$/.test(area.value) ? ' ' : ''}${t}`; }
+      draft.text = area.value; refresh(); queueFit(); quick = 0;
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'no-speech' || e.error === 'aborted') return; // onend restarts it
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') notice('warn', 'The microphone is not allowed for this page. You can still tap the microphone on your keyboard.');
+      else notice('warn', `Speaking stopped (${e.error}). You can still tap the microphone on your keyboard.`);
+      done();
+    };
+    rec.onend = () => {
+      if (!on) return;
+      quick = Date.now() - began < 1500 ? quick + 1 : 0;
+      if (quick >= 3) { notice('warn', 'Speaking keeps stopping on this device. You can still tap the microphone on your keyboard.'); done(); return; }
+      setTimeout(() => { if (on) go(); }, 250);
+    };
+    go();
   };
-  const done = () => { btn._rec = null; btn.setAttribute('aria-pressed', 'false'); btn.textContent = 'Speak'; };
-  rec.onend = done; rec.onerror = (e) => { done(); if (e.error === 'not-allowed' || e.error === 'service-not-allowed') notice('warn', 'The microphone is not allowed for this page. You can still tap the microphone on your keyboard.'); };
-  btn._rec = rec; btn.setAttribute('aria-pressed', 'true'); btn.textContent = 'Stop';
-  try { rec.start(); } catch { done(); }
+  const go = () => { began = Date.now(); try { rec.start(); } catch { setTimeout(() => { if (on) { try { rec.start(); } catch { done(); } } }, 400); } };
+  btn._stop = () => { const r = rec; done(); try { r && r.stop(); } catch {} };
+  btn.setAttribute('aria-pressed', 'true'); btn.textContent = 'Stop';
+  start();
 }
 
 function otherForm() {

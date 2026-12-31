@@ -464,3 +464,12 @@ test('Mac: the New screen is a readable column with Add and Dismiss side by side
   const box = await page.locator('.new-screen').boundingBox(); assert.ok(box.width <= 641); const a = await page.locator('.n-add').first().boundingBox(), d = await page.locator('.n-dismiss').first().boundingBox(); assert.ok(Math.abs(a.y - d.y) < 2 && d.x > a.x);
   await ctx.close();
 });
+
+test('Speak keeps listening when the browser ends a recognition on its own, and says so when it will not start', { skip }, async () => {
+  const fake = (mode) => `window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { window.__recs = (window.__recs || 0) + 1; const n = window.__recs, m = ${JSON.stringify(mode)}; setTimeout(() => { if (m === 'works' && n >= 2) { this.onresult && this.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'spoken words' }], { isFinal: true })] }); } else if (m === 'works' || m === 'dead') { this.onend && this.onend(); } }, m === 'dead' ? 10 : 600); } stop() { this.onend && this.onend(); } };`;
+  seed(); let { page, ctx } = await open(PHONE, { mobile: true }); await page.addInitScript(fake('works')); await page.reload(); await page.click('#log-text'); await page.waitForSelector('#log-mic');
+  await page.click('#log-mic'); await page.waitForTimeout(700); assert.ok(await page.locator('#log-mic').isVisible(), 'the Speak button does not fold away while listening'); await page.waitForFunction(() => document.querySelector('#log-text').value.includes('spoken words'), null, { timeout: 8000 });
+  assert.equal(await page.locator('#log-mic').getAttribute('aria-pressed'), 'true', 'still listening after the browser ended the first one'); await page.click('#log-mic'); assert.equal(await page.locator('#log-mic').innerText(), 'Speak'); await ctx.close();
+  ({ page, ctx } = await open(PHONE, { mobile: true })); await page.addInitScript(fake('dead')); await page.reload(); await page.click('#log-text'); await page.waitForSelector('#log-mic'); await page.click('#log-mic');
+  await page.waitForSelector('.notice.warn', { timeout: 8000 }); assert.match(await page.locator('.notice.warn').innerText(), /keeps stopping/); assert.equal(await page.locator('#log-mic').innerText(), 'Speak'); await ctx.close();
+});
