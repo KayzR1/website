@@ -30,7 +30,6 @@ function cleanItem(x) {
     id: x.id, kind, name: of.plain(x.name, LIMITS.name), role: kind === 'internship' ? of.plain(x.role, LIMITS.role) : '', place: of.plain(x.place, LIMITS.place),
     starts: day(x.starts), ends: day(x.ends), posted: day(x.posted), link, reason: of.plain(x.reason, LIMITS.reason), project: of.plain(x.project, LIMITS.project),
     deadline: x.deadline === 'rolling' ? 'rolling' : day(x.deadline), standing: LABEL.test(x.standing) || ['other class years', 'not stated'].includes(x.standing) ? x.standing : '', listed: day(x.listed),
-    ...(x.unranked === true || /Picked by keywords/.test(x.reason) ? { unranked: true } : {}), // picked by words because Gemini could not rank; the next run tries again
   };
   if (!it.name || !it.reason) bad('An item has no name or reason.');
   if (kind === 'hackathon' && (!it.starts || !it.ends)) bad('A hackathon has no dates.');
@@ -69,15 +68,13 @@ function serialize(s) {
   return `${JSON.stringify({ run: s.run, notify: s.notify, items: s.items, record }, null, 2)}\n`;
 }
 
-// still new and never ranked: the next run may rank these, so they do not count as suggested before
-const waitingForRank = (s) => new Set(undecided(s).filter((i) => i.unranked).map((i) => i.id));
 const undecided = (s) => s.items.filter((i) => (s.record[i.id] || {}).s === 'seen');
 
 // A pick from a run -> an item. A fact the page did not confirm stays blank.
 function toItem(p, today) {
   const x = p.item, hack = x.kind === 'hackathon', f = p.facts || {};
   return cleanItem({
-    id: p.id || of.idOf(x), kind: x.kind, name: x.name, role: hack ? '' : x.role, link: x.link, reason: p.reason, project: p.project || '', listed: today, unranked: p.unranked,
+    id: p.id || of.idOf(x), kind: x.kind, name: x.name, role: hack ? '' : x.role, link: x.link, reason: p.reason, project: p.project || '', listed: today,
     place: hack ? (x.mode === 'Digital Only' ? 'Online' : x.place) : x.places.join(' / '),
     starts: hack ? x.starts : '', ends: hack ? x.ends : '', posted: hack ? '' : new Date(x.posted * 1000).toISOString().slice(0, 10),
     deadline: hack ? '' : f.deadline, standing: hack ? '' : f.standing,
@@ -85,16 +82,15 @@ function toItem(p, today) {
 }
 
 // What a run found, put on top of the file as it is NOW. A failed run (result.problem) changes nothing but the "last run" line, so the old list stays.
-// Anything already in the record is skipped, so a listing dismissed while the run was going stays dismissed. The one exception: a listing still new that
-// was never ranked takes its ranked version, in its place, and does not count as new. -> the new state
+// Anything already in the record is skipped, so a listing dismissed while the run was going stays dismissed. -> the new state
 function merge(cur, result, today) {
   const run = { at: result.at, kind: result.kind === 'scheduled' ? 'scheduled' : 'manual', added: 0, problem: of.plain(result.problem || '', LIMITS.problem) };
   if (run.problem) return { ...cur, run };
-  const record = { ...cur.record }, fresh = [], waiting = waitingForRank(cur), ranked = new Map(result.items.filter((i) => waiting.has(i.id) && !i.unranked).map((i) => [i.id, i]));
+  const record = { ...cur.record }, fresh = [];
   for (const it of result.items) if (!record[it.id] && !fresh.some((f) => f.id === it.id)) fresh.push(it);
   for (const it of fresh) record[it.id] = { s: 'seen', d: today };
   const cutoff = addDays(today, -LIMITS.keepDays);
-  const keep = cur.items.map((i) => (ranked.has(i.id) ? { ...ranked.get(i.id), listed: i.listed } : i)).filter((i) => (record[i.id] || {}).s === 'seen' && (i.kind === 'hackathon' ? i.ends >= today : !i.posted || i.posted >= cutoff)); // what was acted on, or has passed, leaves
+  const keep = cur.items.filter((i) => (record[i.id] || {}).s === 'seen' && (i.kind === 'hackathon' ? i.ends >= today : !i.posted || i.posted >= cutoff)); // what was acted on, or has passed, leaves
   const entries = Object.entries(record);
   if (entries.length > LIMITS.record) for (const [id] of entries.filter(([, v]) => v.s === 'seen').sort(([, a], [, b]) => (a.d < b.d ? -1 : 1)).slice(0, entries.length - LIMITS.record)) delete record[id];
   run.added = fresh.length;
@@ -111,7 +107,7 @@ function mark(cur, id, to, today, row) {
 
 // What the page may see: the items still new, the way they are shown. Only fixed, checked words reach the page.
 function view(s) {
-  const items = undecided(s).map((i) => ({ id: i.id, kind: i.kind, name: i.name, role: i.role, place: i.place, starts: i.starts, ends: i.ends, posted: i.posted, link: i.link, reason: i.reason, unranked: !!i.unranked,
+  const items = undecided(s).map((i) => ({ id: i.id, kind: i.kind, name: i.name, role: i.role, place: i.place, starts: i.starts, ends: i.ends, posted: i.posted, link: i.link, reason: i.reason,
     deadline: i.kind === 'internship' ? i.deadline || 'check' : null, standing: LABEL.test(i.standing) || i.standing === 'other class years' ? i.standing : null }));
   return { count: items.length, items, run: s.run ? { at: s.run.at, kind: s.run.kind, problem: s.run.problem } : null };
 }
@@ -130,4 +126,4 @@ const inSheet = (item, sheetItems) => sheetItems.find((i) => (item.kind === 'hac
   ? i.group === 'hackathons' && of.hackKey(i.name, i.starts) === of.hackKey(item.name, item.starts)
   : i.group !== 'hackathons' && of.nameKey(i.name) === of.nameKey(item.name)));
 
-module.exports = { FILE, LIMITS, ID, OppsError, parse, serialize, empty, toItem, merge, mark, view, rowFor, inSheet, undecided, waitingForRank, cleanItem };
+module.exports = { FILE, LIMITS, ID, OppsError, parse, serialize, empty, toItem, merge, mark, view, rowFor, inSheet, undecided, cleanItem };

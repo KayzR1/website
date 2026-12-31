@@ -9,9 +9,6 @@ const brief = require('./_lib/brief-load');
 const { askJson, GeminiFail } = require('./_lib/gemini');
 const { geminiModels, timezone } = require('../scripts/config.json');
 const localday = require('./_lib/localday');
-const rel = require('./_lib/related');
-const { allPieces } = require('./_lib/memory-pieces');
-const { parseSaved, withNew } = require('./_lib/live-vectors');
 
 const SHA = /^[0-9a-f]{40}$/;
 const sha = (v) => { if (v !== null && (typeof v !== 'string' || !SHA.test(v))) throw new ApiError(400, 'bad_request', 'Missing file version.'); return v; };
@@ -71,12 +68,6 @@ module.exports = async function handler(req, res) {
 
     if (req.method === 'GET') {
       if (new URL(req.url, 'http://x').searchParams.get('brief') === '1') return json(res, 200, await brief.load(c, s.at, new URL(req.url, 'http://x').searchParams.get('today'))); // the start-of-day brief
-      const of = new URL(req.url, 'http://x').searchParams.get('related');
-      if (of !== null) { // what the entry just saved has to do with something older (api/_lib/related.js); an empty list most of the time
-        const [pieces, raw] = await Promise.all([allPieces(c, s.at), gh.getFile(c, s.at, c.drafts, 'memory/vectors.json')]);
-        const me = pieces.find((p) => p.kind === 'entry' && p.id === of);
-        return json(res, 200, { related: me && rel.namesIn(me, pieces).length ? rel.related(of, pieces, await withNew(pieces.filter(rel.compared), parseSaved(raw))) : [] }); // names nothing: the model is not asked
-      }
       const all = await months(c, s.at); const q = new URL(req.url, 'http://x').searchParams.get('month');
       const m = q === null ? (all[0] || today().slice(0, 7)) : month(q);
       const [cur, mk] = await Promise.all([load(c, s.at, m), loadMarks(c, s.at, m)]);

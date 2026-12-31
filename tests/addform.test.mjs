@@ -84,9 +84,8 @@ test('Look up fills only blanks; what it fills under More details shows in a sum
   const { page, ctx } = await open(PHONE, true); await openAdd(page); await asType(page, 'Hackathon');
   const name = page.locator('.pipe-add input[type=text]').first(); await name.fill('Example Hacks 2027');
   await page.locator('.pipe-add input[type=date]').nth(0).fill('2027-03-01'); // typed by you: Look up must leave it alone
-  const before = asked; // the brain on Today may ask for its own embeddings; only the Look up request counts here
   await page.getByRole('button', { name: 'Look up' }).click(); await page.waitForSelector('.pipe-add .pipe-summary dt');
-  assert.equal(asked - before, 1);
+  assert.equal(asked, 1);
   assert.deepEqual(await page.locator('.pipe-summary dt').allInnerTexts(), ['Host', 'Apply by', 'Notes', 'Link']);
   assert.match(await page.locator('.pipe-summary').innerText(), /Raleigh, NC[\s\S]*Feb 12, 2027[\s\S]*student club[\s\S]*example\.org\/hacks/);
   assert.equal(await page.locator('.pipe-add input[type=date]').nth(0).inputValue(), '2027-03-01', 'only blanks are filled');
