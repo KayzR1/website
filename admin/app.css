@@ -622,9 +622,7 @@ dialog.palette[open] { display:flex; flex-direction:column; }
 }
 
 /* redesign: today-brain */
-.t-brain { display:block; margin-top:18px; }
-.tb-stage { aspect-ratio:1 / .82; width:100%; }
-.tb-stage .brain3d { touch-action:pan-y; } /* a phone: swiping up and down still scrolls the page */
+.t-brain { display:none; }
 @media (min-width:1200px) {
   .stage:has(.t-brain) { max-width:1500px; }
   .today, .today.has-due { grid-template-columns:minmax(0, 1fr) minmax(0, 1.25fr); column-gap:48px; max-width:none; }

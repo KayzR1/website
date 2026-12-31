@@ -1,4 +1,4 @@
-// The brain on Today: beside the lists from 1200px wide (a Mac), under them on a phone. It loads after everything else on the screen and never holds up a save. What lights it:
+// The brain on Today, beside the lists, from 1200px wide (a Mac). It loads after everything else on the screen and never holds up a save. What lights it:
 //   cortex:saved          { id }          the entry just saved: the graph is read again and its dot pulses for a few seconds
 //   cortex:light-project  { repo }        that project's memories; the same project again turns them off
 //   cortex:light-sources  { sources }     what an answer came from, [{ kind, id }]; [] turns them off
@@ -19,7 +19,7 @@ export function dotsFor(nodes, want) {
 // graph(fresh) -> { nodes, edges }; regions(g) -> the lobe of each node; flat(g, onNode, onClear) -> { el, clear, node, light }: the drawing used without WebGL; open(node)
 export function createTodayBrain({ h, graph, regions, flat, open, prettyDate }) {
   let cur = null; // what is on the screen: { el, stage, info, g, view, want, timer }
-  const wide = { matches: true, addEventListener() {} }; // every width: the brain is drawn after the lists, and never holds up a save
+  const wide = matchMedia(WIDE);
 
   function light(s) { if (s.view) { s.info.replaceChildren(); s.view.clear(); s.view.light(dotsFor(s.g.nodes, s.want)); } }
   function want(w) {

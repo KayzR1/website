@@ -553,9 +553,9 @@ test('Today brain: which dots a project, a saved entry and an answer light', asy
   assert.deepEqual(dotsFor(nodes, { kind: 'project', repo: 'skylane' }), [0, 1]); assert.deepEqual(dotsFor(nodes, { kind: 'project', repo: '' }), []);
   assert.deepEqual(dotsFor(nodes, { kind: 'saved', id: 'a' }), [1]); assert.deepEqual(dotsFor(nodes, { kind: 'sources', sources: [{ kind: 'note', id: 'a' }] }), [3]); assert.deepEqual(dotsFor(nodes, null), []);
 });
-test('Today brain: beside the lists on a wide screen and under them on a phone, and a slow or failed read of it never holds up a save', { skip }, async () => {
+test('Today brain: beside the lists on a wide screen only, and a slow or failed read of it never holds up a save', { skip }, async () => {
   const count = async (vp, opts) => { seed(); const { page, ctx } = await open(vp, opts); let n = 0; page.on('request', (r) => { if (/\/api\/links|brain\.bin/.test(r.url())) n++; }); await page.reload(); await page.waitForSelector('.t-sec'); await page.waitForTimeout(600); const shown = await page.locator('.t-brain').isVisible(); await ctx.close(); return [n > 0, shown]; };
-  assert.deepEqual(await count(PHONE, { mobile: true }), [true, true], 'the phone has the live brain too, under the lists'); assert.deepEqual(await count({ width: 1100, height: 800 }), [true, true]);
+  assert.deepEqual(await count(PHONE, { mobile: true }), [false, false]); assert.deepEqual(await count({ width: 1100, height: 800 }), [false, false]);
   seed(); const { page, ctx } = await open(MAC); await page.waitForSelector('.tb-stage canvas, .tb-stage svg');
   let free; const held = new Promise((r) => { free = r; }); await page.route('**/api/links', async (r) => { await held; await r.fulfill({ status: 502, json: { error: 'x', message: 'down' } }); });
   await page.reload(); await page.waitForSelector('.t-sec'); await page.fill('#log-text', 'Saved while the brain loads'); await page.click('#log-save'); await page.waitForSelector('.notice.ok');
