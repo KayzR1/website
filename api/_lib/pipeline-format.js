@@ -4,6 +4,7 @@
 const GROUPS = ['jobs', 'funding', 'hackathons'];
 const CLOSED = ['Rejected', 'Withdrawn'];
 // A hackathon's apply-by date only matters until you have applied: after that it is no deadline, so no alert, no calendar entry, no red text.
+const TALKING = ['Interview', 'Offer', 'In talks']; // same as ACTIVE in admin/pipeline-groups.mjs
 const APPLYING = ['Not started', 'Not confirmed'];
 const LIMITS = { name: 100, role: 140, via: 60, contact: 100, next: 80, notes: 600, check: 200, travel: 300, team: 300, link: 300 };
 const FIRST_ROW = 2, LAST_ROW = 200; // the rows the workbook is set up for
@@ -113,11 +114,27 @@ function piece(i) {
     i.starts && `runs ${i.starts} to ${i.ends}`, i.due && `${i.group === 'hackathons' ? 'apply by' : 'follow up by'} ${i.due}`, i.contact && `contact ${i.contact}`, i.next && `next step: ${i.next}`, i.notes, i.travel && `travel: ${i.travel}`, i.team && `team: ${i.team}`, i.check && `to check: ${i.check}`];
   return { kind: 'pipeline', id: i.id, title: i.name, text: bits.filter(Boolean).join('. '), date: i.sent || i.starts || null, type: i.group, repo: null };
 }
+// What a Today row may do in one tap, and what to put back if you undo it: a hackathon's apply-by can be marked applied (the status and today's date,
+// the same two cells as the Pipeline tab's button); a follow-up is marked followed up (kept outside the sheet, see followups.js).
+function doneBy(item, e, lists) {
+  if (!item) return {};
+  if (e.kind === 'deadline') { const to = lists && ['Applied', 'Sent'].find((w) => lists.status.includes(w)); return to && APPLYING.includes(item.status) ? { act: 'applied', to, was: item.name, prev: { status: item.status, sent: item.sent || '' } } : {}; }
+  if (e.kind === 'followup') return { act: 'followup', was: item.name };
+  return {};
+}
 // For the start-of-day brief: what is overdue (up to two weeks back) or due in the next week, and hackathons starting then.
-function coming(items, today) {
+function coming(items, today, lists = null) {
   const from = addDays(today, -14), to = addDays(today, 7);
-  const group = new Map(items.map((i) => [i.id, i.group])); // so a row on Today opens the right Pipeline tab
-  return events(items).filter((e) => e.date >= from && e.date <= to && (e.kind !== 'hackathon' || e.day === 1)).slice(0, 8).map((e) => ({ date: e.date, kind: e.kind, name: e.name, contact: e.contact, id: e.id, group: group.get(e.id) || null, overdue: e.date < today }));
+  const group = new Map(items.map((i) => [i.id, i.group])), byId = new Map(items.map((i) => [i.id, i])); // so a row on Today opens the right Pipeline tab
+  const dated = events(items).filter((e) => e.date >= from && e.date <= to && (e.kind !== 'hackathon' || e.day === 1) && !(e.kind === 'followup' && e.date > today && byId.get(e.id) && byId.get(e.id).followedUp)).slice(0, 12).map((e) => ({ date: e.date, kind: e.kind, name: e.name, contact: e.contact, id: e.id, group: group.get(e.id) || null, overdue: e.date < today, ...doneBy(byId.get(e.id), e, lists) }));
+  return dated;
+}
+// The conversations that are going on (an interview, an offer, in talks): your move, with no date of their own. Kept apart from `coming` so a page
+// that was opened before this existed (an installed app is not reloaded by a deploy) never reads one as a dated row.
+function talking(items, coming) {
+  const have = new Set(coming.map((e) => e.id)), talks = items.filter((i) => TALKING.includes(i.status) && !have.has(i.id) && i.group !== 'hackathons').slice(0, 6)
+    .map((i) => ({ date: null, kind: 'talks', name: i.name, contact: i.contact || null, id: i.id, group: i.group, status: i.status, overdue: false }));
+  return talks;
 }
 
-module.exports = { GROUPS, CLOSED, APPLYING, LIMITS, FIRST_ROW, LAST_ROW, LISTS_TAB, TABS, Invalid, layoutOf, fromRows, listsFrom, writable, check, cellsFor, events, coming, piece, serialOf, isoOf, addDays };
+module.exports = { GROUPS, CLOSED, APPLYING, LIMITS, FIRST_ROW, LAST_ROW, LISTS_TAB, TABS, Invalid, layoutOf, fromRows, listsFrom, writable, check, cellsFor, events, coming, talking, piece, serialOf, isoOf, addDays };

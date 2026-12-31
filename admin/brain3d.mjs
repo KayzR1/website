@@ -104,8 +104,9 @@ function program(gl, vs, fs) {
 const buf = (gl, data, target = gl.ARRAY_BUFFER, usage = gl.STATIC_DRAW) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, usage); return b; };
 
 // ---------- the scene ----------
+// far: how far away the camera starts. zoom: false leaves the scroll wheel to the page. rest: after this many ms with no pointer movement or change it stops drawing (0: never).
 // nodes: [{ region, kind, degree, week }], edges: [{ a, b, kind }]. Resolves to the controls, or null when WebGL or the file is not available.
-export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onClear }) {
+export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onClear, zoom = true, rest = 0, far = 3.35 }) {
   const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
   if (!gl) return null;
   let geo, progCloud, progEdge, progPt;
@@ -133,7 +134,7 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
   const eData = new Float32Array(ev), eBuf = buf(gl, eData, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW), eCount = eData.length / 10;
 
   // ---------- camera and interaction ----------
-  let yaw = 0, pitch = 0.1, dist = 3.35, cut = 0, focus = -1, selNode = -1, time = 0, spins = !matchMedia('(prefers-reduced-motion: reduce)').matches, touched = -Infinity, alive = true, tween = null, near = new Set();
+  let yaw = 0, pitch = 0.1, dist = far, cut = 0, focus = -1, selNode = -1, time = 0, glow = new Set(), spins = !matchMedia('(prefers-reduced-motion: reduce)').matches, touched = -Infinity, alive = true, tween = null, near = new Set();
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   let W = 1, H = 1, mvp = new Float32Array(16), rot = new Float32Array(16);
   const resize = () => { const r = canvas.getBoundingClientRect(); W = Math.max(1, Math.round(r.width * dpr)); H = Math.max(1, Math.round(r.height * dpr)); if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; } };
@@ -141,21 +142,25 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
   const project = (p) => { const c = xform(mvp, p); return [(c[0] / c[3] * 0.5 + 0.5) * W / dpr, (1 - (c[1] / c[3] * 0.5 + 0.5)) * H / dpr]; };
   const faces = (i) => { const n = place[i].n, r = xform(rot, n), o = xform(rot, [0, 0, 0]); return nodes[i].region === 'hippocampus' ? !!cut : (r[2] - o[2]) > 0.02; };
 
+  let active = performance.now(); const wake = () => { active = performance.now(); };
+  if (rest) document.addEventListener('pointermove', wake, { passive: true });
   function setStates() {
-    for (let i = 0; i < nodes.length; i++) state[i] = selNode < 0 ? (focus < 0 || REG_ID[nodes[i].region] === focus ? 0 : 2) : (i === selNode ? 1 : near.has(i) ? 0 : 2);
+    wake();
+    for (let i = 0; i < nodes.length; i++) state[i] = selNode < 0 ? (glow.size && focus < 0 ? (glow.has(i) ? 1 : 2) : focus < 0 || REG_ID[nodes[i].region] === focus ? 0 : 2) : (i === selNode ? 1 : near.has(i) ? 0 : 2);
     gl.bindBuffer(gl.ARRAY_BUFFER, ptState); gl.bufferSubData(gl.ARRAY_BUFFER, 0, state);
     // only the main connections show until a dot or a region is picked; then everything touching it appears, and the main ones fade behind
-    edges.forEach((e, k) => { const lit = selNode >= 0 ? e.a === selNode || e.b === selNode : focus >= 0 ? REG_ID[nodes[e.a].region] === focus || REG_ID[nodes[e.b].region] === focus : false;
-      const s = lit ? 1 : e.main ? (selNode >= 0 || focus >= 0 ? 2 : 0) : 3; for (let v = eRange[k][0]; v < eRange[k][1]; v++) eData[v * 10 + 9] = s; });
+    edges.forEach((e, k) => { const lit = selNode >= 0 ? e.a === selNode || e.b === selNode : focus >= 0 ? REG_ID[nodes[e.a].region] === focus || REG_ID[nodes[e.b].region] === focus : glow.has(e.a) && glow.has(e.b);
+      const s = lit ? 1 : e.main ? (selNode >= 0 || focus >= 0 || glow.size ? 2 : 0) : 3; for (let v = eRange[k][0]; v < eRange[k][1]; v++) eData[v * 10 + 9] = s; });
     gl.bindBuffer(gl.ARRAY_BUFFER, eBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, eData);
   }
   const api = {
     select(i) { selNode = i; near = new Set(i < 0 ? [] : [i, ...edges.filter((e) => e.a === i || e.b === i).map((e) => (e.a === i ? e.b : e.a))]); if (i >= 0) focus = -1; setStates(); },
     focus(key) { focus = key ? REG_ID[key] : -1; if (key) { selNode = -1; near = new Set(); turnTo(key); } setStates(); },
     clear() { selNode = -1; focus = -1; near = new Set(); setStates(); },
+    light(ids) { glow = new Set(ids); selNode = -1; focus = -1; near = new Set(); setStates(); }, // several dots at once: what an answer came from. They stay lit until light([]), through picking and clearing
     cut(on) { cut = on ? 1 : 0; },
-    reset() { touched = -Infinity; tween = { y: 0, p: 0.1, d: 3.35, t: 0 }; api.clear(); },
-    destroy() { alive = false; ro.disconnect(); },
+    reset() { touched = -Infinity; tween = { y: 0, p: 0.1, d: far, t: 0 }; api.clear(); },
+    destroy() { alive = false; ro.disconnect(); document.removeEventListener('pointermove', wake); },
   };
   function turnTo(key) { // swing the brain so the region faces the viewer
     const c = (() => { const l = geo.anchors[key].filter((a) => a.p[2] > 0), m = [0, 0, 0]; l.forEach((a) => a.p.forEach((v, k) => { m[k] += v / (l.length || 1); })); return m; })();
@@ -174,7 +179,7 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
   });
   canvas.addEventListener('pointerup', (e) => { touched = performance.now(); pointers.delete(e.pointerId); pinch = 0; if (!down || pointers.size) return; const d = down; down = null; if (d.moved < 8 && performance.now() - d.t < 500) tap(e.clientX, e.clientY); });
   canvas.addEventListener('pointercancel', () => { pointers.clear(); down = null; pinch = 0; });
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); dist = Math.min(5, Math.max(2.2, dist * (1 + e.deltaY * 0.001))); touched = performance.now(); }, { passive: false });
+  if (zoom) canvas.addEventListener('wheel', (e) => { e.preventDefault(); dist = Math.min(5, Math.max(2.2, dist * (1 + e.deltaY * 0.001))); touched = performance.now(); }, { passive: false });
   canvas.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') yaw -= 0.15; else if (e.key === 'ArrowRight') yaw += 0.15; else if (e.key === 'ArrowUp') pitch = Math.max(-1.2, pitch - 0.1); else if (e.key === 'ArrowDown') pitch = Math.min(1.2, pitch + 0.1); else return; e.preventDefault(); touched = performance.now(); });
 
   function tap(cx, cy) {
@@ -202,8 +207,8 @@ export async function createBrain(canvas, { nodes, edges, onNode, onRegion, onCl
   const attr = (p, name, b, size) => { const l = A(p, name); if (l < 0) return; gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 0, 0); };
   let last = performance.now();
   function frame(now) {
-    if (!alive || !canvas.isConnected) { ro.disconnect(); return; } requestAnimationFrame(frame);
-    if (document.hidden) return; const dt = Math.min(0.05, (now - last) / 1000); last = now; time += dt; resize();
+    if (!alive || !canvas.isConnected) { ro.disconnect(); document.removeEventListener('pointermove', wake); return; } requestAnimationFrame(frame);
+    if (document.hidden || (rest && !tween && now - active > rest && canvas.width === Math.max(1, Math.round(canvas.clientWidth * dpr)))) { last = now; return; } const dt = Math.min(0.05, (now - last) / 1000); last = now; time += dt; resize();
     if (spins && !down && !tween && focus < 0 && selNode < 0 && now - touched > 1500) yaw += dt * 0.25; // turns by itself, and picks up again 1.5 s after you let go, after Reset view, or when nothing is picked
     if (tween) { tween.t = Math.min(1, tween.t + dt * 2.2); const k = tween.t * tween.t * (3 - 2 * tween.t), shortest = ((tween.y - yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; yaw += shortest * (tween.t < 1 ? 0.14 : 1); pitch += (tween.p - pitch) * 0.14 * (k + 0.2); dist += (tween.d - dist) * 0.14; if (tween.t >= 1 && Math.abs(shortest) < 0.01) tween = null; }
     const k = Math.min(1.2, Math.max(0.42, (W / dpr) / 700)); // particle and dot size follow the canvas width, so a phone does not turn the cloud into a blob

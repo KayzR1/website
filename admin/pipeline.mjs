@@ -110,7 +110,7 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
       const sel = h('select', { 'aria-label': `Status of ${it.name}`, onchange: () => send({ op: 'update', id: it.id, was: it.name, fields: { status: sel.value } }) }, d.lists.status.map((s) => h('option', { value: s }, s)));
       sel.value = it.status;
       const canMark = !closed && !it.sent && it.status !== sentWord && d.lists.status.includes(sentWord); // one tap: status and today's date
-      const edit = () => { pl.dirty = false; const into = wide ? pl.side : panel; into.replaceChildren(wide ? h('h2', { class: 'pipe-side-name' }, it.name) : null, form(it.group, it, (fields) => send({ op: 'update', id: it.id, was: it.name, fields }, 'Saved to the sheet.'), {},
+      const edit = () => { pl.dirty = false; const into = wide ? pl.side : panel; if (wide) into.replaceChildren(h('h2', { class: 'pipe-side-name' }, it.name)); else into.replaceChildren(); into.append(form(it.group, it, (fields) => send({ op: 'update', id: it.id, was: it.name, fields }, 'Saved to the sheet.'), {},
         h('button', { class: 'btn', type: 'button', onclick: draw }, 'Cancel'),
         h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox(`Clear "${it.name}" from the sheet?`, 'Clear row')) send({ op: 'delete', id: it.id, was: it.name }, 'Cleared.'); } }, 'Clear row'))); into.querySelector('.pipe-form').addEventListener('input', () => { pl.dirty = true; }); if (wide) into.querySelector('input')?.focus(); };
       pl.editors.set(it.id, edit);
@@ -138,11 +138,30 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
         actions].filter(Boolean); // append would print a bare null
     };
     const panel = h('div', { class: 'pipe-body', hidden: true });
-    box.append(head); if (!wide) box.append(panel);
+    // the next step, on the row itself: not sent yet, or a follow-up due within a week (what Today calls due soon; one already followed up waits until it is due again). One tap, and one tap back
+    const sentAs = [sentWord, 'Sent'].find((x) => d.lists.status.includes(x)); // a sheet with no "Applied" uses "Sent" for hackathons too
+    const next = closed ? null : !it.sent && /^not /i.test(it.status) && sentAs ? ['I applied', () => applied(it, sentAs)] : !hack && it.due && gap(it.due, today()) <= (it.followedUp ? 0 : 7) ? ['Followed up', () => followedUp(it)] : null;
+    const step = next ? h('button', { class: 'btn pipe-step', type: 'button', 'aria-label': `${next[0]}: ${it.name}`, onclick: next[1] }, next[0]) : null;
+    box.append(head); if (step) { box.classList.add('has-step'); box.append(step); } if (!wide) box.append(panel);
     pl.cards.set(it.id, (on) => {
       if (wide) { head.setAttribute('aria-current', String(on)); head.tabIndex = on ? 0 : -1; box.classList.toggle('open', on); if (on) pl.side.replaceChildren(...body()); return; }
       head.setAttribute('aria-expanded', String(on)); box.classList.toggle('open', on); panel.hidden = !on; panel.replaceChildren(...(on ? body() : [])); });
     return box;
+  }
+  const mayLeave = async () => !pl.dirty || confirmBox('Discard what you typed in this row?', 'Discard');
+  const undoable = (text, undo) => { const el = notice('ok', `${text} `, h('button', { class: 'linklike', type: 'button', onclick: () => { el.remove(); undo(); } }, 'Undo')); };
+  async function applied(it, status) {
+    if (!(await mayLeave())) return;
+    const set = (fields) => send({ op: 'update', id: it.id, was: it.name, fields });
+    await set({ status, sent: today() });
+    const now = pl && pl.d.items.find((i) => i.id === it.id && i.name === it.name); // a save that failed has said so and changed nothing
+    if (now && now.status === status) undoable(`${it.name}: applied.`, () => set({ status: it.status, sent: '' }));
+  }
+  // kept in the drafts repo, not the sheet (api/_lib/followups.js); the rows are read again after it for their new dates
+  async function followedUp(it) {
+    if (!(await mayLeave())) return;
+    const change = (body) => act(async () => { clearNotices(); const { followup } = await request('/api/projects', { action: 'followup', ...body }); const r = await request('/api/projects?pipeline=1'); if (pl) { pl.d = r.pipeline; draw(); } if (body.op === 'done') undoable(`${it.name}: followed up.`, () => change({ op: 'undo', key: followup.key, prev: followup.prev })); });
+    await change({ op: 'done', id: it.id, was: it.name });
   }
   // Open this row and close the one that was open; asks first if the open row has an edit you have typed in.
   async function toggle(id) {
@@ -207,12 +226,13 @@ export function createPipeline({ h, main, request, act, notice, clearNotices, co
       h('nav', { class: 'subtabs', 'aria-label': 'Pipeline' }, [...Object.keys(GROUP_LABEL), 'calendar'].map((v) => h('button', { type: 'button', 'aria-current': pl.view === v ? 'page' : null, onclick: () => { pl.view = v; pl.open = null; draw(); } }, v === 'calendar' ? 'Calendar' : GROUP_LABEL[v])))];
     if (pl.view === 'calendar') main.replaceChildren(sectionTabs('pipeline'), ...head, ...calendar().filter(Boolean)); // replaceChildren would print a bare null
     else {
-      pl.side = pl.wide ? h('div', { class: 'pipe-side-body' }, h('p', { class: 'meta' }, 'Pick a row to see it here.')) : null;
+      pl.side = pl.wide ? h('div', { class: 'pipe-side-body' }, ) : null;
       const rows = list(pl.view).filter(Boolean);
       main.replaceChildren(sectionTabs('pipeline'), ...(pl.wide ? [h('div', { class: 'pipe-split' }, h('div', { class: 'pipe-main' }, ...head, ...rows),
-        h('aside', { class: 'pipe-side', id: 'pipe-side', 'aria-label': 'Details' }, pl.side, h('p', { class: 'pipe-keys' }, h('span', {}, '↑ ↓ move'), h('span', {}, 'E edit'), h('span', {}, 'O open'), h('span', {}, 'N add'))))] : [...head, ...rows]));
+        h('aside', { class: 'pipe-side', id: 'pipe-side', 'aria-label': 'Details' }, pl.side))] : [...head, ...rows]));
     }
     const add = main.querySelector('#pipe-add'); if (open && add) add.open = true;
+    if (pl.wide && !pl.open) pl.open = main.querySelector('.pipe-main .pipe-group .pipe')?.dataset.id || null; // the panel starts on the first row
     if (pl.open) pl.cards.get(pl.open)?.(true);
     if (pl.wide) { // one row is the tab stop: the open one, else the first
       const heads = [...main.querySelectorAll('.pipe-head')]; if (!pl.open && heads[0]) heads[0].tabIndex = 0;
